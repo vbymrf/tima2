@@ -1418,7 +1418,7 @@ class Receiver(
     }
 
     /**
-     * Новое в открытой группе — «зашли, забрали» (ПЛАН-(ОУ) ОУ6): страницы с сервера от свежих к
+     * Новое в группе любого вида — «зашли, забрали» (ПЛАН-(ОУ) ОУ6; личная — с 2026-11-30): страницы с сервера от свежих к
      * старым, пока страница приносит новое. В отличие от [pullGroupHistory] не тянет всю историю
      * каждый раз: открыли группу — забрали только то, чего нет.
      *
@@ -1449,7 +1449,7 @@ class Receiver(
         if (added > 0) drainIncoming()
         // Приём мог обогнать ответ сервера на свою отправку — номер у исходящей появился позже.
         val echoes = runCatching { io.tima.core.database.SqlMessageRepair(environment.db).dropOwnEchoes(groupId) }.getOrDefault(0L)
-        Journal.note(LogCode.STATES, "открытая группа — забрали новое", "группа" to groupId.take(8), "новых" to added, "своих двойников убрано" to echoes)
+        Journal.note(LogCode.STATES, "группа — забрали новое", "группа" to groupId.take(8), "новых" to added, "своих двойников убрано" to echoes)
         return newest
     }
 
