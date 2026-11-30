@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +50,7 @@ import io.tima.core.ui.SubwindowHeader
 import io.tima.core.ui.Tertiary
 import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaSpacing
+import androidx.compose.ui.graphics.compositeOver
 import io.tima.core.ui.TimaType
 import io.tima.core.ui.Trouble
 import io.tima.core.ui.authorStrip
@@ -98,6 +100,8 @@ fun CommentsScreen(
     richOf: (CommentEntry) -> io.tima.domain.chat.RichContent? = { null },
     /** Скрепка строки ввода — вложения в комментарии; `null` — только текст. */
     onAttach: ((AttachItem) -> Unit)? = null,
+    /** Кнопка редактора в строке ввода (заказчик 2026-11-30: «Добавь редактор для комментариев»); `null` — нет. */
+    onEditor: (() -> Unit)? = null,
     attachItems: List<AttachItem> = AttachItem.entries,
     onToggle: (Long) -> Unit = {},
     onMore: () -> Unit = {},
@@ -176,14 +180,14 @@ fun CommentsScreen(
                             if (replies > 0 || open) {
                                 Box(
                                     Modifier.offset(y = (-6).dp).clip(RoundedCornerShape(50))
-                                        .background(if (open) colors.text.copy(alpha = 0.06f) else colors.surface)
+                                        .background(if (open) repliesFill() else colors.surface)
                                         .clickable { onToggle(entry.postId) }
                                         .padding(horizontal = 11.dp, vertical = 4.dp)
                                         .testTag("comments:replies.${entry.postId}"),
                                 ) {
                                     Caption(
                                         words.comments.replies(replies) + if (open) " ▴" else " ▾",
-                                        fontSize = TimaType.sz6, weight = FontWeight.Bold, color = colors.text.copy(alpha = 0.7f),
+                                        fontSize = TimaType.sz6, weight = FontWeight.Bold, color = repliesInk(),
                                     )
                                 }
                             }
@@ -252,7 +256,10 @@ fun CommentsScreen(
                             IconButton(glyph = "✕", onClick = onCancelReply)
                         }
                     }
-                    InputLine(typed = state.draft, onSet = onDraft, onSend = onSend, onAttach = onAttach, attachItems = attachItems)
+                    InputLine(
+                        typed = state.draft, onSet = onDraft, onSend = onSend, onEditor = onEditor,
+                        onAttach = onAttach, attachItems = attachItems,
+                    )
                 }
             }
         }
@@ -311,6 +318,23 @@ private val FOLD_SIZE = 30.dp
 private val FOLD_MARGIN = 12.dp
 
 /**
+ * Полоса и шар сдвинуты влево парой (заказчик 2026-11-30: «смести линию и шар левее — уменьши отступ такой же, как между
+ * сообщением и шаром»): шар стоял в поле ленты (16) вплотную к ответу; сдвиг на половину поля — от края экрана до шара
+ * столько же, сколько от шара до ответа. Ответы на месте.
+ */
+private val PAIR_SHIFT = TimaSpacing.about4 / 2
+
+/**
+ * «↳ N ответов» и «скрыть ответы» — одним цветом (заказчик 2026-11-30): серая заливка, серые буквы. Заливка
+ * непрозрачная — шар едет поверх пузырей, и полоса под плашкой не просвечивает.
+ */
+@Composable
+private fun repliesFill() = Tima.colors.text.copy(alpha = 0.06f).compositeOver(Tima.colors.surface)
+
+@Composable
+private fun repliesInk() = Tima.colors.text.copy(alpha = 0.7f)
+
+/**
  * Вложение: слева полоса до конца, отступ маленький — полоса и сразу ответ. Внизу — плашка «скрыть
  * ответы» на полосе; круглую, едущую внизу экрана, рисует [FoldButton].
  */
@@ -327,7 +351,7 @@ private fun Nest(
     Column(
         Modifier.fillMaxWidth().offset(y = (-6).dp).onGloballyPositioned(onPlaced)
             .drawBehind {
-                val x = (LINE_COLUMN / 2).toPx()
+                val x = (LINE_COLUMN / 2 - PAIR_SHIFT).toPx()
                 drawLine(line, Offset(x, 0f), Offset(x, size.height - 20.dp.toPx()), strokeWidth = 2.dp.toPx())
             }
             .testTag("comments:nest.$thread"),
@@ -341,13 +365,13 @@ private fun Nest(
             }
         }
         Row(
-            Modifier.height(FOLD_SIZE).clip(RoundedCornerShape(50)).background(colors.text).clickable(onClick = onHide)
-                .padding(start = 10.dp, end = 14.dp).testTag("comments:hide.$thread"),
+            Modifier.offset(x = -PAIR_SHIFT).height(FOLD_SIZE).clip(RoundedCornerShape(50)).background(repliesFill())
+                .clickable(onClick = onHide).padding(start = 10.dp, end = 14.dp).testTag("comments:hide.$thread"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Caption("▴", fontSize = TimaType.sz5, weight = FontWeight.Bold, color = colors.surface)
-            Caption(Tima.words.comments.hideReplies, fontSize = TimaType.sz5, weight = FontWeight.Bold, color = colors.surface)
+            Caption("▴", fontSize = TimaType.sz5, weight = FontWeight.Bold, color = repliesInk())
+            Caption(Tima.words.comments.hideReplies, fontSize = TimaType.sz5, weight = FontWeight.Bold, color = repliesInk())
         }
     }
 }
@@ -379,13 +403,15 @@ private fun FoldButton(
         val rest = top + c.size.height - size
         top < edge && rest > edge
     } ?: return
-    val left = with(density) { (TimaSpacing.about4 + LINE_COLUMN / 2 - FOLD_SIZE / 2).roundToPx() }
+    val left = with(density) { (TimaSpacing.about4 + LINE_COLUMN / 2 - FOLD_SIZE / 2 - PAIR_SHIFT).roundToPx() }
     Box(
-        Modifier.offset { IntOffset(left, edge.toInt()) }.size(FOLD_SIZE).clip(CircleShape).background(colors.text)
+        Modifier.offset { IntOffset(left, edge.toInt()) }.size(FOLD_SIZE).clip(CircleShape).background(repliesFill())
+            // Рамка — как у пузыря: светлый шар поверх светлого пузыря иначе теряется.
+            .border(1.dp, colors.border, CircleShape)
             .clickable { onToggle(crossing.key) }.testTag("comments:fold"),
         contentAlignment = Alignment.Center,
     ) {
-        Caption("▴", fontSize = TimaType.sz4, weight = FontWeight.Bold, color = colors.surface)
+        Caption("▴", fontSize = TimaType.sz4, weight = FontWeight.Bold, color = repliesInk())
     }
 }
 

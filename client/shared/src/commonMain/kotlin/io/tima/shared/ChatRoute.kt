@@ -1206,65 +1206,12 @@ internal fun Chat(
         // Заголовок пункта, которым подборка или подкладка встаёт в список (2026-10-21).
         val refItemWord = Tima.words.chat.refItem
         var editorNotice by remember { mutableStateOf<String?>(null) }
-        var editorAsk by remember { mutableStateOf<String?>(null) }
         var editorChoice by remember { mutableStateOf<String?>(null) }
-        // Вставка видео, аудио, потока (вид) и форма меток (к чему, сколько строк) — ПЛАН-(ВМ) §3.6–§3.8.
-        var editorMedia by remember { mutableStateOf<String?>(null) }
-        var editorMarks by remember { mutableStateOf<Pair<String?, Int>?>(null) }
         fun put(widget: io.tima.domain.chat.ComposedWidget) = editorModel.insert(io.tima.domain.chat.ComposedItem.Widget(widget))
-        // Картинка внутри сообщения (Решения §3): под ширину ряда 720, без превью, хранится, пока живёт сообщение.
+        // «Вставка» — общей частью с комментариями (EditorInsert.kt, заказчик 2026-11-30); своё у переписки — ответ,
+        // подборка, подкладка, правка и уровни.
         val editorUploads = remember { SealedUploads({ network.media }) }
-        // Исходные файлы картинок черновика (Решения §3): сменилась ширина места — картинка заново из исходного.
-        val editorSources = remember { mutableMapOf<String, ByteArray>() }
-        // Картинка — в документ: под ширину ряда, закрыта своим ключом, исходный файл — для смены ширины.
-        fun insertPicture(picked: io.tima.core.media.PickedImage) {
-            scope.launch {
-                val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.tima.core.media.PhotoPrep.inline(picked.bytes) }
-                val up = prepared?.let { editorUploads.upload(it.full, "image/jpeg", null, null) }
-                if (prepared == null || up == null) {
-                    editorNotice = ew.pictureFailed
-                } else {
-                    editorNotice = null
-                    editorSources[up.first] = picked.bytes
-                    put(io.tima.domain.chat.ComposedWidget.Image(io.tima.domain.chat.OutMedia(up.first, up.second, "image/jpeg", prepared.width, prepared.height, prepared.full.size.toLong())))
-                }
-            }
-        }
-        val editorPicture = io.tima.core.media.rememberPhotosPicker(1) { list -> list.firstOrNull()?.let(::insertPicture) }
-        // Своя картинка видео (ПЛАН-(ВМ) Р43): тем же путём, что картинка в сообщении, но в виджет видео.
-        var editorVideoPicture by remember { mutableStateOf<((io.tima.domain.chat.OutMedia?) -> Unit)?>(null) }
-        val editorPictureForVideo = io.tima.core.media.rememberPhotosPicker(1) { list ->
-            val done = editorVideoPicture ?: return@rememberPhotosPicker
-            val picked = list.firstOrNull() ?: return@rememberPhotosPicker done(null)
-            scope.launch {
-                val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.tima.core.media.PhotoPrep.inline(picked.bytes) }
-                val up = prepared?.let { editorUploads.upload(it.full, "image/jpeg", null, null) }
-                done(if (prepared != null && up != null) io.tima.domain.chat.OutMedia(up.first, up.second, "image/jpeg", prepared.width, prepared.height, prepared.full.size.toLong()) else null)
-            }
-        }
-        val editorContact = io.tima.core.media.rememberContactPicker { c -> c?.let { put(io.tima.domain.chat.ComposedWidget.Contact(it.name, it.phone)) } }
-        val noPlaceAccess = Tima.words.chat.placeNoAccess
-        val editorPlace = io.tima.core.media.rememberMyPlace { p ->
-            if (p != null) put(io.tima.domain.chat.ComposedWidget.Place(p.first, p.second)) else { editorNotice = noPlaceAccess; editorAsk = "place" }
-        }
-        val linkCards = remember { io.tima.core.network.LinkCardsOverHttp() }
-        // Ссылке выбрали вид «Карточка» в «Свойствах» (ADR-0050 §3) — карточка из сети. Сама кнопка
-        // карточкой не становится (заказчик 2026-10-20: «стала Карточкой… с лагом 2 секунды»).
-        androidx.compose.runtime.SideEffect {
-            // «Свойства» видео, аудио или меток → «Редактировать метки» (заказчик 2026-10-24): нет меток — одна пустая строка.
-            editorModel.onEditMarks = { bind -> editorMarks = bind to 1 }
-            editorModel.onLink = { url ->
-                scope.launch {
-                    val card = linkCards.card(url) ?: return@launch
-                    val image = card.image?.let { bytes ->
-                        val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.tima.core.media.PhotoPrep.inline(bytes) }
-                        val up = prepared?.let { editorUploads.upload(it.full, "image/jpeg", null, null) }
-                        if (prepared != null && up != null) io.tima.domain.chat.OutMedia(up.first, up.second, "image/jpeg", prepared.width, prepared.height, prepared.full.size.toLong()) else null
-                    }
-                    editorModel.replaceLink(url, io.tima.domain.chat.ComposedWidget.Link(url, card.title, "card", card.description, image))
-                }
-            }
-        }
+        val insert = rememberEditorInsert(editorModel, scope, editorUploads) { editorNotice = it }
         val replyLines = remember(state.lines) { state.lines.filter { !it.outgoing && it.serverId > 0 }.take(30) }
         val pickList = remember(editorChoice) {
             if (editorChoice == "picks" || editorChoice == "underlay") environment.picks.list(io.tima.domain.chat.MessagePicks.levelOf(chatId, group, community)) else emptyList()
@@ -1302,29 +1249,8 @@ internal fun Chat(
                     return@send
                 }
                 scope.launch {
-                    // Метки без своего видео не уходят (ПЛАН-(ВМ) Р9), и по порядку времени.
-                    val doc = io.tima.domain.chat.ComposedMedia.prune(doc)
-                    // Картинка в ячейке уже ряда — под её ширину (720 × доля), из исходного файла.
-                    val fitted = doc.copy(
-                        items = doc.items.map { item ->
-                            if (item !is io.tima.domain.chat.ComposedItem.Row) return@map item
-                            item.copy(
-                                cells = item.cells.map { cell ->
-                                    val target = io.tima.core.media.PhotoPrep.INLINE_SIDE * cell.width / 100
-                                    cell.copy(
-                                        widgets = cell.widgets.map { w ->
-                                            val source = (w as? io.tima.domain.chat.ComposedWidget.Image)?.media?.takeIf { it.width > target }?.let { editorSources[it.mediaId] }
-                                            if (source == null) return@map w
-                                            val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.tima.core.media.PhotoPrep.inline(source, target) }
-                                            val up = prepared?.let { editorUploads.upload(it.full, "image/jpeg", null, null) }
-                                            if (prepared == null || up == null) w
-                                            else io.tima.domain.chat.ComposedWidget.Image(io.tima.domain.chat.OutMedia(up.first, up.second, "image/jpeg", prepared.width, prepared.height, prepared.full.size.toLong()))
-                                        },
-                                    )
-                                },
-                            )
-                        },
-                    )
+                    // Метки без своего видео не уходят, картинки в ячейках — под ширину ячейки (EditorInsert.fit).
+                    val fitted = insert.fit(doc)
                     when (val result = store.sendComposed(fitted)) {
                         is io.tima.domain.chat.ComposedResult.Queued, is io.tima.domain.chat.ComposedResult.ContinuationFirst ->
                             Journal.note(LogCode.EDITOR, "отправлено", *composedFacts(fitted), "продолжение" to (result is io.tima.domain.chat.ComposedResult.ContinuationFirst))
@@ -1342,7 +1268,7 @@ internal fun Chat(
             onFiles = { files ->
                 for (f in files) {
                     when {
-                        f.mime.startsWith("image/") -> insertPicture(io.tima.core.media.PickedImage(f.bytes, f.mime))
+                        f.mime.startsWith("image/") -> insert.insertPicture(io.tima.core.media.PickedImage(f.bytes, f.mime))
                         group -> editorNotice = ew.filesByLink
                         else -> { store.sendFile(f.bytes, f.mime, f.name); editorNotice = ew.fileSentApart(f.name) }
                     }
@@ -1352,74 +1278,13 @@ internal fun Chat(
             onButton = { key ->
                 editorNotice = null
                 when (key) {
-                    "picture" -> { editorPicture(); true }
-                    "link", "cloud" -> { editorAsk = key; true }
-                    "place" -> { editorPlace?.invoke() ?: run { editorAsk = "place" }; true }
-                    "contact" -> { editorContact?.invoke() ?: run { editorAsk = "contact" }; true }
                     "reply", "picks", "underlay" -> { editorChoice = key; true }
-                    // Видео, звук и метки по ссылке (ПЛАН-(ВМ) §3.6–§3.8).
-                    "video", "audio", "stream" -> { editorMedia = key; true }
-                    "marks" -> { editorMarks = null to 0; true }
-                    else -> false
+                    else -> insert.onButton(key)
                 }
             },
         )
         }
-        editorAsk?.let { ask ->
-            val settingsNow by environment.settings.all().collectAsState(initial = emptyMap())
-            EditorAskSheet(
-                ask = ask,
-                scope = scope,
-                cards = linkCards,
-                cardsOn = settingsNow[LINK_CARDS_KEY] != "0",
-                linkColor = settingsNow[LINK_COLOR_KEY].orEmpty(),
-                onLinkColor = { c -> scope.launch { environment.settings.put(LINK_COLOR_KEY, c) } },
-                cardImage = { bytes ->
-                    val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.tima.core.media.PhotoPrep.inline(bytes) }
-                    val up = prepared?.let { editorUploads.upload(it.full, "image/jpeg", null, null) }
-                    if (prepared != null && up != null) {
-                        io.tima.domain.chat.OutMedia(up.first, up.second, "image/jpeg", prepared.width, prepared.height, prepared.full.size.toLong())
-                    } else null
-                },
-                put = ::put,
-                onNotice = { editorNotice = it },
-                onClose = { editorAsk = null },
-                doc = editorModel.doc,
-                // «Облако» видео или аудио → метки без числа: одна пустая строка (заказчик 2026-10-24).
-                onMarks = { bind -> editorMarks = bind to 1 },
-            )
-        }
-        editorMedia?.let { kind ->
-            io.tima.feature.chat.MediaWidgetAsk(
-                kind = kind,
-                doc = editorModel.doc,
-                ports = io.tima.feature.chat.MediaAskPorts(
-                    probe = { url -> probeStream(linkCards, url) },
-                    pickPicture = { done -> editorVideoPicture = done; editorPictureForVideo() },
-                ),
-                onInsert = { widgets -> widgets.forEach(::put) },
-                onMarks = { bind, n -> editorMedia = null; editorMarks = bind to n },
-                onClose = { editorMedia = null },
-            )
-        }
-        editorMarks?.let { (bind, n) ->
-            io.tima.feature.chat.MarksAsk(
-                doc = editorModel.doc,
-                bind = bind,
-                count = n,
-                onSave = { marks ->
-                    // Метки к этому видео уже есть — правятся на месте; к одному видео одни (Р11).
-                    val swapped = io.tima.domain.chat.ComposedMedia.replace(editorModel.doc, { it is io.tima.domain.chat.ComposedWidget.Marks && it.bind == marks.bind }, marks)
-                    if (swapped != null) editorModel.layout { _, s -> swapped to s } else put(marks)
-                },
-                // «Удалить» — метки к этому видео убираются; их не было — ничего (заказчик 2026-10-24).
-                onDelete = { b ->
-                    val left = io.tima.domain.chat.ComposedMedia.removeMarks(editorModel.doc, b)
-                    if (left != editorModel.doc) editorModel.layout { _, s -> left to (if (s.item < left.items.size) s else io.tima.domain.chat.Spot((left.items.size - 1).coerceAtLeast(0))) }
-                },
-                onClose = { editorMarks = null },
-            )
-        }
+        EditorInsertSheets(insert, editorModel, environment, scope) { editorNotice = it }
         when (editorChoice) {
             "reply" -> io.tima.feature.chat.ChoiceSheet(
                 place = io.tima.core.ui.TextPlace.MESSAGES,

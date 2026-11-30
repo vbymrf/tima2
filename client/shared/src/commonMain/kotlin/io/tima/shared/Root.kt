@@ -5685,9 +5685,12 @@ private fun App(
                     // Канал, а я не подписан — оценивать нельзя, вместо отказа — «Оценивают подписчики» (3а#).
                     val channelOutside = current.kind == "channel" && roleOf("channel", current.channelId) == null
                     var askSubscribe by remember(current) { mutableStateOf(false) }
-                    // Системная «Назад» сначала закрывает «Оценку» и вопрос, потом окно (как в ленте канала, 6984c6fc).
+                    // Редактор комментария (заказчик 2026-11-30): открыт — документ, с которого начат; `null` — закрыт.
+                    var commentEditor by remember(current) { mutableStateOf<io.tima.domain.chat.ComposedDoc?>(null) }
+                    // Системная «Назад» сначала закрывает редактор, «Оценку» и вопрос, потом окно (как в ленте канала, 6984c6fc).
                     val commentsBack by androidx.compose.runtime.rememberUpdatedState<() -> Boolean>({
                         when {
+                            commentEditor != null -> { commentEditor = null; true }
                             rateOpen -> { rateOpen = false; true }
                             askSubscribe -> { askSubscribe = false; true }
                             else -> false
@@ -5708,7 +5711,31 @@ private fun App(
                     }
                     val commentPanel = rememberPanelAttach(commentSink, filesByLink = current.kind == "group")
                     val commentsCanAttach = !commentsState.closed && !commentsState.gone && commentsState.canWrite
+                    val commentClosedWord = Tima.words.comments.closed
                     Box(Modifier.fillMaxSize()) {
+                    val editing = commentEditor
+                    if (editing != null) {
+                        // Тот же редактор, что у переписки, с той же «Вставкой»; документ уходит телом комментария, ответом —
+                        // если над строкой ввода стоит «Ответ: имя».
+                        CommentEditor(
+                            start = editing,
+                            environment = environment,
+                            scope = scope,
+                            uploads = commentUploads,
+                            filesByLink = current.kind == "group",
+                            desktop = platform == Platform.DESKTOP,
+                            sendFile = commentSink::sendFile,
+                            send = { body, preview ->
+                                if (comments.sendBody(body, preview)) {
+                                    comments.draft("")
+                                    null
+                                } else {
+                                    comments.state.value.let { s -> if (s.closed) commentClosedWord else s.trouble ?: commentOffline }
+                                }
+                            },
+                            onClose = { commentEditor = null },
+                        )
+                    } else {
                     CommentsScreen(
                         state = commentsState,
                         // Имя берётся из книги: экран её не читает сам, иначе у каждого
@@ -5741,6 +5768,10 @@ private fun App(
                         richOf = { e -> e.body?.let { io.tima.core.encryption.TextBodyCodec.decodeLine(it)?.rich } },
                         onAttach = if (commentsCanAttach) commentPanel.onAttach else null,
                         attachItems = commentPanel.items,
+                        // Редактор — с тем, что набрано в строке ввода.
+                        onEditor = if (commentsCanAttach) ({
+                            commentEditor = io.tima.domain.chat.ComposedDoc(items = listOf(io.tima.domain.chat.ComposedItem.Text(commentsState.draft)))
+                        }) else null,
                         // Под шапкой — плашка с оценками основного сообщения; здесь же его оценивают (решения 4, 11).
                         top = if (top == null) null else ({
                             io.tima.feature.chat.ReactionBand(
@@ -5785,6 +5816,7 @@ private fun App(
                             },
                             onClose = { askSubscribe = false },
                         )
+                    }
                     }
                     }
                 }

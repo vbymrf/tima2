@@ -7,6 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import io.tima.core.ui.LocalFontFamily
 import io.tima.core.ui.Tima
@@ -17,6 +19,7 @@ import io.tima.testui.ReferenceFont
 import org.jetbrains.skia.Bitmap
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -55,16 +58,14 @@ class CommentsFoldTest {
             File("build/снимки").mkdirs()
             image.encodeToData()?.bytes?.let { File("build/снимки/comments-fold.png").writeBytes(it) }
             val bitmap = Bitmap.makeFromImage(image)
-            // Колонка полосы: поле 16 + середина колонки 15. Ниже середины экрана тёмное — только кнопка: полоса серая.
-            val x = 31
-            val dark = (350 until 690).count { y ->
-                val c = bitmap.getColor(x, y)
-                val r = (c shr 16) and 0xff
-                val g = (c shr 8) and 0xff
-                val b = c and 0xff
-                r < 60 && g < 60 && b < 60
-            }
-            assertTrue(dark >= 10, "круглая кнопка на полосе внизу экрана: тёмных точек $dark")
+            // Шар — цветом «↳ N ответов» (заказчик 2026-11-30): серая заливка поверх фона окна. Пара «полоса и шар» сдвинута
+            // на половину поля: шар 30 стоит с 8 по 38, ответы — с 46. Заливка ищется в колонке 12 — внутри шара, мимо
+            // полосы и стрелки; в колонке 42 её быть не должно — там шар стоял до сдвига (16…46), теперь там пусто.
+            val fill = TimaColors.light.text.copy(alpha = 0.06f).compositeOver(TimaColors.light.surface).toArgb()
+            fun near(c: Int, d: Int) = listOf(16, 8, 0).all { sh -> kotlin.math.abs(((c shr sh) and 0xff) - ((d shr sh) and 0xff)) <= 3 }
+            fun filled(x: Int) = (350 until 690).count { y -> near(bitmap.getColor(x, y), fill) }
+            assertTrue(filled(12) >= 10, "круглая кнопка на полосе внизу экрана: точек заливки ${filled(12)}")
+            assertEquals(0, filled(42), "шар сдвинут влево: на прежнем месте его нет")
         } finally {
             scene.close()
         }
