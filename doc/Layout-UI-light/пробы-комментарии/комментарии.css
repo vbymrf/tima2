@@ -1,56 +1,64 @@
-/* Комментарии плашкой — проба (ПЛАН-(КВ)-КОММЕНТАРИЕВ-И-ВЕТОК, заказчик 2026-11-30).
+/* Комментарии — проба (ПЛАН-(КВ), заказчик 2026-11-30, второй макет).
  *
- * Комментарии не открываются окном: под записью — плашка-разделитель, нажатие раскрывает ветку тут же,
- * подгружая её в момент нажатия. Комментарии — пузыри группы (стиль.css: .реплика, .пузырь, .автор, .ветка).
- * Вложение одно: ответы на комментарий — второй уровень, глубже — цитатой в том же ответвлении.
- * В раскрытом виде — кнопка «Свернуть», которая едет вниз по ветке (position: sticky внутри ветки).
+ * Лента канала: под записью — плашка откликов. Эмоции — в квадратах, как аватары, число каждой — в левом верхнем углу;
+ * дальше прямоугольный пузырь комментариев, после — оценка (палец вверх и вниз).
+ * Окно комментариев: шапка «‹, аватар сущности, Комментарии, сколько всего»; под шапкой — та же плашка, здесь же
+ * оценивают основное сообщение. Комментарии — пузыри группы, сами не оцениваются.
+ * Вложение одно: «↳ N ответов» под комментарием раскрывает ответы на месте; слева от них — полоса, на полосе —
+ * кнопка «скрыть ответы». Пока конец вложения не на экране, кнопка круглая и едет по полосе внизу экрана; доехала
+ * до последнего ответа — становится плашкой с текстом.
  */
 
-.переключатель { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0 14px; }
-.переключатель .трет { margin-right: 4px; }
-.переключатель a { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--рамка); color: var(--текст); text-decoration: none; font-weight: 700; font-size: 13px; }
-.переключатель a.выбран { background: var(--текст); color: var(--поверхность); border-color: var(--текст); }
+/* ── Плашка откликов ─────────────────────────────────────────────────── */
+.плашка-откликов {
+  display: flex; align-items: center; gap: 12px;
+  padding: 13px 16px 9px; background: var(--функц);
+  border-top: 1px solid var(--чёрный-6); border-bottom: 1px solid var(--чёрный-6);
+}
+.запись + .плашка-откликов { margin-top: 2px; }
+.эм-стопка { display: flex; align-items: center; gap: 10px; cursor: pointer; text-decoration: none; color: var(--текст); }
+.эм-кв {
+  position: relative; box-sizing: border-box; width: 30px; height: 30px; border-radius: 7px;
+  background: var(--поверхность); border: 1px solid var(--рамка);
+  display: flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1;
+}
+/* Число эмоции — в левом верхнем углу квадрата */
+.эм-кв b {
+  position: absolute; top: -8px; left: -8px; box-sizing: border-box;
+  min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+  background: var(--поверхность); color: var(--текст); border: 1px solid var(--рамка);
+  font-size: 9.5px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+}
+/* Моя эмоция — чёрным, как «моё» в ленте */
+.эм-кв.моя { border: 2px solid var(--текст); }
+.эм-кв.моя b { background: var(--текст); color: var(--поверхность); border-color: var(--текст); }
+.эм-кв.пусто { border-style: dashed; color: var(--чёрный-50); font-size: 17px; }
+.эм-ещё { font-size: 12px; font-weight: 800; color: var(--чёрный-50); margin-left: -4px; }
+.оценить-т { font-size: 12.5px; font-weight: 800; color: var(--чёрный-70); }
 
-/* ── Плашка-разделитель ─────────────────────────────────────────────── */
-.плашка-к { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; cursor: pointer; user-select: none; text-decoration: none; color: var(--текст); }
-.плашка-к .знак-к { font-size: 11px; color: var(--чёрный-50); transition: transform .15s; }
-.плашка-к.открыта .знак-к { transform: rotate(180deg); }
-.плашка-к.закрыто { color: var(--чёрный-50); }
+/* Прямоугольный пузырь комментариев, с хвостиком снизу слева */
+.пузырь-к {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box;
+  height: 30px; padding: 0 11px; border-radius: 5px; border: 1px solid var(--рамка);
+  background: var(--поверхность); color: var(--текст); text-decoration: none;
+  font-size: 13px; font-weight: 800; white-space: nowrap;
+}
+.пузырь-к::after {
+  content: ""; position: absolute; left: 8px; bottom: -5px; width: 8px; height: 8px;
+  background: var(--поверхность); border-right: 1px solid var(--рамка); border-bottom: 1px solid var(--рамка);
+  transform: rotate(45deg) skew(8deg, 8deg);
+}
+.пузырь-к.закрыто { border-style: dashed; color: var(--чёрный-50); }
+/* хвостик у закрытого — сплошной: пунктир на восьми точках рассыпается */
+.плашка-откликов .оценка { margin-left: auto; }
 
-/* Р1 — черта с числом: как черта времени, по центру — пилюля */
-.р1 { padding: 4px 16px; }
-.р1::before, .р1::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--чёрный-12); }
-.р1 .чип-к { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--рамка); font-size: 12.5px; font-weight: 800; white-space: nowrap; background: var(--поверхность); }
-.р1.открыта .чип-к { background: var(--текст); color: var(--поверхность); border-color: var(--текст); }
-.р1.открыта .знак-к { color: var(--поверхность); }
-.р1.закрыто .чип-к { border-style: dashed; }
-
-/* Р2 — полоса фона с аватарами последних */
-.р2 { margin: 6px 0 2px; padding: 8px 16px; background: var(--функц); border-top: 1px solid var(--чёрный-6); border-bottom: 1px solid var(--чёрный-6); }
-.р2 .стопка { display: flex; }
-.р2 .стопка i { width: 25px; height: 25px; border-radius: 6px; border: 1.5px solid var(--функц); background: var(--поверхность); outline: 1px solid var(--рамка); outline-offset: -1px; margin-left: -5px; font-style: normal; font-size: 8.5px; letter-spacing: -0.3px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
-.р2 .стопка i:first-child { margin-left: 0; }
-.р2 .сколько { font-size: 13px; font-weight: 800; }
-.р2 .когда { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--чёрный-50); }
-.р2.открыта { background: var(--текст); color: var(--поверхность); }
-.р2.открыта .когда, .р2.открыта .знак-к { color: rgba(255, 255, 255, .7); }
-.р2.открыта .стопка i { color: var(--текст); border-color: var(--текст); }
-
-/* Р3 — полоса с последним комментарием одной строкой и числом */
-.р3 { margin: 6px 16px 2px; padding: 7px 10px 7px 12px; border-radius: 12px; border: 1px solid var(--рамка); background: var(--поверхность); }
-.р3 .последний { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--чёрный-70); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.р3 .последний b { color: var(--текст); }
-.р3 .число-к { flex: 0 0 auto; white-space: nowrap; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--чёрный-6); }
-.р3.открыта { background: var(--текст); color: var(--поверхность); border-color: var(--текст); }
-.р3.открыта .последний, .р3.открыта .последний b { color: var(--поверхность); }
-.р3.открыта .число-к { background: rgba(255, 255, 255, .18); }
-.р3.открыта .знак-к { color: var(--поверхность); }
-
-/* ── Ветка ──────────────────────────────────────────────────────────── */
-.ветвь { position: relative; padding: 14px 12px 8px 14px; display: flex; flex-direction: column; gap: 14px; background: var(--функц); border-top: 1px solid var(--чёрный-6); border-bottom: 1px solid var(--чёрный-6); }
-.ветвь[hidden] { display: none; }
-.ветвь .реплика .пузырь { max-width: 270px; font-size: 14px; }
-.ветвь .реплика:not(.моя) .пузырь { padding-top: 9px; }
+/* ── Окно комментариев ───────────────────────────────────────────────── */
+.основное { padding: 4px 0 10px; border-bottom: 1px solid var(--чёрный-12); margin: 0 -16px; }
+.основное .текст-записи { margin: 0 16px; }
+.основное .фото-записи { margin: 0 0 10px; border-radius: 0; height: 170px; }
+.основное .трет { margin: 0 16px 6px; display: block; }
+.поток.комм { gap: 14px; }
+.поток.комм .реплика .пузырь { max-width: 268px; font-size: 14px; }
 
 /* Подгрузка в момент нажатия */
 .грузится { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
@@ -59,44 +67,34 @@
 .грузится i:nth-child(3) { width: 70%; }
 @keyframes блик { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
-/* Ответы на комментарий — второй уровень, с нитью слева */
-.ответы-к { margin: -6px 0 0 26px; padding-left: 12px; border-left: 2px solid var(--чёрный-12); display: flex; flex-direction: column; gap: 12px; }
-.ответы-к[hidden] { display: none; }
-.плашка-ответов { align-self: flex-start; margin: -6px 0 0 26px; font-size: 12px; font-weight: 800; color: var(--чёрный-70); text-decoration: none; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--чёрный-12); cursor: pointer; }
-.плашка-ответов.открыта { background: var(--чёрный-6); }
-.скрыть-ответы { align-self: flex-start; font-size: 11.5px; font-weight: 800; color: var(--чёрный-50); text-decoration: none; cursor: pointer; }
+/* «↳ N ответов» под комментарием */
+.кн-ответы {
+  align-self: flex-start; margin: -8px 0 0; padding: 4px 11px; border-radius: 999px;
+  border: 1px solid var(--чёрный-12); background: var(--поверхность);
+  font-size: 12px; font-weight: 800; color: var(--чёрный-70); text-decoration: none; cursor: pointer;
+}
+.кн-ответы.открыты { background: var(--чёрный-6); }
 
-/* Ввод в конце ветки */
-.ввод-к { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 4px; }
-.ввод-к .кому { display: inline-flex; align-self: flex-start; gap: 6px; align-items: center; font-size: 12px; font-weight: 800; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--мои); }
-.ввод-к .кому[hidden] { display: none; }
-.ввод-к .кому a { text-decoration: none; color: var(--текст); padding: 0 6px; }
-.ввод-к .строка-ввода { display: flex; gap: 8px; align-items: center; }
-.ввод-к input { flex: 1 1 auto; min-width: 0; height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--чёрный-12); background: var(--функц); font: inherit; font-size: 14px; }
-.ввод-к .отпр { width: 38px; height: 38px; border-radius: 50%; background: var(--навигация); color: #fff; display: flex; align-items: center; justify-content: center; text-decoration: none; font-weight: 800; flex: 0 0 auto; }
-.ввод-к .закрыто-т { font-size: 12.5px; color: var(--чёрный-50); text-align: center; padding: 4px 0 2px; }
+/* Вложение: слева полоса с кнопкой, сразу за ней — ответы. Нижняя строка — место плашки «скрыть ответы». */
+.вложение { display: grid; grid-template-columns: 30px minmax(0, 1fr); grid-template-rows: auto 40px; margin-top: -6px; }
+.вложение[hidden] { display: none; }
+.нить { grid-column: 1; grid-row: 1 / 3; position: relative; display: flex; flex-direction: column; }
+.нить::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 22px; width: 2px; border-radius: 1px; background: var(--чёрный-35); }
+.ответы-в { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 12px; padding: 8px 0 4px; min-width: 0; }
+.ответы-в .реплика .пузырь { max-width: 252px; }
 
-/* ── Кнопка «Свернуть», которая едет вниз по ветке ───────────────────── */
-.кн-свернуть { position: sticky; bottom: 10px; z-index: 3; cursor: pointer; text-decoration: none; user-select: none; }
-/* С1 — пилюля посередине */
-body.с1 .кн-свернуть { align-self: center; padding: 7px 16px; border-radius: 999px; background: var(--текст); color: var(--поверхность); font-size: 12.5px; font-weight: 800; box-shadow: 0 4px 14px rgba(0, 0, 0, .22); }
-/* С2 — круглая кнопка у левого края: справа стоят «назад» и «вниз» ленты */
-body.с2 .кн-свернуть { align-self: flex-start; width: 40px; height: 40px; border-radius: 50%; background: var(--поверхность); color: var(--текст); border: 1px solid var(--рамка); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); display: flex; align-items: center; justify-content: center; font-size: 0; }
-body.с2 .кн-свернуть::before { content: "▴"; font-size: 18px; line-height: 1; }
-body.с2 .кн-свернуть b { position: absolute; top: -6px; right: -6px; font-size: 10px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--текст); color: var(--поверхность); display: flex; align-items: center; justify-content: center; padding: 0 4px; }
-body.с1 .кн-свернуть b { font-weight: 800; }
+/* Кнопка на полосе: едет вниз за ответами (sticky), у конца вложения — плашка с текстом */
+.кн-скрыть {
+  position: sticky; bottom: 12px; margin-top: auto; margin-bottom: 5px; align-self: flex-start; z-index: 3;
+  box-sizing: border-box; height: 30px; padding: 0 14px 0 10px; border-radius: 15px;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  background: var(--текст); color: var(--поверхность); text-decoration: none; cursor: pointer;
+  font-size: 12.5px; font-weight: 800; box-shadow: 0 3px 10px rgba(0, 0, 0, .2);
+}
+.кн-скрыть.круглая { width: 30px; padding: 0; justify-content: center; }
+.кн-скрыть.круглая .слова { display: none; }
 
-/* Меню комментария */
-.лист-поверх.меню-к .пункт-меню.опасно { color: var(--опасно); }
-
-/* В переписке группы плашка и ветка — во всю ширину, поверх полей потока */
-.поток > .плашка-к.р1, .поток > .плашка-к.р2, .поток > .ветвь { margin-left: -16px; margin-right: -16px; }
-.поток > .плашка-к.р3 { margin-left: 0; margin-right: 0; }
-.поток > .плашка-к { margin-top: -4px; }
-
-/* В2 — ввод строкой окна внизу; строка в конце ветки тогда не нужна */
-body.в2 .ветвь .ввод-к .кому, body.в2 .ветвь .ввод-к .строка-ввода { display: none; }
-body.в2 .ветвь .ввод-к:not(:has(.закрыто-т)) { display: none; }
+/* Строка ввода окна: над ней — «Ответ: имя ✕» */
 .зона-4[hidden] { display: none; }
 .зона-4 { flex-wrap: wrap; }
 .зона-4 input.ввод { flex: 1 1 0; min-width: 0; font: inherit; }
@@ -105,3 +103,8 @@ body.в2 .ветвь .ввод-к:not(:has(.закрыто-т)) { display: none;
 .цель-ввода .что { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .цель-ввода .что b { color: var(--текст); }
 .цель-ввода a { text-decoration: none; color: var(--текст); padding: 0 4px; }
+.закрыто-строка { flex: 0 0 auto; padding: 14px 16px; text-align: center; font-size: 12.5px; color: var(--чёрный-50); background: var(--функц); border-top: 1px solid var(--чёрный-12); }
+.закрыто-строка[hidden] { display: none; }
+
+/* Меню комментария */
+.лист-поверх .пункт-меню.опасно { color: var(--опасно); }
