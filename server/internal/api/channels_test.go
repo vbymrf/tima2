@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // postAuthed/getAuthed — запросы под Bearer с JSON-телом/ответом. Возвращают статус.
@@ -277,5 +278,56 @@ func TestResolvePhones(t *testing.T) {
 	}
 	if _, ok := resolved.Phones[carol.userID]; ok {
 		t.Fatal("номер Кэрол не должен утекать — переписки с ней нет")
+	}
+}
+
+// Время последней записи в списке своих каналов (2026-11-30): автору вершина не ставится, а строка канала в «Каталоге»
+// должна быть со временем, как у группы. «Описание» (уровень 0) время ленты не двигает.
+func TestСвоиКаналыСоВременемПоследнейЗаписи(t *testing.T) {
+	ts, _ := setup(t)
+	owner := registerDevice(t, ts, "+79990088021")
+	var ch struct {
+		ChannelID string `json:"channel_id"`
+	}
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/channels", map[string]any{"title": "Время"}, &ch); code != 201 {
+		t.Fatalf("канал: %d", code)
+	}
+	type row struct {
+		ChannelID    string `json:"channel_id"`
+		LastPostAtMs int64  `json:"last_post_at_ms"`
+	}
+	lastOf := func() int64 {
+		var got struct {
+			Channels []row `json:"channels"`
+		}
+		if code := getAuthed(t, ts, owner.token, "/api/v1/channels", &got); code != 200 {
+			t.Fatalf("список: %d", code)
+		}
+		for _, c := range got.Channels {
+			if c.ChannelID == ch.ChannelID {
+				return c.LastPostAtMs
+			}
+		}
+		t.Fatalf("канала нет в списке")
+		return 0
+	}
+	if at := lastOf(); at != 0 {
+		t.Fatalf("без записей время %d", at)
+	}
+	base := "/api/v1/channels/" + ch.ChannelID
+	if code := postAuthed(t, ts, owner.token, "POST", base+"/posts", map[string]any{"text": "первая"}, nil); code != 201 {
+		t.Fatalf("запись: %d", code)
+	}
+	first := lastOf()
+	if first <= 0 {
+		t.Fatalf("после записи время %d", first)
+	}
+	// Время записи ставит сервер: пауза, чтобы описание было заведомо позже первой записи.
+	time.Sleep(20 * time.Millisecond)
+	if code := postAuthed(t, ts, owner.token, "POST", base+"/posts", map[string]any{"text": "описание", "level": 0}, nil); code != 201 {
+		t.Fatalf("запись описания: %d", code)
+	}
+	if at := lastOf(); at != first {
+		t.Fatalf("описание сдвинуло время ленты: было %d, стало %d", first, at)
 	}
 }

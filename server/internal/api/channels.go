@@ -173,15 +173,26 @@ func listMyChannels(st ChannelStore) http.HandlerFunc {
 		}
 		// Админ канала (СЦ21): `moderator` остаётся «в команде», `admin` — роль выше; прежний клиент видит модератора.
 		var admin map[string]bool
+		// Время последней записи (2026-11-30): строка канала в «Каталоге» — со временем и у автора, которому вершина не
+		// ставится («своё новым не бывает»). Поле добавлено; прежний клиент его не читает.
+		var last map[string]int64
 		if s, isStore := st.(*store.Store); isStore {
 			if admin, err = store.MyChannelAdmin(r.Context(), s, id.UserID); err != nil {
 				log.Printf("listMyChannels: админ: %v", err)
+			}
+			ids := make([]string, 0, len(channels))
+			for _, c := range channels {
+				ids = append(ids, c.ChannelID)
+			}
+			if last, err = store.ChannelLastPosts(r.Context(), s, ids); err != nil {
+				log.Printf("listMyChannels: последние записи: %v", err)
 			}
 		}
 		out := make([]map[string]any, 0, len(channels))
 		for _, c := range channels {
 			item := channelJSON(c)
 			item["admin"] = admin[c.ChannelID]
+			item["last_post_at_ms"] = last[c.ChannelID]
 			out = append(out, item)
 		}
 		w.Header().Set("Content-Type", "application/json")

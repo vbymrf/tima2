@@ -116,6 +116,34 @@ func (s *Store) MyChannels(ctx context.Context, userID string) ([]ChannelView, e
 	return scanChannelViews(rows)
 }
 
+// ChannelLastPosts — время последней записи ленты по каналам (2026-11-30, заказчик «2а#»: строка своего канала в
+// «Каталоге» — со временем, как у группы). Лента — как у вершины: корневые, не удалённые, не продолжения, без «Описания»
+// (уровень 0). Нет записей — канала в ответе нет.
+func ChannelLastPosts(ctx context.Context, s *Store, ids []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT channel_id::text, max(created_at_unix_ms) FROM channel_posts
+		 WHERE channel_id::text = ANY($1) AND NOT deleted AND parent_post_id IS NULL
+		   AND NOT only_continuation AND level <> 0
+		 GROUP BY channel_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
+}
+
 // DiscoverChannels — публичные каналы, на которые пользователь ещё НЕ подписан.
 //
 // **Отбор по стране и языку** (ПЛАН-(Я)-ЯЗЫКА Я6): канал считается подходящим, если у него
