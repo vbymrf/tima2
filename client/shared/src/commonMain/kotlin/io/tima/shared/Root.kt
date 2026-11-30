@@ -5673,12 +5673,14 @@ private fun App(
                         )
                     }
                     val commentsState by comments.state.collectAsState()
-                    LaunchedEffect(current) {
-                        if (top?.closed == true) comments.knownClosed()
-                        comments.refresh()
-                    }
+                    LaunchedEffect(current) { comments.refresh() }
+                    LaunchedEffect(current, top) { if (top?.closed == true) comments.knownClosed() }
                     var topReactions by remember(current) { mutableStateOf(top?.reactions ?: io.tima.domain.chat.Reactions()) }
                     var topVote by remember(current) { mutableStateOf(top?.vote ?: 0) }
+                    // Оценки пришли с сервера позже открытия — в плашку.
+                    LaunchedEffect(fetchedTop) {
+                        fetchedTop?.let { topReactions = it.reactions; topVote = it.vote ?: 0 }
+                    }
                     var rateOpen by remember(current) { mutableStateOf(false) }
                     // Канал, а я не подписан — оценивать нельзя, вместо отказа — «Оценивают подписчики» (3а#).
                     val channelOutside = current.kind == "channel" && roleOf("channel", current.channelId) == null
@@ -5695,6 +5697,17 @@ private fun App(
                         SystemBack.inner = { commentsBack() }
                         onDispose { SystemBack.inner = null }
                     }
+                    // Вложения (ПЛАН-(КВ), решение 1): та же скрепка, что у «мест, где пишется сообщение», — тело с фото,
+                    // файлом, голосовым, контактом, местом, ссылкой уходит комментарием. Файлы у группы — ссылкой на облако.
+                    val commentWords = Tima.words.socium
+                    val commentOffline = Tima.words.trouble.offline
+                    val commentUploads = remember(current) { SealedUploads({ network.media }) }
+                    val commentSink = remember(current) {
+                        BodySink(scope, commentUploads, current.kind, current.channelId, commentWords.threadPhoto,
+                            commentWords.contentVoice, commentOffline, { comments.say(it) }) { body, preview -> comments.sendBody(body, preview) }
+                    }
+                    val commentPanel = rememberPanelAttach(commentSink, filesByLink = current.kind == "group")
+                    val commentsCanAttach = !commentsState.closed && !commentsState.gone && commentsState.canWrite
                     Box(Modifier.fillMaxSize()) {
                     CommentsScreen(
                         state = commentsState,
@@ -5724,8 +5737,12 @@ private fun App(
                         textOf = { e ->
                             e.text.ifEmpty { e.body?.let { io.tima.core.encryption.TextBodyCodec.decodeLine(it)?.text }.orEmpty() }
                         },
+                        // Тело с вложениями — оформленным, как сообщение группы; простой текст — строкой.
+                        richOf = { e -> e.body?.let { io.tima.core.encryption.TextBodyCodec.decodeLine(it)?.rich } },
+                        onAttach = if (commentsCanAttach) commentPanel.onAttach else null,
+                        attachItems = commentPanel.items,
                         // Под шапкой — плашка с оценками основного сообщения; здесь же его оценивают (решения 4, 11).
-                        top = if (top == null || !top.known) null else ({
+                        top = if (top == null) null else ({
                             io.tima.feature.chat.ReactionBand(
                                 reactions = topReactions,
                                 onEmotions = { if (channelOutside) askSubscribe = true else rateOpen = true },
@@ -5743,6 +5760,7 @@ private fun App(
                             )
                         }),
                     )
+                    PanelAttachDialogs(commentPanel, commentSink, environment, commentUploads, scope)
                     if (rateOpen) {
                         io.tima.feature.chat.EmotionSheet(
                             reactions = topReactions,
