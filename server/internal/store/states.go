@@ -309,10 +309,18 @@ func (s *Store) ListStates(ctx context.Context, userID string, after int64) ([]S
 		       CASE t.kind
 		         WHEN 'channel' THEN (SELECT count(*) FROM (SELECT 1 FROM channel_posts p
 		              WHERE p.channel_id = t.entity_id AND p.post_id > COALESCE(r.read_id, 0)
-		                AND NOT p.deleted AND p.author_id <> $1 LIMIT 100) x)
+		                AND NOT p.deleted AND p.author_id <> $1
+		                AND p.parent_post_id IS NULL AND NOT p.only_continuation AND p.level <> 0
+		                AND p.created_at >= COALESCE((SELECT s.created_at FROM channel_subscriptions s
+		                      WHERE s.channel_id = t.entity_id AND s.subscriber_id = $1), '-infinity'::timestamptz)
+		              LIMIT 100) x)
 		         ELSE (SELECT count(*) FROM (SELECT 1 FROM group_messages m
 		              WHERE m.group_id = t.entity_id AND m.message_id > COALESCE(r.read_id, 0)
-		                AND m.sender_id <> $1 AND m.edit_of = 0 LIMIT 100) x)
+		                AND m.sender_id <> $1 AND m.edit_of = 0 AND NOT m.deleted AND NOT m.only_continuation
+		                AND m.created_at >= COALESCE((SELECT mm.joined_at FROM memberships mm
+		                      WHERE mm.target_type = 'group' AND mm.target_id = t.entity_id AND mm.user_id = $1
+		                        AND mm.left_at IS NULL), '-infinity'::timestamptz)
+		              LIMIT 100) x)
 		       END,
 		       false,
 		       COALESCE(CASE t.kind
