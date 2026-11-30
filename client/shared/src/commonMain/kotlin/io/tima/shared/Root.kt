@@ -1492,6 +1492,8 @@ private fun App(
                 assembled.notices.reconcile(
                     unread = environment.readState.unreadChats(),
                     missed = environment.readState.missedUnseen(session.userId),
+                    // Группы и каналы — по вершинам сервера, а не по базе (ПЛАН-(СЦ) §1.19, 5).
+                    tops = assembled.liveStates?.activeTops(),
                 )
             }.onFailure { Journal.trouble(LogCode.NOTICE, "журнал уведомлений не сверен", "почему" to it.message.orEmpty()) }
         }
@@ -1976,9 +1978,12 @@ private fun App(
         // Удаление назначено (СЦ14) — строка говорит об этом вместо последнего сообщения.
         val dying = socialState.mine.firstOrNull { it.groupId == id }?.deleteAtMs
         // Текста последнего в строке каталога нет (ПЛАН-(ВС) 9): `preview` несёт только срок удаления (СЦ14).
+        // Число — непрочитанное по вершине сервера, по сообщениям (ПЛАН-(СЦ) §1.19, 3): у группы любого вида, серое у
+        // заглушённой (сервер считает и её).
         io.tima.feature.group.RowLook(
             preview = dying?.let { wordsNowSocium.willBeDeleted(sociumTime(it, 0L)) },
             atMs = at, time = at?.let(::sociumTime).orEmpty(), muted = "group:$id" in mutedAll,
+            fresh = top?.unread ?: 0,
         )
     }
     // Страница сущности (ПЛАН-(СЦ) СЦ4–СЦ6): моя роль, тип, вкладки по роли; галочка «Показывать уровень сообщений»
@@ -2097,9 +2102,15 @@ private fun App(
             val latest = socialState.mine.filter { it.communityId == id }
                 .map { it to groupLook(it.groupId) }.maxByOrNull { it.second.atMs ?: 0L }
             val look = latest?.second ?: io.tima.feature.group.RowLook()
+            // Время — позднейшее и из его каналов (§1.19, 3.5): канал в сообществе тоже его элемент.
+            val channelAt = socialState.channels.filter { it.communityId == id }.maxOfOrNull { c ->
+                maxOf(sociumTops["channel:${c.channelId}"]?.atMs ?: 0L, c.lastPostAtMs)
+            } ?: 0L
+            val at = maxOf(look.atMs ?: 0L, channelAt).takeIf { it > 0 }
             look.copy(
                 element = latest?.first?.let { io.tima.domain.chat.EntityKind.Group to it.title },
                 muted = "community:$id" in mutedAll,
+                atMs = at, time = at?.let(::sociumTime).orEmpty(),
             )
         } else {
             groupLook(id)
@@ -4217,7 +4228,8 @@ private fun App(
                                 list = communityView.listLook(),
                                 // Канал — пока окном «Описание» с его записями уровня 0; лента канала — К5.
                                 onOpenChannel = { ch -> where = Where.ChannelFeed(ch.channelId, ch.title) },
-                                countOf = { groupId -> noticeCounts.chat(groupId, null) },
+                                // Число строки — по сообщениям, из вершины сервера (ПЛАН-(СЦ) §1.19, 3).
+                                countOf = { groupId -> sociumTops["group:$groupId"]?.unread ?: 0 },
                                 onOpen = { where = Where.Chat(it.groupId, it.title) },
                                 onNew = { where = Where.NewGroup },
                                 onOpenCommunity = { where = Where.Community(it) },
@@ -5170,6 +5182,11 @@ private fun App(
                     CommunityScreen(
                         onMenu = { communityMenu = true },
                         state = communityState,
+                        // Число у элемента — непрочитанное по вершине; серое, если заглушён он сам или всё сообщество (3.4б).
+                        countOf = { item ->
+                            val n = sociumTops["${item.kind}:${item.id}"]?.unread ?: 0
+                            n to ("community:${current.communityId}" in mutedAll || "${item.kind}:${item.id}" in mutedAll)
+                        },
                         onBack = { where = Where.Nothing },
                         // После подписки — и список Социума: иначе страница сообщества говорила «Не подписан» (живьём 2026-11-19).
                         onSubscribe = { on -> store.subscribe(on); scope.launch { kotlinx.coroutines.delay(1_500); social.refresh() } },

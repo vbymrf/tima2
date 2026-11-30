@@ -2989,7 +2989,7 @@ object RussianWords : Words {
         override fun messagesInGroups(groups: Int) =
             "Сообщения в $groups " + if (singular(groups)) "группе" else "группах"
 
-        override val newInGroup = "Новое сообщение в группе"
+        override val newInGroup = "Новое в группе"
         override val newInChannel = "Новое в канале"
         override fun postsInChannels(channels: Int) = "Новое в $channels " + if (channels % 10 == 1 && channels % 100 != 11) "канале" else "каналах"
 

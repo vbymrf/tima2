@@ -143,20 +143,23 @@ class SyncBookCopy(
             // user_id, — и каждое такое изменение звало отдачу. Содержимое копии при этом
             // то же самое: сравниваем и молчим.
             val print = plain.copy(revision = 0, device = "").hashCode()
-            if (print == pushed) return CopyStep.Unchanged
+            // Серверная копия закрыта прежней версией ключа — перезакрыть текущей, даже если содержимое то же
+            // (ПЛАН-(СЦ) §1.19, 5, решение 2): иначе следующее новое устройство её не откроет.
+            if (print == pushed && !stale) return CopyStep.Unchanged
             val snapshot = plain.copy(revision = next, device = device())
             val sealed = codec.seal(k, snapshot) ?: return CopyStep.Refused("не удалось закрыть копию")
             when (val sent = store.put(next, sealed)) {
                 AccountStoreStep.Stored -> {
                     revision.remember(next)
                     remembered(print)
+                    stale = false
                     return CopyStep.Pushed(next)
                 }
                 is AccountStoreStep.Conflict -> {
                     // Кто-то сохранил раньше. Его записи — к нам (моложе наших победят),
                     // его ревизия — в память, и ещё одна попытка со слитым.
                     val applied = applyRemote(k, sent.current)
-                    if (applied is CopyStep.Refused) return applied
+                    if (applied is CopyStep.Refused || applied is CopyStep.Unreadable) return applied
                     if (++attempts >= 2) return CopyStep.Refused("ревизия расходится дважды подряд")
                 }
                 is AccountStoreStep.Offline -> return CopyStep.Offline
@@ -166,10 +169,16 @@ class SyncBookCopy(
         }
     }
 
+    /** Серверная копия закрыта прежней версией ключа — её надо перезакрыть текущей. */
+    private var stale = false
+
     private suspend fun applyRemote(k: ByteArray, blob: AccountStoreStep.Blob): CopyStep {
-        val theirs = codec.open(k, blob.bytes)
+        val current = codec.open(k, blob.bytes)
+        val theirs = current
             ?: olderKeys().firstNotNullOfOrNull { codec.open(it, blob.bytes) }
-            ?: return CopyStep.Refused("копия не открылась: чужой ключ или порча")
+            // Не открывает ни один ключ устройства (ПЛАН-(СЦ) §1.19, 5, решение 1): вызывающий кладёт свою поверх.
+            ?: return CopyStep.Unreadable("копия не открылась ни одним ключом устройства: прежняя версия или порча")
+        if (current == null) stale = true
         // Ревизия внутри блоба обязана совпадать с ревизией снаружи — иначе сервер (или
         // кто-то между) подменил блоб. Тогда не применяем: чужая книга хуже отсутствия копии.
         if (theirs.revision != blob.revision) return CopyStep.Refused("ревизия внутри копии не совпадает с внешней")
@@ -177,7 +186,7 @@ class SyncBookCopy(
         revision.remember(blob.revision)
         // Если после приёма наша книга совпала с принятой — отдавать нечего: иначе каждый
         // запуск отвечал бы серверу его же копией под новой ревизией.
-        if (copy.snapshot().copy(revision = 0, device = "") == theirs.copy(revision = 0, device = "")) {
+        if (!stale && copy.snapshot().copy(revision = 0, device = "") == theirs.copy(revision = 0, device = "")) {
             remembered(theirs.copy(revision = 0, device = "").hashCode())
         }
         return CopyStep.Pulled(blob.revision, from = blob.device)
@@ -195,6 +204,13 @@ sealed interface CopyStep {
     data object Unchanged : CopyStep
     data object Offline : CopyStep
     data class Refused(val reason: String) : CopyStep
+
+    /**
+     * Серверную копию не открывает ни один ключ устройства — закрыта версией, которой у него нет и уже не будет
+     * (2026-11-30, Redmi: книга под версией 1 после перерегистрации). Ждать бессмысленно: класть свою поверх
+     * ([SyncBookCopy.restart]), прежняя бережётся до слияния.
+     */
+    data class Unreadable(val reason: String) : CopyStep
 }
 
 // ── порты ───────────────────────────────────────────────────────────────────

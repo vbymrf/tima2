@@ -50,6 +50,8 @@ fun CommunityScreen(
     onBack: () -> Unit,
     onSubscribe: (Boolean) -> Unit,
     onOpenItem: (CommunityItem) -> Unit,
+    /** Число новых у элемента и серое ли оно (ПЛАН-(СЦ) §1.19, 3.4б–3.5). */
+    countOf: (CommunityItem) -> Pair<Int, Boolean> = { 0 to false },
     modifier: Modifier = Modifier,
     /** Внести своё в это сообщество (С7). `null` — мы не владелец: вносить нечем. */
     onLink: ((CommunityItem) -> Unit)? = null,
@@ -145,7 +147,7 @@ fun CommunityScreen(
                     right = if (onUnlink != null) {
                         { Button(label = words.communities.takeOut, onClick = { onUnlink(item) }, kind = ButtonKind.Quiet) }
                     } else {
-                        null
+                        countOf(item).takeIf { it.first > 0 }?.let { (n, grey) -> { Fresh(n, on = !grey) } }
                     },
                 )
             }

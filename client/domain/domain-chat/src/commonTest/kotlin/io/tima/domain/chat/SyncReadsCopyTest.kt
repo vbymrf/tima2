@@ -87,6 +87,30 @@ class SyncReadsCopyTest {
         assertEquals(a.marks(), b.marks(), "порядок прихода неважен")
     }
 
+    /** Ключ: ячейка открывается только тем байтом, которым запечатана (первый байт блоба). */
+    private object ПоКлючу : ReadsCopyCodec {
+        override fun seal(key: ByteArray, copy: ReadsCopy): ByteArray = byteArrayOf(key[0]) + Открыто.seal(key, copy)
+        override fun open(key: ByteArray, sealed: ByteArray): ReadsCopy? =
+            if (sealed[0] == key[0]) Открыто.open(key, sealed.copyOfRange(1, sealed.size)) else null
+    }
+
+    @Test
+    fun отметки_под_чужой_версией_не_открываются_и_перезакрываются() = runTest {
+        // ПЛАН-(СЦ) §1.19, 5: не открывает ни один ключ — Unreadable (вызывающий начнёт заново); открылись прежним —
+        // перезакрыть текущим, даже если своих новых отметок нет.
+        val cell = Ячейка()
+        val старые = Отметки(mapOf("chat" to 5L), грязно = true)
+        assertIs<ReadsStep.Pushed>(SyncReadsCopy(cell, ПоКлючу, { byteArrayOf(1) }, Память(), { "a" }, старые).push())
+
+        assertIs<ReadsStep.Unreadable>(SyncReadsCopy(cell, ПоКлючу, { byteArrayOf(3) }, Память(), { "b" }, Отметки()).pull())
+
+        val новое = SyncReadsCopy(cell, ПоКлючу, { byteArrayOf(2) }, Память(), { "b" }, Отметки(), olderKeys = { listOf(byteArrayOf(1)) })
+        assertIs<ReadsStep.Pulled>(новое.pull())
+        assertIs<ReadsStep.Pushed>(новое.push(), "открылись прежним ключом — перезакрыть текущим")
+        assertEquals(2.toByte(), cell.blob!!.bytes[0])
+        assertEquals(ReadsStep.Unchanged, новое.push())
+    }
+
     @Test
     fun ничего_не_менялось_не_отдаём() = runTest {
         val cell = Ячейка()

@@ -362,6 +362,7 @@ fun buildAssembled(
         // Новое в открытой группе или канале — строка «Новое сообщение в группе» / «Новое в канале»
         // без текста (ПЛАН-(ОУ)). Число каналов гаснет при открытии «Социума» (заказчик 2026-10-08).
         liveStates.onTopRaised = { kind, entityId, topId -> notices.entityNew(kind, entityId, topId) }
+        liveStates.onTopCleared = { kind, entityId -> notices.entityRead(kind, entityId, "прочитано на другом устройстве") }
 
         Assembled(
             session = device.session,

@@ -126,7 +126,7 @@ class SyncBookCopyTest {
         assertIs<CopyStep.Pushed>(SyncBookCopy(phone, cell, Keyed, { byteArrayOf(1) }, Memory(), { "T1" }).push())
 
         val withoutOld = SyncBookCopy(MemoryCopy(BookCopy.EMPTY), cell, Keyed, { byteArrayOf(2) }, Memory(), { "T1" })
-        assertIs<CopyStep.Refused>(withoutOld.pull(), "одной последней версией прежнюю копию не открыть")
+        assertIs<CopyStep.Unreadable>(withoutOld.pull(), "одной последней версией прежнюю копию не открыть")
 
         val after = MemoryCopy(BookCopy.EMPTY.copy(device = "T1"))
         val sync = SyncBookCopy(after, cell, Keyed, { byteArrayOf(2) }, Memory(), { "T1" }, olderKeys = { listOf(byteArrayOf(1)) })
@@ -135,6 +135,25 @@ class SyncBookCopyTest {
         after.mine = after.mine.copy(contacts = after.mine.contacts + contact("+2", "Анна", at = 20, device = "T1"))
         assertIs<CopyStep.Pushed>(sync.push(), "после открытия копия снова пишется — уже последней версией")
         assertEquals(2.toByte(), Keyed.table.getValue(cell.blob!![0].toInt()).first)
+    }
+
+    /**
+     * Перезакрыть при смене ключа (ПЛАН-(СЦ) §1.19, 5, решение 2): копия открылась прежней версией, книга та же —
+     * всё равно отдать, уже текущей; иначе следующее новое устройство с одной текущей версией её не откроет.
+     */
+    @Test
+    fun копия_под_прежним_ключом_перезакрывается_даже_без_правок() = runTest {
+        val cell = Cell()
+        cell.caller = "T1"
+        val book = BookCopy(0, "T1", listOf(contact("+1", "Витя", at = 10, device = "T1")), emptyList())
+        assertIs<CopyStep.Pushed>(SyncBookCopy(MemoryCopy(book), cell, Keyed, { byteArrayOf(1) }, Memory(), { "T1" }).push())
+
+        val same = MemoryCopy(book)
+        val sync = SyncBookCopy(same, cell, Keyed, { byteArrayOf(2) }, Memory(), { "T1" }, olderKeys = { listOf(byteArrayOf(1)) })
+        assertIs<CopyStep.Pulled>(sync.pull())
+        assertIs<CopyStep.Pushed>(sync.push(), "копия под прежней версией — перезакрыть, хотя книга та же")
+        assertEquals(2.toByte(), Keyed.table.getValue(cell.blob!![0].toInt()).first)
+        assertIs<CopyStep.Unchanged>(sync.push(), "перезакрыта — второй раз не уходит")
     }
 
     /**
@@ -151,7 +170,7 @@ class SyncBookCopyTest {
         val wiped = MemoryCopy(BookCopy(0, "R3", listOf(contact("+3", "Оля", at = 30, device = "R3")), emptyList()))
         val sync = SyncBookCopy(wiped, cell, Keyed, { byteArrayOf(8) }, Memory(), { "R3" })
         cell.caller = "R3"
-        assertIs<CopyStep.Refused>(sync.push(), "слить с копией, которую нечем открыть, нельзя — запись застревает")
+        assertIs<CopyStep.Unreadable>(sync.push(), "слить с копией, которую нечем открыть, нельзя — вызывающий начинает заново")
         val restarted = sync.restart()
         assertIs<CopyStep.Pushed>(restarted)
         assertEquals(before + 1, restarted.revision)

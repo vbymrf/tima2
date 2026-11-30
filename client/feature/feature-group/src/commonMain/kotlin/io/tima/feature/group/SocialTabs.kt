@@ -122,9 +122,14 @@ fun CatalogTab(
                 }
                 is CatalogEntry.Community -> {
                     val community = entry.community
-                    // Число новых сообщества — сумма внутри (ПЛАН-(ВС) 13): его группы по журналу уведомлений.
-                    val inside = state.mine.filter { it.communityId == community.communityId }.sumOf { countOf(it.groupId) }
+                    // Число новых сообщества — сумма вложенных, в которых человек есть (ПЛАН-(СЦ) §1.19, 3.5): группы и каналы,
+                    // по сообщениям. Цветная — без заглушённых вложенных; заглушено само сообщество — серая сумма всех (3.4б).
                     val look = lookOf("community", community.communityId)
+                    val nested = state.mine.filter { it.communityId == community.communityId }
+                        .map { countOf(it.groupId) to lookOf("group", it.groupId).muted } +
+                        state.channels.filter { it.communityId == community.communityId }
+                            .map { c -> lookOf("channel", c.channelId).let { it.fresh to it.muted } }
+                    val inside = if (look.muted) nested.sumOf { it.first } else nested.filter { !it.second }.sumOf { it.first }
                     EntityRow(
                         title = community.title,
                         type = io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Community, io.tima.domain.chat.EntityReach.Public),
@@ -133,7 +138,7 @@ fun CatalogTab(
                             community.admin -> io.tima.domain.chat.GroupRole.Admin
                             else -> io.tima.domain.chat.GroupRole.Member
                         },
-                        look = look.copy(fresh = maxOf(look.fresh, inside)),
+                        look = look.copy(fresh = inside),
                         onClick = { onOpenCommunity?.invoke(community.communityId) },
                         ownColor = ownColor,
                         avatar = {

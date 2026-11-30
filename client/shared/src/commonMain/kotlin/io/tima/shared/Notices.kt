@@ -431,12 +431,15 @@ class Notices(
      * @param unread непрочитанные переписки: переписка → группа ли.
      * @param missed непросмотренные пропущенные: звонок → звонивший.
      */
-    suspend fun reconcile(unread: Map<String, Boolean>, missed: Map<String, String>) {
+    suspend fun reconcile(unread: Map<String, Boolean>, missed: Map<String, String>, tops: Set<String>? = null) {
         lock.withLock {
             val at = now()
             var seeded = 0
             var cleared = 0
             for ((chatId, group) in unread) {
+                // Группы — по вершинам (2026-11-30, беда «уведомление открытой группы снимает сверка»): тела «зашли,
+                // забрали» в базе нет до открытия, и по базе группа выглядела бы прочитанной.
+                if (tops != null && group) continue
                 val tab = if (group) NoticeTab.Groups else NoticeTab.Chats
                 if (!journal.isActive(tab, chatId, NoticeWhat.Message)) {
                     val ref = "seed:$chatId@$at"
@@ -452,15 +455,60 @@ class Notices(
                     seeded++
                 }
             }
+            if (tops != null) {
+                for (key in tops) {
+                    val tab = topTab(key) ?: continue
+                    val entity = key.substringAfter(':')
+                    if (journal.isActive(tab, entity, NoticeWhat.Message)) continue
+                    val ref = "seed:$key@$at"
+                    if (journal.record(NoticeRecord(tab, entity, NoticeWhat.Message, ref, at, NoticeFrom.Seed))) {
+                        journal.done(NoticeWhat.Message, ref, "тишина: сверка при запуске")
+                        seeded++
+                    }
+                }
+            }
             val counts = NoticeCounts(journal.activeNow())
-            for (tab in ENTITY_TABS) {
-                for (entity in counts.entities(tab) - unread.keys) cleared += journal.clearEntity(tab, entity, "прочитано", at)
+            if (tops == null) {
+                for (tab in ENTITY_TABS) {
+                    for (entity in counts.entities(tab) - unread.keys) cleared += journal.clearEntity(tab, entity, "прочитано", at)
+                }
+            } else {
+                val chats = unread.filterValues { !it }.keys
+                for (entity in counts.entities(NoticeTab.Chats) - chats) cleared += journal.clearEntity(NoticeTab.Chats, entity, "прочитано", at)
+                for (tab in listOf(NoticeTab.Groups, NoticeTab.Channels)) {
+                    val active = tops.filter { topTab(it) == tab }.map { it.substringAfter(':') }.toSet()
+                    for (entity in counts.entities(tab) - active) cleared += journal.clearEntity(tab, entity, "прочитано", at)
+                }
             }
             val purged = journal.purge(at - KEEP_MS)
             if (seeded + cleared + purged > 0) {
                 Journal.note(LogCode.NOTICE, "журнал уведомлений сверен", "заведено" to seeded, "снято" to cleared, "убрано" to purged)
             }
             for (tab in NoticeTab.entries) showTab(tab, alert = false)
+        }
+    }
+
+    /** Вкладка сущности по ключу вершины «вид:номер»: канал — «Каналы», группа — «Группы». */
+    private fun topTab(key: String): NoticeTab? = when (key.substringBefore(':')) {
+        "channel" -> NoticeTab.Channels
+        "group" -> NoticeTab.Groups
+        else -> null
+    }
+
+    /**
+     * Сущность прочитана на другом устройстве — вершина пришла с нулём непрочитанного (2026-11-30): уведомление снять, а
+     * не держать до следующего запуска.
+     */
+    fun entityRead(kind: String, entityId: String, by: String) {
+        val tab = topTab("$kind:") ?: return
+        scope.launch {
+            lock.withLock {
+                val cleared = journal.clearEntity(tab, entityId, by, now())
+                if (cleared > 0) {
+                    Journal.note(LogCode.NOTICE, "уведомления сняты", "вкладка" to tab.wire, "сущность" to entityId.take(8), "снято" to cleared, "почему" to by)
+                    showTab(tab, alert = false)
+                }
+            }
         }
     }
 

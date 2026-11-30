@@ -299,7 +299,7 @@ object EnglishWords : Words {
         override val incomingCall = "Incoming call"
         override fun messagesFrom(people: Int) = "Messages from $people " + if (people == 1) "person" else "people"
         override fun messagesInGroups(groups: Int) = "Messages in $groups " + if (groups == 1) "group" else "groups"
-        override val newInGroup = "New message in the group"
+        override val newInGroup = "New in the group"
         override val newInChannel = "New in the channel"
         override fun postsInChannels(channels: Int) = "New in $channels " + if (channels == 1) "channel" else "channels"
         override fun missedFrom(people: Int) = "Missed calls from $people " + if (people == 1) "person" else "people"

@@ -399,4 +399,31 @@ class NoticesTest {
         assertEquals(былоСигналов, показ.сигналов, "сверка не звучит")
         assertEquals(3, показ.значок.last(), "«Чаты» 1, «Группы» 1, «Звонки» 1 — прочитанный снят")
     }
+
+    @Test
+    fun сверка_групп_и_каналов_по_вершинам_а_не_по_базе() = runTest {
+        // Беда 2026-11-30 (B4MS): уведомление открытой группы — по вершине, тела в базе нет до открытия; сверка по базе
+        // снимала его при каждом запуске. Теперь группы и каналы — по вершинам сервера.
+        val уведомления = уведомления()
+        assertTrue(уведомления.entityNew("group", "g-вершина", 5))
+        assertTrue(уведомления.entityNew("group", "g-прочитана", 3))
+        assertTrue(уведомления.entityNew("channel", "ch-1", 9))
+        testScheduler.advanceUntilIdle()
+
+        уведомления.reconcile(unread = emptyMap(), missed = emptyMap(), tops = setOf("group:g-вершина", "channel:ch-1", "group:g-новая"))
+        val counts = io.tima.domain.chat.NoticeCounts(журнал.activeNow())
+        assertEquals(setOf("g-вершина", "g-новая"), counts.entities(io.tima.domain.chat.NoticeTab.Groups),
+            "с вершиной — осталась; прочитанная — снята; по вершине без уведомления — заведена тихо")
+        assertEquals(setOf("ch-1"), counts.entities(io.tima.domain.chat.NoticeTab.Channels))
+    }
+
+    @Test
+    fun прочитано_на_другом_устройстве_снимает_уведомление_сущности() = runTest {
+        val уведомления = уведомления()
+        assertTrue(уведомления.entityNew("group", "g-1", 5))
+        testScheduler.advanceUntilIdle()
+        уведомления.entityRead("group", "g-1", "прочитано на другом устройстве")
+        testScheduler.advanceUntilIdle()
+        assertTrue(io.tima.domain.chat.NoticeCounts(журнал.activeNow()).entities(io.tima.domain.chat.NoticeTab.Groups).isEmpty())
+    }
 }

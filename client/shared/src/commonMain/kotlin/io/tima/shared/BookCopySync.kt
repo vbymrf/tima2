@@ -223,7 +223,9 @@ class BookCopySync(
                     forgetNoKey()
                     turn.withLock {
                         adoptOrphan("при запуске")
-                        note("отдать при запуске", sync.push())
+                        // Серверную не открывает ни один ключ устройства — своя поверх (ПЛАН-(СЦ) §1.19, 5, решение 1).
+                        if (pulled is CopyStep.Unreadable) note("начать заново: прежнюю не открывает ни один ключ", sync.restart())
+                        else bookPushed("отдать при запуске", sync.push())
                         pullReads("забрать при запуске")
                         pushReads("отдать при запуске")
                     }
@@ -259,7 +261,7 @@ class BookCopySync(
             turn.withLock {
                 if (bookDirty) {
                     bookDirty = false
-                    note("отдать в конце сессии", sync.push())
+                    bookPushed("отдать в конце сессии", sync.push())
                 }
                 pushReads("отдать в конце сессии")
             }
@@ -420,6 +422,7 @@ class BookCopySync(
         val step = r.pull()
         noteReads(what, step)
         if (step is ReadsStep.Pulled) applyReads(step.advanced)
+        if (step is ReadsStep.Unreadable) noteReads("начать заново: прежние не открывает ни один ключ", r.restart())
     }
 
     private suspend fun pushReads(what: String) {
@@ -427,6 +430,13 @@ class BookCopySync(
         val step = r.push()
         noteReads(what, step)
         if (step is ReadsStep.Pushed) applyReads(step.advanced)
+        if (step is ReadsStep.Unreadable) noteReads("начать заново: прежние не открывает ни один ключ", r.restart())
+    }
+
+    /** Отдать книгу; серверную не открывает ни один ключ устройства — начать заново поверх (решение 1). */
+    private suspend fun bookPushed(what: String, step: CopyStep) {
+        note(what, step)
+        if (step is CopyStep.Unreadable) note("начать заново: прежнюю не открывает ни один ключ", sync.restart())
     }
 
     /**
@@ -447,7 +457,7 @@ class BookCopySync(
         when (step) {
             CopyStep.NoKey -> _keyMissing.value = true
             CopyStep.Offline -> Unit
-            is CopyStep.Refused -> Unit
+            is CopyStep.Refused, is CopyStep.Unreadable -> Unit
             else -> _keyMissing.value = false
         }
         when (step) {
@@ -458,6 +468,7 @@ class BookCopySync(
             } else {
                 Journal.trouble(COPY, "копия книги: $what — отказ", "причина" to step.reason)
             }
+            is CopyStep.Unreadable -> Journal.trouble(COPY, "копия книги: $what — не открывается", "причина" to step.reason)
             CopyStep.Offline -> Journal.note(COPY, "копия книги: $what — без сети")
             CopyStep.NoKey -> Journal.note(COPY, "копия книги: $what — ключа служебной группы нет")
             CopyStep.Nothing -> Journal.note(COPY, "копия книги: $what — у сервера копии ещё нет")
@@ -477,6 +488,7 @@ class BookCopySync(
             } else {
                 Journal.trouble(COPY, "отметки прочтения: $what — отказ", "причина" to step.reason)
             }
+            is ReadsStep.Unreadable -> Journal.trouble(COPY, "отметки прочтения: $what — не открываются", "причина" to step.reason)
             ReadsStep.Offline -> Journal.note(COPY, "отметки прочтения: $what — без сети")
             ReadsStep.NoKey -> Journal.note(COPY, "отметки прочтения: $what — ключа служебной группы нет")
             ReadsStep.Nothing, ReadsStep.Unchanged -> Unit
@@ -500,10 +512,13 @@ class BookCopySync(
         const val BOOK_PRINT = "book.copy.print"
         /** С какого момента у книги нет ключа служебной группы (Р52). */
         const val NO_KEY_SINCE = "book.copy.nokey.since"
-        /** Сколько ждать ключа, прежде чем начать книгу заново (Р52) — сутки, если ключа нет ни у кого. */
-        const val RESTART_AFTER_MS = 24 * 60 * 60 * 1000L
-        /** Р56: свои устройства с ключом есть или неизвестно — ждать неделю, пока ответят. */
-        const val RESTART_WITH_DEVICES_MS = 7 * RESTART_AFTER_MS
+        /**
+         * Сколько ждать ключа, прежде чем выпустить свою версию и начать книгу заново (Р52) — десять минут: устройство на
+         * связи отвечает за секунды (заказчик 2026-11-30, «новое устройство без общего ключа не ждёт»; прежде — сутки).
+         */
+        const val RESTART_AFTER_MS = 10 * 60 * 1000L
+        /** Р56: свои устройства с ключом есть или неизвестно — столько же (прежде неделя: Redmi ждал ключа месяц). */
+        const val RESTART_WITH_DEVICES_MS = RESTART_AFTER_MS
         /** Сколько своих устройств с ключом назвал сервер в последней просьбе (Р56). */
         const val HELPERS_SEEN = "book.copy.helpers"
         /** Прежняя копия, затёртая стартом заново (Р56), — до слияния. */

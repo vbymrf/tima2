@@ -86,6 +86,9 @@ class LiveStates(
      */
     var onTopRaised: (suspend (String, String, Long) -> Unit)? = null
 
+    /** Непрочитанное вершины стало 0 — прочитано на другом устройстве: уведомление сущности снять (2026-11-30). */
+    var onTopCleared: (suspend (String, String) -> Unit)? = null
+
     fun isMuted(kind: String, entityId: String): Boolean = "$kind:$entityId" in _muted.value
 
     /** «В сети» до [untilMs] (свои часы) или был(а) в [lastSeenMs]. */
@@ -105,8 +108,8 @@ class LiveStates(
     private var typingSentAt = 0L
     private var typingStop: Job? = null
 
-    init {
-        scope.launch {
+    /** Сохранённое прочитано — сверка при запуске ждёт его, иначе увидела бы пустоту и сняла всё (2026-11-30). */
+    private val loadJob: Job = scope.launch {
             val saved = runCatching { settings.all().first() }.getOrDefault(emptyMap())
             rev = saved[REV]?.toLongOrNull() ?: 0
             _receipts.value = saved.filterKeys { it.startsWith(RECEIPT) }.mapNotNull { (k, v) ->
@@ -121,7 +124,16 @@ class LiveStates(
                 k.removePrefix(TOP) to Top(id, unread.toInt(), parts.getOrNull(2)?.toLongOrNull() ?: 0, parts.getOrNull(3).orEmpty())
             }.toMap()
             _muted.value = saved.filter { (k, v) -> k.startsWith(MUTED) && v == "1" }.keys.map { it.removePrefix(MUTED) }.toSet()
-        }
+    }
+
+    /**
+     * Вершины с непрочитанным у неотключённых сущностей — «вид:номер» (ПЛАН-(СЦ) §1.19, 5): по ним сверяются
+     * уведомления групп и каналов при запуске, а не по базе — тела «зашли, забрали» в базе нет до открытия.
+     */
+    suspend fun activeTops(): Set<String> {
+        loadJob.join()
+        val muted = _muted.value
+        return _tops.value.filter { (key, top) -> top.unread > 0 && key !in muted }.keys
     }
 
     /**
@@ -181,6 +193,7 @@ class LiveStates(
                 if (row.topId > (was?.topId ?: 0) && row.unread > 0 && key !in _muted.value) {
                     onTopRaised?.invoke(row.kind, row.entityId, row.topId)
                 }
+                if ((was?.unread ?: 0) > 0 && row.unread == 0) onTopCleared?.invoke(row.kind, row.entityId)
             }
             is StateRow.Notify -> {
                 val key = "${row.kind}:${row.entityId}"

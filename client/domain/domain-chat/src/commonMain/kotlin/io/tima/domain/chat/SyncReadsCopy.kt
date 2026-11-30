@@ -79,7 +79,7 @@ class SyncReadsCopy(
         // Сначала — есть ли что отдавать, и только потом ключ: ключ служебной группы — запрос к
         // серверу, и до 2026-10-06 он уходил при каждом уходе в фон, даже без новых отметок
         // (отчёт DGAR: 51 запрос ключей группы за сутки).
-        if (!marks.dirty()) return ReadsStep.Unchanged
+        if (!marks.dirty() && !stale) return ReadsStep.Unchanged
         val k = key() ?: return ReadsStep.NoKey
         var advanced = emptyMap<String, Long>()
         var attempts = 0
@@ -91,6 +91,7 @@ class SyncReadsCopy(
                 AccountStoreStep.Stored -> {
                     revision.remember(next)
                     marks.sent()
+                    stale = false
                     return ReadsStep.Pushed(next, advanced)
                 }
                 is AccountStoreStep.Conflict -> {
@@ -106,10 +107,15 @@ class SyncReadsCopy(
         }
     }
 
+    /** Серверные отметки закрыты прежней версией ключа — перезакрыть текущей (ПЛАН-(СЦ) §1.19, 5, решение 2). */
+    private var stale = false
+
     private suspend fun applyRemote(k: ByteArray, blob: AccountStoreStep.Blob): ReadsStep {
-        val theirs = codec.open(k, blob.bytes)
+        val current = codec.open(k, blob.bytes)
+        val theirs = current
             ?: olderKeys().firstNotNullOfOrNull { codec.open(it, blob.bytes) }
-            ?: return ReadsStep.Refused("отметки не открылись: чужой ключ или порча")
+            ?: return ReadsStep.Unreadable("отметки не открылись ни одним ключом устройства: прежняя версия или порча")
+        if (current == null) stale = true
         // Ревизия внутри обязана совпадать с внешней — иначе блоб подменили.
         if (theirs.revision != blob.revision) return ReadsStep.Refused("ревизия внутри отметок не совпадает с внешней")
         val advanced = marks.merge(theirs.marks)
@@ -131,6 +137,9 @@ sealed interface ReadsStep {
     data object NoKey : ReadsStep
     data object Offline : ReadsStep
     data class Refused(val reason: String) : ReadsStep
+
+    /** Серверные отметки не открывает ни один ключ устройства — класть свои поверх ([SyncReadsCopy.restart]). */
+    data class Unreadable(val reason: String) : ReadsStep
 }
 
 /** Закрыть и открыть отметки ключом. Реализуется `core-encryption`. */

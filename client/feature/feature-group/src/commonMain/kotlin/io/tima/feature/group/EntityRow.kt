@@ -144,7 +144,7 @@ fun EntityRow(
 
 /** Число новых: оранжевое — уведомления включены, серое — выключены (§1.2, 1–2). */
 @Composable
-private fun Fresh(howMany: Int, on: Boolean) {
+internal fun Fresh(howMany: Int, on: Boolean) {
     if (on) return Counter(howMany)
     val colors = Tima.colors
     Box(

@@ -297,7 +297,7 @@ object SpanishWords : Words {
         override val incomingCall = "Llamada entrante"
         override fun messagesFrom(people: Int) = "Mensajes de $people " + if (people == 1) "persona" else "personas"
         override fun messagesInGroups(groups: Int) = "Mensajes en $groups " + if (groups == 1) "grupo" else "grupos"
-        override val newInGroup = "Mensaje nuevo en el grupo"
+        override val newInGroup = "Novedad en el grupo"
         override val newInChannel = "Novedad en el canal"
         override fun postsInChannels(channels: Int) = "Novedades en $channels " + if (channels == 1) "canal" else "canales"
         override fun missedFrom(people: Int) = "Llamadas perdidas de $people " + if (people == 1) "persona" else "personas"
