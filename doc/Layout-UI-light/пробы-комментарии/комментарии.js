@@ -41,8 +41,8 @@
   var RECORDS = {
     gather: { t: 'вчера, 18:02', emo: { '👍': 12, '🙄': 2 }, mine: null, vote: 0 },
     pier: { t: '09:15', emo: { '👍': 5 }, mine: null, vote: 0 },
-    poll: { t: '10:05', emo: { '😂': 45, '👍': 12, '🔍': 9, '🧘': 7, '😑': 3, '🙄': 1 }, mine: '🔍', vote: -1, closed: true },
-    route: { t: '11:30', emo: { '🧘': 24, '🔍': 9, '😂': 4 }, mine: '🧘', vote: 1 },
+    poll: { t: '10:05', emo: { '😂': 45, '👍': 12, '🔍': 9, '🧘': 7, '😑': 3, '😖': 2, '🙄': 1, '👊': 1, '😨': 1 }, mine: '🔍', vote: -1, closed: true },
+    route: { t: '11:30', emo: { '🧘': 24, '👍': 15, '🔍': 9, '😂': 4, '🙄': 3, '😨': 2, '😑': 1 }, mine: '🧘', vote: 1 },
     quiet: { t: '12:10', emo: {}, mine: null, vote: 0 },
   };
   COMMENTS.quiet = [];
@@ -77,29 +77,24 @@
     return hit;
   }
 
-  // ── Плашка откликов: эмоции квадратами с числом в углу, пузырь комментариев, оценка ──
+  // ── Плашка откликов (общая — плашка-откликов.js): эмоции квадратами с числом в углу, пузырь комментариев, оценка.
+  // В ленте — все эмоции, наездом, если не помещаются; в окне комментариев — все целиком, с переносом.
   function drawPlate(el) {
     var key = el.dataset.post, rec = RECORDS[key], inFeed = el.dataset.where === 'лента';
-    var kinds = Object.keys(rec.emo).filter(function (e) { return rec.emo[e] > 0; })
-      .sort(function (a, b) { return rec.emo[b] - rec.emo[a]; });
-    var shown = kinds.slice(0, 3);
-    if (rec.mine && shown.indexOf(rec.mine) < 0) shown[shown.length - 1] = rec.mine;   // своя видна всегда
-    var more = kinds.length - shown.length;
-    var squares = shown.map(function (e) {
-      return '<span class="эм-кв' + (e === rec.mine ? ' моя' : '') + '">' + e + '<b>' + rec.emo[e] + '</b></span>';
-    }).join('');
-    var html = '<a class="эм-стопка" href="#" data-rate title="эмоции — окно «Оценка»">' +
-      (squares || '<span class="эм-кв пусто" title="оценить">☺</span>') +
-      (more > 0 ? '<span class="эм-ещё">+' + more + '</span>' : '') +
+    var list = Object.keys(rec.emo).map(function (e) { return { e: e, n: rec.emo[e] }; });
+    el.classList.toggle('переносом', !inFeed);
+    var html = '<a class="эм-стопка" href="#" data-rate title="эмоции — окно «Оценка»">' + TimaPlate.squares(list, rec.mine) +
       (inFeed ? '' : '<span class="оценить-т">' + (rec.mine ? 'Изменить' : 'Оценить') + '</span>') + '</a>';
     if (inFeed) {
-      html += '<a class="пузырь-к' + (rec.closed ? ' закрыто' : '') + '" href="#" data-comments title="' +
-        (rec.closed ? 'обсуждение закрыто' : 'комментарии') + '">💬 ' + total(COMMENTS[key]) + '</a>';
+      var n = total(COMMENTS[key]);
+      html += '<a class="пузырь-к' + (n ? '' : ' ноль') + (rec.closed ? ' закрыто' : '') + '" href="#" data-comments title="' +
+        (rec.closed ? 'обсуждение закрыто' : 'комментарии') + '">💬 ' + n + '</a>';
     }
     html += '<div class="оценка пальцы">' +
       '<a class="кн-оценки' + (rec.vote === 1 ? ' да' : '') + '" href="#" data-v="1" title="больше такого в моей ленте">' + THUMB_UP + '</a>' +
       '<a class="кн-оценки' + (rec.vote === -1 ? ' нет' : '') + '" href="#" data-v="-1" title="меньше такого в моей ленте">' + THUMB_DOWN + '</a></div>';
     el.innerHTML = html;
+    TimaPlate.fit(el);
   }
   function drawPlates(key) {
     document.querySelectorAll('.плашка-откликов' + (key ? '[data-post="' + key + '"]' : '')).forEach(drawPlate);
@@ -135,17 +130,10 @@
 
   function drawStream(win) {
     var key = win.dataset.post, stream = win.querySelector('.поток');
-    stream.innerHTML = '';
-    // Основное сообщение — первым, как в ленте; ниже — комментарии.
-    var main = document.createElement('div');
-    main.className = 'основное';
-    main.innerHTML = '<span class="трет">Городские прогулки · ' + RECORDS[key].t + '</span>';
-    var source = document.querySelector(FEED + ' .запись[data-post="' + key + '"]');
-    if (source) source.querySelectorAll('.фото-записи, .текст-записи').forEach(function (n) { main.appendChild(n.cloneNode(true)); });
-    stream.appendChild(main);
+    // Самого сообщения в окне нет (решение 11): сразу комментарии.
     var items = COMMENTS[key];
-    stream.insertAdjacentHTML('beforeend', items.length ? items.map(function (c) { return bubble(c) + nestHtml(c); }).join('') :
-      '<div class="системное">Комментариев пока нет — напишите первым</div>');
+    stream.innerHTML = items.length ? items.map(function (c) { return bubble(c) + nestHtml(c); }).join('') :
+      '<div class="системное">Комментариев пока нет — напишите первым</div>';
   }
 
   function openNests(win) {

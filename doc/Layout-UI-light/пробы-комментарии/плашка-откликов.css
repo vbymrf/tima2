@@ -1,0 +1,67 @@
+/* Плашка откликов (ПЛАН-(КВ), решения 10, 11, 17–20) — общая для пробы комментариев, «Ленты» и «Статьи» канала.
+ *
+ * Под записью во всю ширину экрана, одной ширины везде: эмоции в квадратах, как аватары, число каждой — в левом
+ * верхнем углу; дальше прямоугольный пузырь комментариев; после — оценка (палец вверх и вниз).
+ * Эмоций нет — «😊 0», комментариев нет — «💬 0»: вокруг того же элемента — пунктир; есть — белый, сплошная рамка.
+ * Обсуждение закрыто — пузырь перечёркнут.
+ * Эмоции не помещаются — складываются, как аватары, с малым наездом: правая часть квадрата уходит под следующий,
+ * число в углу видно (раскладку считает плашка-откликов.js). В окне комментариев («переносом») — все целиком,
+ * лишние переносятся на новую строку.
+ */
+
+.плашка-откликов {
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box;
+  padding: 13px 16px 9px; background: var(--функц);
+  border-top: 1px solid var(--чёрный-6); border-bottom: 1px solid var(--чёрный-6);
+}
+/* Внутри записи — во всю ширину экрана, вплотную к её низу */
+.запись > .плашка-откликов { margin: 12px -16px -14px; }
+.эм-стопка { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; cursor: pointer; text-decoration: none; color: var(--текст); }
+.эм-кв {
+  position: relative; flex: 0 0 auto; box-sizing: border-box; width: 30px; height: 30px; border-radius: 7px;
+  background: var(--поверхность); border: 1px solid var(--рамка);
+  display: flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1;
+}
+/* Число эмоции — в левом верхнем углу квадрата */
+.эм-кв b {
+  position: absolute; top: -8px; left: -8px; box-sizing: border-box;
+  min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+  background: var(--поверхность); color: var(--текст); border: 1px solid var(--рамка);
+  font-size: 9.5px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+}
+/* Моя эмоция — чёрным, как «моё» везде в ленте */
+.эм-кв.моя { border: 2px solid var(--текст); }
+.эм-кв.моя b { background: var(--текст); color: var(--поверхность); border-color: var(--текст); }
+/* Эмоций нет — «😊 0» и пунктир вокруг */
+.эм-кв.ноль { background: none; border-style: dashed; border-color: var(--чёрный-50); }
+.эм-кв.ноль b { background: var(--функц); border-style: dashed; border-color: var(--чёрный-50); color: var(--чёрный-70); }
+.оценить-т { font-size: 12.5px; font-weight: 800; color: var(--чёрный-70); }
+
+/* Прямоугольный пузырь комментариев, с хвостиком снизу слева */
+.пузырь-к {
+  position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box;
+  height: 30px; padding: 0 11px; border-radius: 5px; border: 1px solid var(--рамка);
+  background: var(--поверхность); color: var(--текст); text-decoration: none;
+  font-size: 13px; font-weight: 800; white-space: nowrap;
+}
+.пузырь-к::after {
+  content: ""; position: absolute; left: 8px; bottom: -5px; width: 8px; height: 8px;
+  background: var(--поверхность); border-right: 1px solid var(--рамка); border-bottom: 1px solid var(--рамка);
+  transform: rotate(45deg) skew(8deg, 8deg);
+}
+/* Комментариев нет — «💬 0» и пунктир вокруг; хвостик без заливки, чтобы пунктир не прерывался белым */
+.пузырь-к.ноль { background: none; border-style: dashed; border-color: var(--чёрный-50); color: var(--чёрный-70); }
+.пузырь-к.ноль::after { background: var(--функц); border-color: var(--чёрный-50); border-right-style: dashed; border-bottom-style: dashed; }
+/* Обсуждение закрыто — пузырь перечёркнут */
+.пузырь-к.закрыто::before {
+  content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 2px; margin-top: -1px;
+  background: var(--текст); border-radius: 1px; transform: rotate(-16deg); z-index: 1;
+}
+.плашка-откликов .оценка { margin-left: auto; }
+
+/* Окно комментариев: все эмоции целиком, лишние — на новую строку */
+.плашка-откликов.переносом .эм-стопка { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; row-gap: 14px; padding-top: 2px; }
+
+/* «Статья»: плашка — верхняя строка панели, во всю её ширину */
+.панель-статьи > .низ-записи:has(> .плашка-откликов) { display: block; padding: 0; }
+.панель-статьи .плашка-откликов { border-top: none; }

@@ -79,20 +79,20 @@
     s.closest('.окно').querySelectorAll('.запись.нажата').forEach(function (r) { r.classList.remove('нажата'); });
   }
 
-  // Эмоции плашки: читаем и пишем; нет ни одной — «😊 0», плашка вида не меняет
+  // Эмоции плашки откликов (ПЛАН-(КВ), решение 14): данные — в её разметке (data-emo, data-mine), рисует и
+  // раскладывает наездом общий скрипт ../пробы-комментарии/плашка-откликов.js; нет ни одной — «😊 0» с пунктиром
   function readEmos(block) {
-    return Array.prototype.filter.call(block.querySelectorAll('.эмоция'), function (a) {
-      return !a.classList.contains('ноль');
-    }).map(function (a) {
-      var p = a.textContent.trim().split(' ');
-      return { e: p[0], n: +p[1], mine: a.classList.contains('моя') };
+    return TimaPlate.parse(block.dataset.emo).map(function (x) {
+      return { e: x.e, n: x.n, mine: x.e === block.dataset.mine };
     });
   }
   function writeEmos(block, list) {
     list = list.filter(function (x) { return x.n > 0; });
-    block.querySelector('.эмоции-рамка').innerHTML = list.length ? list.map(function (x) {
-      return '<a class="эмоция' + (x.mine ? ' моя' : '') + '" href="#">' + x.e + ' ' + x.n + '</a>';
-    }).join('') : '<a class="эмоция ноль" href="#">😊 0</a>';
+    block.dataset.emo = TimaPlate.format(list);
+    var mine = list.filter(function (x) { return x.mine; })[0];
+    if (mine) block.dataset.mine = mine.e; else block.removeAttribute('data-mine');
+    TimaPlate.render(block);
+    TimaPlate.fit(block);
   }
   // Своя эмоция — одна: прежняя минус один, новая плюс один
   function applyMine(block, e) {
@@ -137,8 +137,7 @@
     var s = sheetOf(win, 'оценка-лист');
     if (!s) return;
     rateBlock = block;
-    var mine = block && block.querySelector('.эмоция.моя');
-    var e = mine ? mine.textContent.trim().split(' ')[0] : null;
+    var e = block && block.dataset.mine || null;
     pickEmotion(s, e && s.querySelector('.чип-шкалы[data-e="' + e + '"]'));
     renderGiven(s, block);
     openSheet(s);
@@ -218,8 +217,8 @@
       }
     }
     if (a && a.classList.contains('кн-настроек')) { e.preventDefault(); openSheet(sheetOf(win, 'меню-шапки')); return; }
-    var emo = e.target.closest('.секция.эмоции-слева[data-open]');
-    if (emo) { e.preventDefault(); openRate(win, emo.closest('.блок-откликов')); return; }
+    var emo = e.target.closest('.плашка-откликов .эм-стопка');
+    if (emo) { e.preventDefault(); openRate(win, emo.closest('.плашка-откликов')); return; }
     if (a && a.classList.contains('кн-оценки') && a.dataset.v && !a.closest('.панель-статьи')) { e.preventDefault(); thumb(a); }
   });
 
@@ -229,7 +228,7 @@
     function cancel() { clearTimeout(timer); timer = null; }
     f.addEventListener('pointerdown', function (e) {
       var rec = e.target.closest('.запись');
-      if (f.classList.contains('выбор') || !rec || e.target.closest('a, .секция.эмоции-слева')) return;
+      if (f.classList.contains('выбор') || !rec || e.target.closest('a, .плашка-откликов')) return;
       sx = e.clientX; sy = e.clientY;
       cancel();
       timer = setTimeout(function () { timer = null; openMenu(f.closest('.окно'), rec); }, 500);
