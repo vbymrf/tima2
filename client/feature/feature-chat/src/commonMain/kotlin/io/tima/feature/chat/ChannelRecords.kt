@@ -90,6 +90,8 @@ object RecordTags {
     const val NEW = "channel:record.new"
     const val EMOTIONS = "channel:record.emotions"
     const val COMMENTS = "channel:record.comments"
+    /** Плашка откликов целиком (ПЛАН-(КВ)). */
+    const val BAND = "channel:record.band"
     const val UP = "channel:record.up"
     const val DOWN = "channel:record.down"
     const val ARTICLE = "channel:article"
@@ -226,23 +228,20 @@ internal fun RecordItem(line: ChatLine, look: RecordLook, isNew: Boolean) {
             .testTag(RecordTags.RECORD),
     ) {
         RecordTimeLine(line.atMs, isNew, mark = if (choosing && selectable(line)) chosen else null) { selection?.toggle(line) }
-        Column(Modifier.fillMaxWidth().padding(start = TimaSpacing.about4, end = TimaSpacing.about4, top = 4.dp, bottom = 14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = TimaSpacing.about4, end = TimaSpacing.about4, top = 4.dp, bottom = 12.dp)) {
             RecordBody(line)
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val (count, closed) = look.comments(line)
-                ReactionPlaque(
-                    reactions = look.reactions(line),
-                    comments = count,
-                    closed = closed,
-                    grow = true,
-                    onEmotions = { if (choosing) selection?.toggle(line) else look.onEmotions(line) },
-                    onComments = { if (choosing) selection?.toggle(line) else look.onComments(line) },
-                    modifier = Modifier.weight(1f),
-                )
-                if (look.voting) Thumbs(look.vote(line)) { v -> look.onVote(line, v) }
-            }
         }
+        // Плашка откликов (ПЛАН-(КВ), решения 10, 17–19): во всю ширину экрана, вплотную к низу записи.
+        val (count, closed) = look.comments(line)
+        ReactionBand(
+            reactions = look.reactions(line),
+            onEmotions = { if (choosing) selection?.toggle(line) else look.onEmotions(line) },
+            comments = count,
+            closed = closed,
+            onComments = { if (choosing) selection?.toggle(line) else look.onComments(line) },
+            vote = if (look.voting) look.vote(line) else null,
+            onVote = { v -> look.onVote(line, v) },
+        )
     }
 }
 
@@ -286,66 +285,6 @@ internal fun RecordTimeLine(atMs: Long, isNew: Boolean, mark: Boolean?, onMark: 
 }
 
 // ── Плашка откликов и пальцы ─────────────────────────────────────────────────────────────
-
-/**
- * Плашка откликов (§1.18, 8–9): две области через разделитель — эмоции и комментарии; вида не меняет: эмоций нет —
- * «😊 0», комментариев нет — «💬 0»; обсуждение закрыто — значок приглушён. Моя эмоция — залита чёрным (1а#).
- * [grow] — эмоции переносятся (в «Ленте»); иначе одной строкой, лишние обрезаны («Статья»).
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun ReactionPlaque(
-    reactions: Reactions,
-    comments: Int,
-    closed: Boolean,
-    grow: Boolean,
-    onEmotions: () -> Unit,
-    onComments: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = Tima.colors
-    val shape = RoundedCornerShape(12.dp)
-    Row(modifier.clip(shape).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.weight(1f).background(colors.text.copy(alpha = 0.06f)).clickable(onClick = onEmotions)
-                .heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 7.dp).testTag(RecordTags.EMOTIONS),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val shown = reactions.counts.mapNotNull { c -> Emotion.of(c.emotion)?.let { it to c.count } }
-            val chip: @Composable (String, Int, Boolean) -> Unit = { sign, n, mine ->
-                Caption(
-                    "$sign $n",
-                    fontSize = TimaType.sz5,
-                    weight = FontWeight.Bold,
-                    color = if (mine) colors.surface else colors.text,
-                    lineOne = true,
-                    modifier = if (mine) Modifier.background(colors.text, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp) else Modifier,
-                )
-            }
-            if (shown.isEmpty()) {
-                chip("😊", 0, false)
-            } else if (grow) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for ((e, n) in shown) chip(e.sign, n, e.key == reactions.mine)
-                }
-            } else {
-                Row(Modifier.clip(RoundedCornerShape(0.dp)), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for ((e, n) in shown) chip(e.sign, n, e.key == reactions.mine)
-                }
-            }
-        }
-        Box(Modifier.width(1.dp).heightIn(min = 40.dp).background(colors.surface))
-        Box(
-            Modifier.background(colors.text.copy(alpha = 0.06f)).clickable(onClick = onComments)
-                .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 7.dp).testTag(RecordTags.COMMENTS)
-                .semantics { if (closed) contentDescription = "closed" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Caption("💬 $comments", fontSize = TimaType.sz5, weight = FontWeight.Bold, color = if (closed) colors.text3 else colors.text, lineOne = true,
-                modifier = Modifier.alpha(if (closed) 0.5f else 1f))
-        }
-    }
-}
 
 /** Палец вверх и палец вниз — контуром (4а); выбранный залит чёрным: чёрный — «я». Нажатие по выбранному снимает. */
 @Composable
@@ -612,16 +551,17 @@ private fun ArticlePanel(
             if (readPart >= 0f) Box(Modifier.fillMaxWidth(readPart.coerceIn(0.02f, 1f)).fillMaxHeight().background(colors.navigation))
         }
         if (!choosing) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = TimaSpacing.about4, end = TimaSpacing.about3, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val (count, closed) = look.comments(line)
-                ReactionPlaque(look.reactions(line), count, closed, grow = false,
-                    onEmotions = { look.onEmotions(line) }, onComments = { look.onComments(line) }, modifier = Modifier.weight(1f))
-                if (look.voting) Thumbs(look.vote(line)) { v -> look.onVote(line, v) }
-            }
+            // Та же плашка, что под записью в «Ленте», той же ширины (решение 18).
+            val (count, closed) = look.comments(line)
+            ReactionBand(
+                reactions = look.reactions(line),
+                onEmotions = { look.onEmotions(line) },
+                comments = count,
+                closed = closed,
+                onComments = { look.onComments(line) },
+                vote = if (look.voting) look.vote(line) else null,
+                onVote = { v -> look.onVote(line, v) },
+            )
         }
         Row(
             Modifier.fillMaxWidth().background(colors.functional).padding(horizontal = TimaSpacing.about3, vertical = 6.dp),
@@ -691,30 +631,3 @@ internal fun rememberCalmAlpha(scrolling: Boolean): Float {
 private const val CALM_AFTER_MS = 2_000L
 private const val CALM_ALPHA = 0.3f
 
-/**
- * Сообщение «Описания» над его комментариями (ПЛАН-(СЦ) §1.18, 11): целиком, тем же рисованием, что в переписке; под ним
- * плашка откликов — эмоции «Оценкой» и число комментариев; у канала — ещё пальцы ([vote] `null` — пальцев нет).
- */
-@Composable
-fun ShowcaseMessageTop(
-    rich: io.tima.domain.chat.RichContent?,
-    text: String?,
-    reactions: Reactions,
-    comments: Int,
-    onEmotions: () -> Unit,
-    vote: Int?,
-    onVote: (Int) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about3)) {
-        ProvidePlace(TextPlace.MESSAGES) {
-            if (rich != null) RichBody(rich, Modifier.fillMaxWidth()) else Caption(text.orEmpty(), fontSize = TimaType.sz4)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ReactionPlaque(reactions, comments, closed = false, grow = true, onEmotions = onEmotions, onComments = {}, modifier = Modifier.weight(1f))
-            if (vote != null) Thumbs(vote, onVote)
-        }
-        Spacer(Modifier.height(6.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Tima.colors.line))
-    }
-}

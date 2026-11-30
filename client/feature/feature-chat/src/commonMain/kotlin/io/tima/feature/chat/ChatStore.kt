@@ -615,7 +615,15 @@ class ChatStore(
 
     /** Человек закрыл ветку. */
     fun threadClosed() {
-        _state.value = _state.value.copy(thread = null, threadDraft = "")
+        _state.value = _state.value.copy(thread = null, threadDraft = "", threadReply = 0)
+    }
+
+    /**
+     * «Ответить» на сообщение ветки (ПЛАН-(КВ), решение 5): ответ ложится во вложение комментария, ответ на ответ —
+     * туда же, с цитатой. Серверный номер того, кому отвечаем; 0 — ответ самому корню.
+     */
+    fun threadReplyChanged(messageId: Long) {
+        _state.value = _state.value.copy(threadReply = messageId)
     }
 
     /** Правка поля ввода в ветке. Отдельно от общего черновика: это два разных текста. */
@@ -632,9 +640,14 @@ class ChatStore(
      */
     fun threadSendPressed(): SendMessageResult {
         val open = _state.value.thread ?: return SendMessageResult.Empty
-        val outcome = send.send(chatId, _state.value.threadDraft, open.root.level, threadRoot = open.rootId)
+        // Ответ на сообщение ветки — блоком ответа в теле, как ответ в переписке (Решения §11.1): по нему окно
+        // комментариев кладёт его во вложение.
+        val target = _state.value.threadReply.takeIf { it != 0L }
+            ?.let { id -> open.replies.firstOrNull { it.serverId == id } }
+            ?.let { ReplyTarget(kind = "group", chatId = chatId, messageId = it.serverId, userId = it.senderId.orEmpty()) }
+        val outcome = send.send(chatId, _state.value.threadDraft, open.root.level, threadRoot = open.rootId, reply = target)
         if (outcome is SendMessageResult.Queued || outcome is SendMessageResult.AlreadyQueued) {
-            _state.value = _state.value.copy(threadDraft = "")
+            _state.value = _state.value.copy(threadDraft = "", threadReply = 0)
         }
         return outcome
     }
@@ -1374,6 +1387,8 @@ data class ChatState(
     val pinMay: Boolean = false,
     /** Набранное в ветке. Отдельно от общего черновика: это два разных текста. */
     val threadDraft: String = "",
+    /** На какое сообщение ветки отвечаем (серверный номер); 0 — корню. */
+    val threadReply: Long = 0,
     /**
      * Показывать ли метки круга у реплик.
      *

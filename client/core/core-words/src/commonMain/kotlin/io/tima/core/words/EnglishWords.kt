@@ -233,6 +233,17 @@ object EnglishWords : Words {
         override val postGone = "The entry is gone"
         override val postGoneAbout = "The conversation went with it"
         override val loading = "Loading the conversation…"
+        override fun count(n: Int) = if (n == 1) "1 comment" else "$n comments"
+        override fun replies(n: Int) = if (n == 1) "↳ 1 reply" else "↳ $n replies"
+        override val hideReplies = "hide replies"
+        override val showMore = "Show more"
+        override fun answerTo(name: String) = "Reply to $name"
+        override val copyText = "Copy text"
+        override val delete = "Delete"
+        override val rate = "Rate"
+        override val rateChange = "Change"
+        override val onlyMembers = "Only members can write here"
+        override val replyToYou = "A reply to your comment"
     }
 
     override val trouble = object : TroubleWords {

@@ -219,4 +219,34 @@ class GroupSender(
         /** `CK_TEXT` из `envelope.proto`. */
         const val KIND_TEXT = 1
     }
+
+    /**
+     * Комментарий «Описания» группы (ПЛАН-(КВ), решение 9): ответ ветки сообщения уровня 0, открытым текстом и под
+     * подписью устройства, как любое сообщение группы; «на что ответили» — тоже под подписью. Уходит сразу, мимо
+     * очереди: окно комментариев ждёт ответа сервера, а в переписку уровень 0 не попадает.
+     */
+    suspend fun sendShowcaseComment(groupId: String, rootId: Long, text: String, replyTo: Long, nowMs: Long): GroupSendStep {
+        val body = io.tima.core.encryption.TextBodyCodec.encodeTyped(text)
+        val sealed = sealer.sealPrepared(
+            groupId = groupId,
+            gkVersion = 0,
+            key = ByteArray(0),
+            body = body,
+            createdAtUnixMs = nowMs,
+            threadRoot = rootId,
+            replyTo = replyTo,
+        ) ?: return GroupSendStep.Refused("cannot_seal")
+        val outcome = transport.sendReply(
+            groupId = groupId,
+            clientMsgId = io.tima.core.outbox.UuidDedupKeys.newKey(),
+            payload = sealed.payload,
+            signature = sealed.signature,
+            createdAtUnixMs = nowMs,
+            level = 0,
+            threadRoot = rootId,
+            replyTo = replyTo,
+        )
+        Journal.note(LogCode.COMMENT, "комментарий описания группы", "итог" to outcome::class.simpleName.orEmpty())
+        return outcome
+    }
 }

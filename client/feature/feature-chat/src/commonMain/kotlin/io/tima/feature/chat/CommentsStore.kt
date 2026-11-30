@@ -2,8 +2,6 @@ package io.tima.feature.chat
 
 import io.tima.core.words.CurrentWords
 import io.tima.core.words.Words
-import io.tima.core.words.RussianWords
-import io.tima.core.words.ChatWords
 import io.tima.domain.chat.CommentEntry
 import io.tima.domain.chat.CommentStep
 import io.tima.domain.chat.CommentsStep
@@ -17,33 +15,35 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Подокно «Комментарии» (ADR-0024, ПЛАН-(К)-КАНАЛОВ К5; макет `подокна/комментарии.html`).
+ * Окно «Комментарии» (ADR-0024; ПЛАН-(КВ)-КОММЕНТАРИЕВ-И-ВЕТОК, макет `пробы-комментарии/плашка.html`).
+ *
+ * **Своё окно, ветки раскрываются на месте** (решение 2). Верхний уровень — страницами по
+ * [ReadComments.PAGE] и «Показать ещё» (решение 16); ответы под комментарием подгружаются в момент
+ * нажатия «↳ N ответов» и показываются тут же, во вложении (решение 5 — вложение одно).
+ *
+ * **Ответ на комментарий** ложится в его вложение; ответ на ответ — туда же, с цитатой того, кому
+ * ответили. Куда — решает сервер: клиент называет только, на что ответ.
  *
  * **Закрытое обсуждение и пустое различаются.** «Здесь пока никто не написал» и «обсуждение
- * закрыто» — разные вещи, и вторая обязана быть сказана словами: пустой список вместо
- * ответа читается как поломка.
- *
- * **Круг разговора не свой — он у корня.** Экран показывает его строкой один раз и не
- * предлагает менять: у комментария своего круга нет вовсе.
- *
- * **Предупреждения «уйдёт в канал» на экране нет** — решение заказчика 2026-09-08: это и
- * так ясно из того, что человек комментирует чужую запись.
+ * закрыто» — разные вещи, и вторая обязана быть сказана словами.
  */
 class CommentsStore(
-    comments: PostComments,
+    private val comments: PostComments,
     private val scope: CoroutineScope,
-    /** Канал или лента, где лежит корень. */
+    /** Канал или лента, где лежит корень; у «Описания» — сущность. */
     private val channelId: String,
-    /** Запись, под которой идёт разговор. */
+    /** Запись, под которой идёт разговор; у «Описания» — его сообщение. */
     private val rootId: Long,
     /**
-     * Словарь надписей — **ссылкой, а не значением** (ПЛАН-(Я)-ЯЗЫКА, Я2-беды).
-     *
-     * Store не `@Composable`, и `Tima.words` ему недоступен. Лямбда зовётся в момент
-     * беды, поэтому язык всегда текущий: переданный значением, он запомнился бы на всю
-     * жизнь store, и после смены языка беда пришла бы на прежнем.
+     * Словарь надписей — **ссылкой, а не значением** (ПЛАН-(Я)-ЯЗЫКА, Я2-беды): лямбда зовётся в
+     * момент беды, поэтому язык всегда текущий.
      */
     private val words: () -> Words = { CurrentWords.value },
+    /**
+     * Комментарий «Описания» группы — ответ ветки уровня 0, подписанный устройством (ПЛАН-(КВ),
+     * решение 9): пишется сообщением группы, а не этой ручкой. `null` — пишем ручкой комментариев.
+     */
+    private val groupPost: (suspend (text: String, replyTo: Long) -> CommentStep)? = null,
 ) {
 
     private val read = ReadComments(comments)
@@ -52,26 +52,80 @@ class CommentsStore(
     private val _state = MutableStateFlow(CommentsState())
     val state: StateFlow<CommentsState> = _state.asStateFlow()
 
+    /** Первая страница верхнего уровня; раскрытые вложения перечитываются тоже. */
     fun refresh() {
         scope.launch {
-            _state.value = when (val outcome = read.under(channelId, rootId)) {
-                is CommentsStep.Conversation ->
-                    _state.value.copy(
-                        entries = outcome.entries,
-                        level = outcome.level,
-                        loaded = true,
-                        trouble = null,
-                    )
+            val outcome = read.top(channelId, rootId)
+            _state.value = applyTop(outcome, append = false)
+            _state.value.open.forEach { loadReplies(it) }
+        }
+    }
 
-                // Корня нет — и разговора нет. Не тайна и не поломка: запись убрали или
-                // её нам не показывали, и различить эти случаи мы не должны.
-                CommentsStep.NoRoot ->
-                    _state.value.copy(entries = emptyList(), loaded = true, gone = true, trouble = null)
+    /** «Показать ещё»: следующая страница верхнего уровня. */
+    fun more() {
+        val last = _state.value.entries.lastOrNull() ?: return
+        if (_state.value.loadingMore) return
+        _state.value = _state.value.copy(loadingMore = true)
+        scope.launch {
+            _state.value = applyTop(read.top(channelId, rootId, after = last.postId), append = true)
+        }
+    }
 
-                is CommentsStep.Offline -> _state.value.copy(loaded = true, trouble = words().trouble.offline)
-                is CommentsStep.Refused ->
-                    _state.value.copy(loaded = true, trouble = words().trouble.refused(outcome.reason))
+    private fun applyTop(outcome: CommentsStep, append: Boolean): CommentsState {
+        val now = _state.value
+        return when (outcome) {
+            is CommentsStep.Conversation -> {
+                val page = outcome.entries.filter { it.threadCommentId == 0L }
+                val entries = if (append) (now.entries + page).distinctBy { it.postId } else page
+                now.copy(
+                    entries = entries,
+                    more = page.size >= ReadComments.PAGE,
+                    loadingMore = false,
+                    level = outcome.level,
+                    loaded = true,
+                    trouble = null,
+                    canWrite = outcome.allowed ?: now.canWrite,
+                    total = entries.size + entries.sumOf { it.replies },
+                )
             }
+            // Корня нет — и разговора нет. Не тайна и не поломка: запись убрали или её нам
+            // не показывали, и различить эти случаи мы не должны.
+            CommentsStep.NoRoot -> now.copy(entries = emptyList(), loaded = true, gone = true, loadingMore = false, trouble = null)
+            is CommentsStep.Offline -> now.copy(loaded = true, loadingMore = false, trouble = words().trouble.offline)
+            is CommentsStep.Refused -> now.copy(loaded = true, loadingMore = false, trouble = words().trouble.refused(outcome.reason))
+        }
+    }
+
+    /** «↳ N ответов»: раскрыть вложение (ответы подгружаются в момент нажатия) или свернуть. */
+    fun toggle(thread: Long) {
+        val now = _state.value
+        if (thread in now.open) {
+            _state.value = now.copy(open = now.open - thread)
+            return
+        }
+        _state.value = now.copy(open = now.open + thread)
+        scope.launch { loadReplies(thread) }
+    }
+
+    private suspend fun loadReplies(thread: Long) {
+        _state.value = _state.value.copy(loadingReplies = _state.value.loadingReplies + thread)
+        val outcome = read.replies(channelId, rootId, thread)
+        val now = _state.value
+        _state.value = when (outcome) {
+            is CommentsStep.Conversation -> {
+                val replies = now.replies + (thread to outcome.entries)
+                now.copy(
+                    replies = replies,
+                    loadingReplies = now.loadingReplies - thread,
+                    // Число под комментарием — то, что пришло: ответы могли появиться с прошлого раза.
+                    entries = now.entries.map { if (it.postId == thread) it.copy(replies = outcome.entries.size) else it },
+                    trouble = null,
+                ).let { it.copy(total = it.entries.size + it.entries.sumOf { e -> e.replies }) }
+            }
+            is CommentsStep.Offline -> now.copy(loadingReplies = now.loadingReplies - thread, trouble = words().trouble.offline)
+            is CommentsStep.Refused ->
+                now.copy(loadingReplies = now.loadingReplies - thread, trouble = words().trouble.refused(outcome.reason))
+            CommentsStep.NoRoot -> now.copy(loadingReplies = now.loadingReplies - thread, gone = true)
         }
     }
 
@@ -80,39 +134,74 @@ class CommentsStore(
         _state.value = _state.value.copy(draft = text)
     }
 
-    /**
-     * «Ответить»: подставить «@имя» в поле.
-     *
-     * Вложения третьего уровня нет — ответ цепляется к тому же корню (ADR-0024 §7).
-     */
-    fun reply(name: String) {
-        _state.value = _state.value.copy(draft = WriteComment.mention(name, _state.value.draft))
+    /** «Ответить» в меню комментария: над строкой ввода — «Ответ: имя». */
+    fun reply(entry: CommentEntry) {
+        _state.value = _state.value.copy(replyTo = entry)
+    }
+
+    fun cancelReply() {
+        _state.value = _state.value.copy(replyTo = null)
     }
 
     fun send() {
         val text = _state.value.draft
         if (_state.value.sending) return
+        val target = _state.value.replyTo
         _state.value = _state.value.copy(sending = true)
         scope.launch {
-            val outcome = write.write(channelId, rootId, text)
+            val replyTo = target?.postId ?: 0
+            val outcome = if (groupPost != null) {
+                val body = text.trim()
+                when {
+                    body.isEmpty() -> CommentStep.Empty
+                    body.length > WriteComment.MAX_CHARS -> CommentStep.TooLong
+                    else -> groupPost.invoke(body, replyTo)
+                }
+            } else {
+                write.write(channelId, rootId, text, replyTo)
+            }
             _state.value = when (outcome) {
-                is CommentStep.Written -> _state.value.copy(sending = false, draft = "", trouble = null)
+                is CommentStep.Written -> _state.value.copy(sending = false, draft = "", replyTo = null, trouble = null)
                 CommentStep.Closed -> _state.value.copy(sending = false, closed = true, trouble = null)
                 CommentStep.NoRoot -> _state.value.copy(sending = false, gone = true, trouble = null)
                 // Пустое поле — не беда и не сообщение: человек ещё ничего не написал.
                 CommentStep.Empty -> _state.value.copy(sending = false)
                 CommentStep.TooLong ->
                     _state.value.copy(sending = false, trouble = words().chat.tooLong(WriteComment.MAX_CHARS))
-
                 is CommentStep.Offline -> _state.value.copy(sending = false, trouble = words().trouble.offline)
                 is CommentStep.Refused ->
-                    _state.value.copy(
-                        sending = false,
-                        trouble = words().trouble.refused(outcome.reason),
-                    )
+                    _state.value.copy(sending = false, trouble = words().trouble.refused(outcome.reason))
             }
-            if (outcome is CommentStep.Written) refresh()
+            if (outcome !is CommentStep.Written) return@launch
+            if (target == null) {
+                refresh()
+                return@launch
+            }
+            // Ответ — во вложение: оно раскрывается и перечитывается, число под комментарием растёт.
+            val thread = target.threadCommentId.takeIf { it != 0L } ?: target.postId
+            _state.value = _state.value.copy(open = _state.value.open + thread)
+            loadReplies(thread)
         }
+    }
+
+    /** Убрать свой комментарий (владелец и модератор канала — любой у себя; решает сервер). */
+    fun remove(entry: CommentEntry) {
+        scope.launch {
+            when (val outcome = comments.remove(channelId, entry.postId)) {
+                is CommentStep.Written -> {
+                    val thread = entry.threadCommentId
+                    if (thread != 0L) loadReplies(thread) else refresh()
+                }
+                is CommentStep.Offline -> _state.value = _state.value.copy(trouble = words().trouble.offline)
+                is CommentStep.Refused -> _state.value = _state.value.copy(trouble = words().trouble.refused(outcome.reason))
+                else -> refresh()
+            }
+        }
+    }
+
+    /** Обсуждение закрыто — известно тому, кто открыл окно (у записи канала): строки ввода нет сразу. */
+    fun knownClosed() {
+        _state.value = _state.value.copy(closed = true)
     }
 
     fun closeTrouble() {
@@ -120,9 +209,22 @@ class CommentsStore(
     }
 }
 
-/** Состояние подокна комментариев. */
+/** Состояние окна комментариев. */
 data class CommentsState(
+    /** Верхний уровень, старые сверху. */
     val entries: List<CommentEntry> = emptyList(),
+    /** Подгруженные ответы: комментарий верхнего уровня → его вложение. */
+    val replies: Map<Long, List<CommentEntry>> = emptyMap(),
+    /** Раскрытые вложения. */
+    val open: Set<Long> = emptySet(),
+    val loadingReplies: Set<Long> = emptySet(),
+    /** Есть ли следующая страница верхнего уровня. */
+    val more: Boolean = false,
+    val loadingMore: Boolean = false,
+    /** Сколько всего — с ответами (решение 7): вторая строка шапки. */
+    val total: Int = 0,
+    /** На что отвечаем; `null` — комментарий к самой записи. */
+    val replyTo: CommentEntry? = null,
     /** Круг корня; он же круг разговора. */
     val level: Int = 1,
     /** Загружали ли хоть раз. Пустой список до загрузки и после — разные вещи. */
@@ -131,6 +233,8 @@ data class CommentsState(
     val closed: Boolean = false,
     /** Корня нет: удалён или не показан нам. */
     val gone: Boolean = false,
+    /** Может ли человек писать (у «Описания» — участник при включённой настройке). */
+    val canWrite: Boolean = true,
     val draft: String = "",
     val sending: Boolean = false,
     val trouble: String? = null,

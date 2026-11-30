@@ -140,8 +140,16 @@ class Level0CommentsOverHttp(
 
     private fun path(entityId: String, messageId: Long) = "/api/v1/level0/$kind/$entityId/$messageId/comments"
 
-    override suspend fun under(channelId: String, postId: Long, after: Long): CommentsStep {
-        val query = if (after > 0) "?after=$after" else ""
+    override suspend fun under(channelId: String, postId: Long, after: Long): CommentsStep =
+        conversation(channelId, postId, if (after != 0L) "?after=$after" else "")
+
+    override suspend fun top(channelId: String, postId: Long, after: Long, limit: Int): CommentsStep =
+        conversation(channelId, postId, "?top=1&limit=$limit" + if (after != 0L) "&after=$after" else "")
+
+    override suspend fun replies(channelId: String, postId: Long, thread: Long): CommentsStep =
+        conversation(channelId, postId, "?thread=$thread")
+
+    private suspend fun conversation(channelId: String, postId: Long, query: String): CommentsStep {
         val response = try {
             client.get(route.api(path(channelId, postId) + query)) { header("Authorization", "Bearer ${token()}") }
         } catch (e: Throwable) {
@@ -152,27 +160,29 @@ class Level0CommentsOverHttp(
             HttpStatusCode.OK -> CommentsStep.Conversation(
                 entries = body?.get("comments")?.jsonArrayOrNull().orEmpty().mapNotNull { el ->
                     val row = el.jsonObjectOrNull() ?: return@mapNotNull null
-                    CommentEntry(
-                        postId = row.long("comment_id") ?: return@mapNotNull null,
-                        authorId = row.str("author_id").orEmpty(),
-                        text = row.str("text").orEmpty(),
-                        atMs = row.long("created_at_unix_ms") ?: 0,
-                        parentPostId = postId,
-                    )
+                    commentEntryOf(row, row.long("comment_id") ?: return@mapNotNull null, postId)
                 },
                 level = 0,
+                allowed = body?.bool("allowed"),
+                postVia = body?.str("post_via").orEmpty(),
             )
             HttpStatusCode.NotFound -> CommentsStep.NoRoot
             else -> CommentsStep.Refused(body.codeOf())
         }
     }
 
-    override suspend fun write(channelId: String, postId: Long, text: String): CommentStep {
+    override suspend fun write(channelId: String, postId: Long, text: String): CommentStep =
+        write(channelId, postId, text, 0)
+
+    override suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep {
         val response = try {
             client.post(route.api(path(channelId, postId))) {
                 header("Authorization", "Bearer ${token()}")
                 contentType(ContentType.Application.Json)
-                setBody(buildJsonObject { put("text", JsonPrimitive(text)) }.toString())
+                setBody(buildJsonObject {
+                    put("text", JsonPrimitive(text))
+                    if (replyTo != 0L) put("reply_to", JsonPrimitive(replyTo))
+                }.toString())
             }
         } catch (e: Throwable) {
             return CommentStep.Offline(classifyFailure(e).retryDelayMs)

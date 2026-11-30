@@ -553,10 +553,18 @@ internal fun Chat(
     // канала (ADR-0024: механизм один, на экране разные слова). «Назад» из ветки
     // возвращает в переписку, а не закрывает её: человек не уходил из группы.
     val someone = Tima.words.chat.someone
+    // ПЛАН-(КВ), решение 13: ветка группы — то же окно комментариев, что у канала и «Описания»; вложение одно — ответ
+    // на сообщение ветки (блок ответа в теле) ложится под комментарий верхнего уровня, ответ на ответ — туда же.
+    var threadOpen by remember(state.thread?.rootId) { mutableStateOf(emptySet<Long>()) }
     state.thread?.let { open ->
+        val nested = threadNesting(open.replies, open.rootId)
         CommentsScreen(
             state = CommentsState(
-                entries = open.replies.map { it.asComment(open.rootId) },
+                entries = nested.top,
+                replies = nested.replies,
+                open = threadOpen,
+                total = open.replies.size,
+                replyTo = nested.byId[state.threadReply],
                 level = open.root.level,
                 loaded = true,
                 draft = state.threadDraft,
@@ -565,9 +573,11 @@ internal fun Chat(
             onBack = store::threadClosed,
             onDraft = store::threadDraftChanged,
             onSend = { store.threadSendPressed() },
-            onReply = { name -> store.threadDraftChanged(WriteComment.mention(name, state.threadDraft)) },
-            root = open.root.asComment(0),
-            title = Tima.words.comments.thread,
+            onReply = { entry -> store.threadReplyChanged(entry.postId) },
+            onCancelReply = { store.threadReplyChanged(0) },
+            onToggle = { id -> threadOpen = if (id in threadOpen) threadOpen - id else threadOpen + id },
+            myId = myUserId,
+            title = Tima.words.comments.comments,
         )
         return
     }
@@ -1666,13 +1676,49 @@ internal fun Chat(
  * Текста нет — значит не расшифровалось. Строка всё равно остаётся: человек должен видеть,
  * что ответ был, иначе он ждёт продолжения разговора, которого, по его сведениям, нет.
  */
-internal fun ChatLine.asComment(root: Long) = CommentEntry(
-    postId = serverId,
+internal fun ChatLine.asComment(root: Long, thread: Long = 0, replyTo: Long = 0) = CommentEntry(
+    // Ещё не дошедший до сервера — местным номером со знаком минус: ключ пузыря не должен совпасть с серверным.
+    postId = if (serverId != 0L) serverId else -localId,
     authorId = senderId.orEmpty(),
     text = text ?: "Сообщение не читается",
     atMs = atMs,
     parentPostId = root,
+    threadCommentId = thread,
+    replyTo = replyTo,
 )
+
+/** Ветка группы, разложенная по вложениям: верхний уровень, ответы под ним, все — по номеру. */
+internal class ThreadNesting(
+    val top: List<CommentEntry>,
+    val replies: Map<Long, List<CommentEntry>>,
+    val byId: Map<Long, CommentEntry>,
+)
+
+/**
+ * Вложение одно (ПЛАН-(КВ), решение 5): ответ на сообщение ветки — по блоку ответа в теле — ложится под комментарий
+ * верхнего уровня, ответ на ответ — туда же; ответ на сам корень, на чужое или на неизвестное — верхний уровень.
+ */
+internal fun threadNesting(lines: List<ChatLine>, root: Long): ThreadNesting {
+    val topOf = HashMap<Long, Long>()
+    val top = ArrayList<CommentEntry>()
+    val replies = LinkedHashMap<Long, MutableList<CommentEntry>>()
+    val byId = HashMap<Long, CommentEntry>()
+    for (line in lines.sortedBy { it.atMs }) {
+        val target = line.rich?.blocks?.filterIsInstance<io.tima.domain.chat.RichBlock.Reply>()?.firstOrNull()?.messageId ?: 0L
+        val thread = topOf[target]
+        val entry = if (thread != null && target != root && target != 0L) {
+            line.asComment(root, thread = thread, replyTo = target)
+        } else {
+            line.asComment(root)
+        }
+        topOf[entry.postId] = if (entry.threadCommentId != 0L) entry.threadCommentId else entry.postId
+        byId[entry.postId] = entry
+        if (entry.threadCommentId == 0L) top += entry.copy(replies = 0)
+        else replies.getOrPut(entry.threadCommentId) { ArrayList() } += entry
+    }
+    val counted = top.map { it.copy(replies = replies[it.postId]?.size ?: 0) }
+    return ThreadNesting(counted, replies, byId)
+}
 
 /**
  * Новая группа: подокно создания.

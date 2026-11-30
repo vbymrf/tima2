@@ -38,8 +38,17 @@ class PostCommentsOverHttp(
     private val token: () -> String,
 ) : PostComments {
 
-    override suspend fun under(channelId: String, postId: Long, after: Long): CommentsStep {
-        val query = if (after > 0) "?after=$after" else ""
+    override suspend fun under(channelId: String, postId: Long, after: Long): CommentsStep =
+        conversation(channelId, postId, if (after > 0) "?after=$after" else "")
+
+    // ПЛАН-(КВ): верхний уровень страницей с числом ответов и ответы под одним комментарием — по нажатию.
+    override suspend fun top(channelId: String, postId: Long, after: Long, limit: Int): CommentsStep =
+        conversation(channelId, postId, "?top=1&limit=$limit" + if (after > 0) "&after=$after" else "")
+
+    override suspend fun replies(channelId: String, postId: Long, thread: Long): CommentsStep =
+        conversation(channelId, postId, "?thread=$thread")
+
+    private suspend fun conversation(channelId: String, postId: Long, query: String): CommentsStep {
         val response = try {
             client.get(route.api(path(channelId, postId) + query)) {
                 header("Authorization", "Bearer ${token()}")
@@ -61,7 +70,10 @@ class PostCommentsOverHttp(
         }
     }
 
-    override suspend fun write(channelId: String, postId: Long, text: String): CommentStep {
+    override suspend fun write(channelId: String, postId: Long, text: String): CommentStep =
+        write(channelId, postId, text, 0)
+
+    override suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep {
         val response = try {
             client.post(route.api(path(channelId, postId))) {
                 header("Authorization", "Bearer ${token()}")
@@ -69,7 +81,10 @@ class PostCommentsOverHttp(
                 // Тело собирается сериализатором, а не склейкой строк: в комментарии
                 // бывают кавычки и переводы строк, и вручную собранный JSON ломается о
                 // первый же из них.
-                setBody(buildJsonObject { put("text", JsonPrimitive(text)) }.toString())
+                setBody(buildJsonObject {
+                    put("text", JsonPrimitive(text))
+                    if (replyTo != 0L) put("reply_to", JsonPrimitive(replyTo))
+                }.toString())
             }
         } catch (e: Throwable) {
             return CommentStep.Offline(classifyFailure(e).retryDelayMs)
@@ -78,6 +93,8 @@ class PostCommentsOverHttp(
         return when {
             response.status == HttpStatusCode.Created -> CommentStep.Written(body?.long("post_id") ?: 0)
             body.codeOf() == "comments_closed" -> CommentStep.Closed
+            response.status == HttpStatusCode.NotFound && body.codeOf() == "comment_not_found" ->
+                CommentStep.Refused("comment_not_found")
             response.status == HttpStatusCode.NotFound -> CommentStep.NoRoot
             else -> CommentStep.Refused(body.codeOf())
         }
@@ -105,13 +122,20 @@ class PostCommentsOverHttp(
         val items = runCatching { body?.get("comments")?.jsonArray }.getOrNull() ?: return emptyList()
         return items.mapNotNull { element ->
             val row = element.jsonObjectOrNull() ?: return@mapNotNull null
-            CommentEntry(
-                postId = row.long("post_id") ?: return@mapNotNull null,
-                authorId = row.str("author_id").orEmpty(),
-                text = row.str("text").orEmpty(),
-                atMs = row.long("created_at_unix_ms") ?: 0,
-                parentPostId = row.long("parent_post_id") ?: 0,
-            )
+            commentEntryOf(row, row.long("post_id") ?: return@mapNotNull null, row.long("parent_post_id") ?: 0)
         }
     }
 }
+
+/** Строка комментария в выдаче — общая для канала и «Описания» (ПЛАН-(КВ)): вложение, цитата, число ответов, тело. */
+internal fun commentEntryOf(row: JsonObject, id: Long, parent: Long): CommentEntry = CommentEntry(
+    postId = id,
+    authorId = row.str("author_id").orEmpty(),
+    text = row.str("text").orEmpty(),
+    atMs = row.long("created_at_unix_ms") ?: 0,
+    parentPostId = parent,
+    threadCommentId = row.long("thread_comment_id") ?: 0,
+    replyTo = row.long("reply_to") ?: 0,
+    replies = row.int("replies") ?: 0,
+    body = row.str("body")?.takeIf { it.isNotEmpty() }?.let { decodeBase64Url(it) },
+)

@@ -158,6 +158,21 @@ interface GroupTransport {
         /** Правка (ADR-0045): номер исправляемого; 0 — обычное сообщение. */
         editOf: Long = 0,
     ): GroupSendStep
+
+    /**
+     * То же, но с названным «на что ответили» (`reply_to`, под подписью): комментарий «Описания» — ответ ветки
+     * уровня 0 (ПЛАН-(КВ), решение 9); сервер раскладывает по нему вложение. По умолчанию `reply_to` не уходит.
+     */
+    suspend fun sendReply(
+        groupId: String,
+        clientMsgId: String,
+        payload: ByteArray,
+        signature: ByteArray,
+        createdAtUnixMs: Long,
+        level: Int,
+        threadRoot: Long,
+        replyTo: Long,
+    ): GroupSendStep = send(groupId, clientMsgId, 1, 0, payload, signature, createdAtUnixMs, level, threadRoot, null, 0)
 }
 
 class SealedGroupBytes(val payload: ByteArray, val signature: ByteArray, val keyCommitment: ByteArray? = null)

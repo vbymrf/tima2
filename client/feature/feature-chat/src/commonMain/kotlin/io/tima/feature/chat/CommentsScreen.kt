@@ -1,94 +1,129 @@
 package io.tima.feature.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import io.tima.core.ui.Avatar
-import io.tima.core.ui.AvatarSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import io.tima.core.ui.Bubble
+import io.tima.core.ui.Caption
 import io.tima.core.ui.Chip
 import io.tima.core.ui.ChipKind
 import io.tima.core.ui.EmptyArea
-import io.tima.core.ui.Field
 import io.tima.core.ui.IconButton
-import io.tima.core.ui.ListLine
-import io.tima.core.ui.Name
-import io.tima.core.ui.Secondary
 import io.tima.core.ui.SubwindowHeader
 import io.tima.core.ui.Tertiary
 import io.tima.core.ui.Tima
-import io.tima.core.ui.words
 import io.tima.core.ui.TimaSpacing
+import io.tima.core.ui.TimaType
 import io.tima.core.ui.Trouble
+import io.tima.core.ui.authorStrip
+import io.tima.core.ui.words
 import io.tima.domain.chat.CommentEntry
-import io.tima.domain.chat.MessageCircle
 
 /**
- * Подокно «Комментарии» (макет `подокна/комментарии.html`, ADR-0024, ПЛАН-(К)-КАНАЛОВ К5).
+ * Окно «Комментарии» (ADR-0024; ПЛАН-(КВ)-КОММЕНТАРИЕВ-И-ВЕТОК; макет `пробы-комментарии/плашка.html`).
  *
- * **Круг сказан один раз строкой и не предлагается к смене.** У комментария своего круга
- * нет: он берётся у корня. Показать здесь выбор круга значило бы предложить действие,
- * которого не существует.
+ * Одно окно на всё: комментарии к записи канала, к сообщению «Описания» и ветка сообщения группы.
  *
- * **Закрытое обсуждение сказано словами.** Пустой список вместо ответа читается как
- * поломка приложения; «обсуждение закрыто, написанное раньше осталось» — как решение
- * владельца, чем оно и является.
+ * **Шапка** (решение 3): «назад», аватар сущности, «Комментарии», второй строкой — сколько всего,
+ * вместе с ответами (решение 7). **Под шапкой** — плашка с оценками основного сообщения ([top]):
+ * здесь же его оценивают (решение 4). Самого сообщения в окне нет (решение 11).
  *
- * **Предупреждения «уйдёт в канал» здесь нет** — решение заказчика 2026-09-08: человек и
- * так видит, что комментирует чужую запись.
+ * **Комментарии — пузыри группы** (решение 1): имя, аватар, полоса автора, время; свои — справа.
+ * Комментарии не оцениваются. Нажатие — меню: «Ответить», «Скопировать текст», «Удалить» (своё).
  *
- * **Экран не решает, можно ли писать.** Право совпадает с видимостью (ADR-0024 §8), и
- * видимость уже случилась — запись показана. Поле ввода прячется только там, где писать
- * действительно некуда: обсуждение закрыто или записи больше нет.
+ * **Одно вложение** (решения 5, 6). Под комментарием с ответами — «↳ N ответов»; нажатие раскрывает
+ * ответы на месте. Слева от них — полоса до конца вложения, отступ маленький: полоса и сразу ответ.
+ * Внизу вложения — плашка «скрыть ответы»; пока последний ответ не на экране, она круглая и едет по
+ * полосе внизу экрана, догнала последний ответ — снова плашка с текстом.
  */
 @Composable
 fun CommentsScreen(
     state: CommentsState,
-    /** Имя по идентификатору автора. Книга живёт у клиента, экран её не читает сам. */
     nameOf: (String) -> String,
     onBack: () -> Unit,
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
-    onReply: (String) -> Unit,
+    /** «Ответить» в меню комментария. */
+    onReply: (CommentEntry) -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * Исходное сообщение целиком — первой строкой. `null` — разговор под записью канала:
-     * там запись видна на самой странице, с которой сюда пришли.
-     *
-     * Ветке в группе он обязателен: она открывается из общего списка, где ответы
-     * свёрнуты, и без корня начинается с ответа на неизвестно что (макет `комментарии`,
-     * «отличие: первой строкой исходное сообщение целиком»).
-     */
-    root: CommentEntry? = null,
-    /**
-     * Название подокна: у канала «Комментарии», у группы «Ветка». `null` — берётся из
-     * словаря: подокно чаще всего именно комментарии (ПЛАН-(Я)-ЯЗЫКА Я2).
-     */
     title: String? = null,
+    /** Сколько всего, если известно снаружи (у записи); больше из двух — с хранилищем. */
+    count: Int? = null,
+    /** Аватар сущности в шапке: буквы и картинка по номеру файла. */
+    avatar: String? = null,
+    avatarPicture: String? = null,
+    /** Мой номер: свои пузыри — справа, «Удалить» — у своих. */
+    myId: String = "",
+    /** Текст пузыря; у комментария «Описания» группы текст — в теле. */
+    textOf: (CommentEntry) -> String = { it.text },
+    onToggle: (Long) -> Unit = {},
+    onMore: () -> Unit = {},
+    onCancelReply: () -> Unit = {},
+    onDelete: ((CommentEntry) -> Unit)? = null,
     onCloseTrouble: () -> Unit = {},
-    /** Над разговором — само сообщение «Описания» с плашкой откликов (ПЛАН-(СЦ) §1.18, 11); `null` — нет. */
+    /** Плашка с оценками основного сообщения — под шапкой. */
     top: (@Composable () -> Unit)? = null,
 ) {
     val colors = Tima.colors
     val words = Tima.words
-    Column(modifier.fillMaxSize().background(colors.surface)) {
-        SubwindowHeader(
-            title = title ?: words.comments.comments,
-            onBack = onBack,
-            caption = caption(state),
-        )
+    val total = maxOf(count ?: 0, state.total)
+    var menuFor by remember { mutableStateOf<CommentEntry?>(null) }
+    val clipboard = LocalClipboardManager.current
+    // Цвет полосы — по порядку появления автора, как в переписке группы.
+    val order = remember(state.entries, state.replies) {
+        val seen = LinkedHashMap<String, Int>()
+        (state.entries + state.replies.values.flatten()).forEach { seen.getOrPut(it.authorId) { seen.size } }
+        seen
+    }
+    val all = remember(state.entries, state.replies) {
+        (state.entries + state.replies.values.flatten()).associateBy { it.postId }
+    }
 
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        ) {
+    Box(modifier.fillMaxSize().background(colors.surface)) {
+        Column(Modifier.fillMaxSize()) {
+            SubwindowHeader(
+                title = title ?: words.comments.comments,
+                onBack = onBack,
+                caption = if (state.loaded || total > 0) words.comments.count(total) else words.comments.loading,
+                avatar = avatar,
+                avatarPicture = avatarPicture,
+            )
+            top?.invoke()
             state.trouble?.let {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(TimaSpacing.about4),
@@ -100,88 +135,274 @@ fun CommentsScreen(
                 }
             }
 
-            top?.invoke()
-            root?.let { line ->
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val scroll = rememberScrollState()
+                var viewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val nests = remember { mutableStateMapOf<Long, LayoutCoordinates>() }
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(TimaSpacing.about4),
-                    verticalArrangement = Arrangement.spacedBy(TimaSpacing.about1),
+                    Modifier.fillMaxSize().onGloballyPositioned { viewport = it }.verticalScroll(scroll)
+                        .padding(horizontal = TimaSpacing.about4, vertical = 14.dp).testTag("comments:list"),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Name(nameOf(line.authorId))
-                    Secondary(line.text)
+                    when {
+                        state.gone -> EmptyArea(title = words.comments.postGone, explanation = words.comments.postGoneAbout)
+                        state.entries.isEmpty() && state.loaded && state.closed -> EmptyArea(title = words.comments.closed)
+                        state.entries.isEmpty() && state.loaded -> EmptyArea(title = words.comments.nobodyWroteYet)
+                        state.entries.isEmpty() -> EmptyArea(title = words.comments.loading)
+                        else -> state.entries.forEach { entry ->
+                            CommentBubble(
+                                entry = entry,
+                                name = nameOf(entry.authorId),
+                                mine = entry.authorId == myId && myId.isNotEmpty(),
+                                order = order[entry.authorId] ?: 0,
+                                text = textOf(entry),
+                                quote = null,
+                                onClick = { menuFor = entry },
+                            )
+                            val loaded = state.replies[entry.postId]
+                            val replies = loaded?.size ?: entry.replies
+                            val open = entry.postId in state.open
+                            if (replies > 0 || open) {
+                                Box(
+                                    Modifier.offset(y = (-6).dp).clip(RoundedCornerShape(50))
+                                        .background(if (open) colors.text.copy(alpha = 0.06f) else colors.surface)
+                                        .clickable { onToggle(entry.postId) }
+                                        .padding(horizontal = 11.dp, vertical = 4.dp)
+                                        .testTag("comments:replies.${entry.postId}"),
+                                ) {
+                                    Caption(
+                                        words.comments.replies(replies) + if (open) " ▴" else " ▾",
+                                        fontSize = TimaType.sz6, weight = FontWeight.Bold, color = colors.text.copy(alpha = 0.7f),
+                                    )
+                                }
+                            }
+                            if (open) {
+                                Nest(
+                                    thread = entry.postId,
+                                    replies = loaded,
+                                    onPlaced = { nests[entry.postId] = it },
+                                    onHide = { onToggle(entry.postId) },
+                                ) { reply ->
+                                    val target = all[reply.replyTo]
+                                    CommentBubble(
+                                        entry = reply,
+                                        name = nameOf(reply.authorId),
+                                        mine = reply.authorId == myId && myId.isNotEmpty(),
+                                        order = order[reply.authorId] ?: 0,
+                                        text = textOf(reply),
+                                        // Ответ на ответ — с цитатой того, кому ответили; ответ на сам комментарий
+                                        // цитаты не несёт: вложение и так говорит, к чему он.
+                                        quote = target?.takeIf { it.postId != entry.postId }
+                                            ?.let { "${nameOf(it.authorId)}: ${textOf(it).take(60)}" },
+                                        onClick = { menuFor = reply },
+                                    )
+                                }
+                            } else {
+                                nests.remove(entry.postId)
+                            }
+                        }
+                    }
+                    if (state.more && !state.gone) {
+                        Chip(
+                            words.comments.showMore,
+                            kind = ChipKind.Quiet,
+                            onClick = onMore,
+                            modifier = Modifier.align(Alignment.CenterHorizontally).testTag("comments:more"),
+                        )
+                    }
+                    // Закрытое обсуждение с уже написанным: старые видны, и это сказано словом.
+                    if (state.closed && state.entries.isNotEmpty()) Tertiary(words.comments.closedButOldStay)
                 }
+                FoldButton({ scroll.value }, viewport, nests, state.open, onToggle)
             }
 
             when {
-                state.gone -> EmptyArea(title = words.comments.postGone, explanation = words.comments.postGoneAbout)
-                state.entries.isEmpty() && state.loaded && state.closed ->
-                    EmptyArea(title = words.comments.closed)
-
-                state.entries.isEmpty() && state.loaded -> EmptyArea(title = words.comments.nobodyWroteYet)
-                state.entries.isEmpty() -> EmptyArea(title = words.comments.loading)
-                else -> state.entries.forEach { entry ->
-                    CommentLine(entry, nameOf(entry.authorId), onReply)
-                }
-            }
-
-            // Закрытое обсуждение с уже написанным: старые видны, и это сказано словом, а
-            // не пустотой поля ввода.
-            if (state.closed && state.entries.isNotEmpty()) {
-                Tertiary(
-                    words.comments.closedButOldStay,
-                    modifier = Modifier.padding(TimaSpacing.about4),
+                state.gone -> Unit
+                state.closed -> Tertiary(
+                    words.comments.closed,
+                    modifier = Modifier.fillMaxWidth().background(colors.functional).padding(TimaSpacing.about4),
                 )
+                !state.canWrite -> Tertiary(
+                    words.comments.onlyMembers,
+                    modifier = Modifier.fillMaxWidth().background(colors.functional).padding(TimaSpacing.about4),
+                )
+                else -> Column(Modifier.fillMaxWidth()) {
+                    state.replyTo?.let { target ->
+                        Row(
+                            Modifier.fillMaxWidth().background(colors.functional).padding(start = TimaSpacing.about4, end = 4.dp)
+                                .testTag("comments:reply-bar"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Caption(
+                                words.comments.answerTo(nameOf(target.authorId)),
+                                modifier = Modifier.weight(1f), fontSize = TimaType.sz5, weight = FontWeight.Bold, lineOne = true,
+                            )
+                            IconButton(glyph = "✕", onClick = onCancelReply)
+                        }
+                    }
+                    InputLine(typed = state.draft, onSet = onDraft, onSend = onSend)
+                }
             }
         }
 
-        if (!state.closed && !state.gone) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(TimaSpacing.about4),
-                horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Field(
-                    value = state.draft,
-                    onChange = onDraft,
-                    hint = words.comments.hint,
-                    sentences = true,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(glyph = "➤", onClick = onSend, live = true)
+        menuFor?.let { entry ->
+            val mine = entry.authorId == myId && myId.isNotEmpty()
+            val actions = buildList {
+                if (!state.closed && !state.gone && state.canWrite) add(CommentAction.Reply)
+                add(CommentAction.Copy)
+                if (mine && onDelete != null) add(CommentAction.Delete)
             }
+            ChoiceSheet(
+                title = "«" + textOf(entry).replace('\n', ' ').take(90) + "»",
+                items = actions.map {
+                    Choice(
+                        when (it) {
+                            CommentAction.Reply -> words.comments.reply
+                            CommentAction.Copy -> words.comments.copyText
+                            CommentAction.Delete -> words.comments.delete
+                        },
+                    )
+                },
+                empty = "",
+                onPick = { i ->
+                    menuFor = null
+                    when (actions[i]) {
+                        CommentAction.Reply -> onReply(entry)
+                        CommentAction.Copy -> clipboard.setText(AnnotatedString(textOf(entry)))
+                        CommentAction.Delete -> onDelete?.invoke(entry)
+                    }
+                },
+                onCancel = { menuFor = null },
+            )
+        }
+    }
+}
+
+private enum class CommentAction { Reply, Copy, Delete }
+
+/** Ширина колонки полосы: полоса посередине, кнопка — по ней. */
+private val LINE_COLUMN = 30.dp
+private val FOLD_SIZE = 30.dp
+private val FOLD_MARGIN = 12.dp
+
+/**
+ * Вложение: слева полоса до конца, отступ маленький — полоса и сразу ответ. Внизу — плашка «скрыть
+ * ответы» на полосе; круглую, едущую внизу экрана, рисует [FoldButton].
+ */
+@Composable
+private fun Nest(
+    thread: Long,
+    replies: List<CommentEntry>?,
+    onPlaced: (LayoutCoordinates) -> Unit,
+    onHide: () -> Unit,
+    item: @Composable (CommentEntry) -> Unit,
+) {
+    val colors = Tima.colors
+    val line = colors.text.copy(alpha = 0.35f)
+    Column(
+        Modifier.fillMaxWidth().offset(y = (-6).dp).onGloballyPositioned(onPlaced)
+            .drawBehind {
+                val x = (LINE_COLUMN / 2).toPx()
+                drawLine(line, Offset(x, 0f), Offset(x, size.height - 20.dp.toPx()), strokeWidth = 2.dp.toPx())
+            }
+            .testTag("comments:nest.$thread"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.padding(start = LINE_COLUMN, top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (replies == null) {
+                Tertiary(Tima.words.comments.loading)
+            } else {
+                replies.forEach { item(it) }
+            }
+        }
+        Row(
+            Modifier.height(FOLD_SIZE).clip(RoundedCornerShape(50)).background(colors.text).clickable(onClick = onHide)
+                .padding(start = 10.dp, end = 14.dp).testTag("comments:hide.$thread"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Caption("▴", fontSize = TimaType.sz5, weight = FontWeight.Bold, color = colors.surface)
+            Caption(Tima.words.comments.hideReplies, fontSize = TimaType.sz5, weight = FontWeight.Bold, color = colors.surface)
         }
     }
 }
 
 /**
- * Подпись под названием: сколько ответов и в каком кругу.
- *
- * Круг назван словом, а не числом, — то же правило, что в чате: человек видит «Всем» и
- * «Своим», а не 1 и 2.
+ * Круглая «скрыть ответы» на полосе: видна, пока вложение уходит за нижний край экрана, и стоит
+ * внизу экрана — едет за ответами. Когда конец вложения на экране, её нет: там своя плашка с текстом.
  */
-private fun caption(state: CommentsState): String {
-    val circle = MessageCircle.of(state.level).title
-    if (!state.loaded) return circle
-    return "${state.entries.size} · $circle"
-}
-
 @Composable
-private fun CommentLine(entry: CommentEntry, name: String, onReply: (String) -> Unit) {
-    ListLine(
-        left = { Avatar(letters = initials(name), size = AvatarSize.Small) },
-        middle = {
-            Column(verticalArrangement = Arrangement.spacedBy(TimaSpacing.about1)) {
-                Name(name)
-                Secondary(entry.text)
-                // «Ответить» подставляет «@имя» в поле ввода: третьего уровня вложения
-                // нет, ответ цепляется к тому же корню.
-                Chip(Tima.words.comments.reply, kind = ChipKind.Quiet, onClick = { onReply(name) })
-            }
-        },
-    )
+private fun FoldButton(
+    scrolled: () -> Int,
+    viewport: LayoutCoordinates?,
+    nests: Map<Long, LayoutCoordinates>,
+    open: Set<Long>,
+    onToggle: (Long) -> Unit,
+) {
+    if (scrolled() < 0) return // прокрутку читаем здесь: перерисовывается только кнопка
+    val view = viewport?.takeIf { it.isAttached } ?: return
+    val density = LocalDensity.current
+    val colors = Tima.colors
+    val height = view.size.height.toFloat()
+    val size = with(density) { FOLD_SIZE.toPx() }
+    val margin = with(density) { FOLD_MARGIN.toPx() }
+    val edge = height - margin - size
+    val crossing = nests.entries.firstOrNull { (id, c) ->
+        if (id !in open || !c.isAttached) return@firstOrNull false
+        val top = view.localPositionOf(c, Offset.Zero).y
+        val rest = top + c.size.height - size
+        top < edge && rest > edge
+    } ?: return
+    val left = with(density) { (TimaSpacing.about4 + LINE_COLUMN / 2 - FOLD_SIZE / 2).roundToPx() }
+    Box(
+        Modifier.offset { IntOffset(left, edge.toInt()) }.size(FOLD_SIZE).clip(CircleShape).background(colors.text)
+            .clickable { onToggle(crossing.key) }.testTag("comments:fold"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Caption("▴", fontSize = TimaType.sz4, weight = FontWeight.Bold, color = colors.surface)
+    }
 }
 
-/** Одна-две буквы для аватара: картинок у нас пока нет. */
+/** Пузырь комментария — тот же, что у сообщения группы: имя, аватар, полоса автора, время. */
+@Composable
+private fun CommentBubble(
+    entry: CommentEntry,
+    name: String,
+    mine: Boolean,
+    order: Int,
+    text: String,
+    quote: String?,
+    onClick: () -> Unit,
+) {
+    val colors = Tima.colors
+    Row(
+        Modifier.fillMaxWidth().testTag("comments:bubble.${entry.postId}"),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+    ) {
+        Bubble(
+            my = mine,
+            modifier = Modifier.widthIn(max = 290.dp),
+            author = name,
+            avatar = initials(name),
+            strip = authorStrip(order, owner = false),
+            bottom = { Caption(time(entry.atMs), fontSize = TimaType.sz6, color = colors.text.copy(alpha = 0.62f)) },
+            surface = Modifier.clickable(onClick = onClick),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                quote?.let { q ->
+                    Row(Modifier.background(colors.functional, RoundedCornerShape(6.dp)).padding(end = 8.dp)) {
+                        Box(Modifier.width(3.dp).height(18.dp).background(colors.border))
+                        Caption(q, modifier = Modifier.padding(start = 6.dp), fontSize = TimaType.sz6, lineOne = true,
+                            color = colors.text.copy(alpha = 0.7f))
+                    }
+                }
+                Caption(text)
+            }
+        }
+    }
+}
+
+/** Одна-две буквы для аватара. */
 private fun initials(name: String): String =
     name.trim().split(" ").filter { it.isNotBlank() }.take(2)
-        .joinToString("") { it.first().uppercase() }
-        .ifEmpty { "?" }
+        .joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }

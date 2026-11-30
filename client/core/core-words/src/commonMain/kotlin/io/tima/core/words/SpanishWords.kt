@@ -221,6 +221,17 @@ object SpanishWords : Words {
     }
 
     override val comments = object : CommentWords {
+        override fun count(n: Int) = if (n == 1) "1 comentario" else "$n comentarios"
+        override fun replies(n: Int) = if (n == 1) "↳ 1 respuesta" else "↳ $n respuestas"
+        override val hideReplies = "ocultar respuestas"
+        override val showMore = "Mostrar más"
+        override fun answerTo(name: String) = "Respuesta a $name"
+        override val copyText = "Copiar texto"
+        override val delete = "Eliminar"
+        override val rate = "Valorar"
+        override val rateChange = "Cambiar"
+        override val onlyMembers = "Solo los miembros pueden escribir aquí"
+        override val replyToYou = "Una respuesta a tu comentario"
         override val comments = "Comentarios"
         override val thread = "Hilo"
         override val hint = "Escribir un comentario…"

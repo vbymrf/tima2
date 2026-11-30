@@ -13,9 +13,9 @@ package io.tima.domain.chat
  * Поэтому в этом файле нет ни одного признака «можно ли писать»: сервер отвечает `404` на
  * то, чего человек не видит, и `403` на закрытое обсуждение, и оба ответа названы словами.
  *
- * **Глубина ровно два уровня.** Ответ на комментарий цепляется к тому же корню и несёт
- * «@имя» в тексте — так нарисовано в макете и так устроены ветки в группах. Третий
- * уровень вложения на телефоне не читается.
+ * **Вложение одно** (ПЛАН-(КВ), решение 5). Комментарии к записи — верхний уровень; ответ на
+ * комментарий ложится под него, во вложение; ответ на ответ — туда же, с цитатой того, кому
+ * ответили. Третьего уровня нет: на телефоне он не читается.
  */
 data class CommentEntry(
     val postId: Long,
@@ -24,7 +24,28 @@ data class CommentEntry(
     val atMs: Long,
     /** Корень разговора. Один и тот же у всех комментариев записи. */
     val parentPostId: Long,
-)
+    /** У ответа — комментарий верхнего уровня, под которым он лежит; 0 — сам верхний уровень. */
+    val threadCommentId: Long = 0,
+    /** На что ответили — для цитаты; 0 — ни на что. */
+    val replyTo: Long = 0,
+    /** Сколько ответов под комментарием верхнего уровня: считает сервер в выдаче верхнего уровня. */
+    val replies: Int = 0,
+    /**
+     * Тело (MessageBody открытым), если пришло. У комментария «Описания» группы текста нет вовсе —
+     * он сообщение группы, и содержимое только в теле.
+     */
+    val body: ByteArray? = null,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is CommentEntry && postId == other.postId && authorId == other.authorId && text == other.text &&
+            atMs == other.atMs && parentPostId == other.parentPostId && threadCommentId == other.threadCommentId &&
+            replyTo == other.replyTo && replies == other.replies && body.contentEqualsOrBothNull(other.body)
+
+    override fun hashCode(): Int = (postId * 31 + atMs).hashCode() * 31 + text.hashCode()
+}
+
+private fun ByteArray?.contentEqualsOrBothNull(other: ByteArray?): Boolean =
+    if (this == null || other == null) this === other else contentEquals(other)
 
 /** Чтение разговора под записью. */
 class ReadComments(private val comments: PostComments) {
@@ -40,19 +61,37 @@ class ReadComments(private val comments: PostComments) {
         if (channelId.isBlank() || postId <= 0) return CommentsStep.Refused("bad_request")
         return comments.under(channelId, postId, after)
     }
+
+    /** Верхний уровень страницей (ПЛАН-(КВ), решение 16: первые [PAGE] и «Показать ещё»). */
+    suspend fun top(channelId: String, postId: Long, after: Long = 0, limit: Int = PAGE): CommentsStep {
+        if (channelId.isBlank() || postId <= 0) return CommentsStep.Refused("bad_request")
+        return comments.top(channelId, postId, after, limit)
+    }
+
+    /** Ответы под комментарием верхнего уровня — подгружаются в момент нажатия (решение 2). */
+    suspend fun replies(channelId: String, postId: Long, thread: Long): CommentsStep {
+        if (channelId.isBlank() || postId <= 0 || thread == 0L) return CommentsStep.Refused("bad_request")
+        return comments.replies(channelId, postId, thread)
+    }
+
+    companion object {
+        /** Сколько комментариев верхнего уровня за раз (решение 16). */
+        const val PAGE: Int = 30
+    }
 }
 
 /** Написать комментарий. */
 class WriteComment(private val comments: PostComments) {
 
-    suspend fun write(channelId: String, postId: Long, text: String): CommentStep {
+    /** @param replyTo на какой комментарий ответ (ПЛАН-(КВ)); 0 — комментарий к самой записи. */
+    suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long = 0): CommentStep {
         val body = text.trim()
         if (channelId.isBlank() || postId <= 0) return CommentStep.Refused("bad_request")
         // Пустой комментарий до сервера не доходит: предлагать действие, которое заведомо
         // отвергнут, значит обещать несбыточное.
         if (body.isEmpty()) return CommentStep.Empty
         if (body.length > MAX_CHARS) return CommentStep.TooLong
-        return comments.write(channelId, postId, body)
+        return if (replyTo != 0L) comments.write(channelId, postId, body, replyTo) else comments.write(channelId, postId, body)
     }
 
     companion object {
@@ -81,7 +120,17 @@ sealed interface CommentsStep {
     /**
      * @param level круг корня. Он же круг разговора: у комментария своего нет.
      */
-    data class Conversation(val entries: List<CommentEntry>, val level: Int) : CommentsStep
+    data class Conversation(
+        val entries: List<CommentEntry>,
+        val level: Int,
+        /** Может ли просящий написать; `null` — сервер не сказал (у канала пишет каждый, кто видит). */
+        val allowed: Boolean? = null,
+        /**
+         * Как писать: пусто — этой же ручкой; `group_message` — сообщением группы (комментарий «Описания» группы —
+         * ответ ветки уровня 0, подписанный устройством).
+         */
+        val postVia: String = "",
+    ) : CommentsStep
 
     /**
      * Корня нет: удалён, не показан нам или сам комментарий. Три случая намеренно
@@ -121,6 +170,17 @@ sealed interface CommentStep {
 interface PostComments {
     suspend fun under(channelId: String, postId: Long, after: Long): CommentsStep
     suspend fun write(channelId: String, postId: Long, text: String): CommentStep
+
+    /** Верхний уровень с числом ответов. По умолчанию — всё подряд, как умеет [under]. */
+    suspend fun top(channelId: String, postId: Long, after: Long, limit: Int): CommentsStep = under(channelId, postId, after)
+
+    /** Ответы под комментарием [thread]. По умолчанию ответов нет. */
+    suspend fun replies(channelId: String, postId: Long, thread: Long): CommentsStep =
+        CommentsStep.Conversation(emptyList(), 1)
+
+    /** Ответ на комментарий [replyTo]. По умолчанию — обычный комментарий. */
+    suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep =
+        write(channelId, postId, text)
 
     /** Убрать свой комментарий. Владелец и модератор канала убирают любой у себя. */
     suspend fun remove(channelId: String, postId: Long): CommentStep
@@ -170,3 +230,22 @@ interface CommentSwitches {
     suspend fun channel(channelId: String, enabled: Boolean): SwitchStep
     suspend fun post(channelId: String, postId: Long, closed: Boolean): SwitchStep
 }
+
+/**
+ * Ответ на мой комментарий — строка «Общение → Ответы» (ПЛАН-(КВ), решение 8). Где он (вид, сущность, корень), сам
+ * ответ и кто ответил; текста нет — как у остальных строк шторки.
+ */
+data class CommentReplyRow(
+    /** `channel`, `community` или `group`. */
+    val kind: String,
+    val entityId: String,
+    /** Корень: запись канала или сообщение «Описания». */
+    val messageId: Long,
+    val commentId: Long,
+    /** Вложение: комментарий верхнего уровня; 0 — сервер его не знает (у группы раскладывает окно). */
+    val threadCommentId: Long,
+    /** Мой комментарий, на который ответили. */
+    val replyTo: Long,
+    val authorId: String,
+    val atMs: Long,
+)

@@ -66,6 +66,8 @@ class GroupMessageSealerOverKodium(
          * ветке уходил с подписью «без ветки» и получал 403 `bad_signature` (журнал работ, Н24).
          */
         threadRoot: Long = 0,
+        /** «На что ответили» (`reply_to`) — тоже под подписью; у комментария «Описания» группы (ПЛАН-(КВ)). */
+        replyTo: Long = 0,
     ): SealedGroupBytes? {
         val meta = GroupMessageMeta(
             groupId = groupId,
@@ -74,6 +76,7 @@ class GroupMessageSealerOverKodium(
             kind = KIND_TEXT,
             createdAtUnixMs = createdAtUnixMs,
             threadRoot = threadRoot.toULong(),
+            replyTo = replyTo.toULong(),
             gkVersion = gkVersion,
         )
         val assembled = if (gkVersion == 0) {

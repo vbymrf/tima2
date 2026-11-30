@@ -166,6 +166,12 @@ class EventStreamProtocol {
             val commentId: Long,
             val authorId: String,
             val eventId: Long?,
+            /**
+             * Ответ на мой комментарий (ПЛАН-(КВ), решение 8, кадр `comment.reply`): [channelId] — сущность
+             * (канал, сообщество, группа), [postId] — корень. Ложится в «Общение → Ответы».
+             */
+            val reply: Boolean = false,
+            val kind: String = "channel",
         ) : Decision
 
         /**
@@ -850,6 +856,24 @@ class EventStreamProtocol {
                         commentId = json["comment_id"]?.jsonPrimitive?.longOrNull ?: 0,
                         authorId = json.string("author_id") ?: "",
                         eventId = eventId,
+                    )
+                }
+            }
+
+            "comment.reply" -> {
+                val entityId = json.string("entity_id")
+                val messageId = json["message_id"]?.jsonPrimitive?.longOrNull
+                if (entityId == null || messageId == null) {
+                    Decision.Skip("comment.reply без обязательных полей", eventId)
+                } else {
+                    Decision.CommentArrived(
+                        channelId = entityId,
+                        postId = messageId,
+                        commentId = json["comment_id"]?.jsonPrimitive?.longOrNull ?: 0,
+                        authorId = json.string("author_id") ?: "",
+                        eventId = eventId,
+                        reply = true,
+                        kind = json.string("kind") ?: "channel",
                     )
                 }
             }

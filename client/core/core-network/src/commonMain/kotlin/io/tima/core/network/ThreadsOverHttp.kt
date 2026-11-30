@@ -109,6 +109,22 @@ class ThreadsOverHttp(
     override suspend fun mine(): List<ThreadRow>? =
         getJson("/api/v1/users/me/threads")?.get("threads")?.jsonArrayOrNull()?.mapNotNull { it.jsonObjectOrNull()?.let(::rowOf) }
 
+    /** Ответы на мои комментарии, новые сверху (ПЛАН-(КВ), решение 8); `null` — не дозвонились. */
+    suspend fun commentReplies(): List<io.tima.domain.chat.CommentReplyRow>? =
+        getJson("/api/v1/comments/replies")?.get("replies")?.jsonArrayOrNull()?.mapNotNull { el ->
+            val o = el.jsonObjectOrNull() ?: return@mapNotNull null
+            io.tima.domain.chat.CommentReplyRow(
+                kind = o.str("kind") ?: return@mapNotNull null,
+                entityId = o.str("entity_id") ?: return@mapNotNull null,
+                messageId = o.long("message_id") ?: return@mapNotNull null,
+                commentId = o.long("comment_id") ?: return@mapNotNull null,
+                threadCommentId = o.long("thread_comment_id") ?: 0,
+                replyTo = o.long("reply_to") ?: 0,
+                authorId = o.str("author_id").orEmpty(),
+                atMs = o.long("created_at_unix_ms") ?: 0,
+            )
+        }
+
     override suspend fun mineWith(kind: EntityKind, id: String): ThreadPage? =
         getJson(base(kind, id) + "/thread/messages")?.let { pageOf(it, kind, id) }
 

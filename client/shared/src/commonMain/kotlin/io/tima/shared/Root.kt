@@ -1145,6 +1145,8 @@ private fun App(
     var forwardItems by remember { mutableStateOf<Pair<String, List<io.tima.feature.chat.Forwarded>>?>(null) }
     // Сообщение «Описания», открытое ради комментариев и оценки (ПЛАН-(СЦ) §1.18, 11): верх окна комментариев.
     var showcaseOpen by remember { mutableStateOf<Pair<io.tima.domain.chat.ShowcaseLine, io.tima.domain.chat.ShowcaseExtra?>?>(null) }
+    // Основное сообщение окна комментариев: плашка с оценками и аватар в шапке (ПЛАН-(КВ), решения 3, 4, 11).
+    var commentsTop by remember { mutableStateOf<CommentsTop?>(null) }
     // Куда человек ходил — второй вопрос правила журнала («что он делал»). Пишется смена,
     // а не каждая перерисовка: журнал должен читаться, а не разбухать.
     // Кодом, а не названием (заказчик 2026-09-27): код один на любом языке и находится
@@ -4283,11 +4285,39 @@ private fun App(
                     // «Ответы» — ленты с сущностями (ПЛАН-(СЦ) §1.9, СЦ15): забираются при входе в «Общение».
                     answers = {
                         var rows by remember { mutableStateOf<List<io.tima.domain.chat.ThreadRow>?>(null) }
+                        // Ответы на мои комментарии (ПЛАН-(КВ), решение 8) — первыми; перечитываются по событию.
+                        var replies by remember { mutableStateOf<List<io.tima.domain.chat.CommentReplyRow>>(emptyList()) }
+                        var names by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
                         LaunchedEffect(Unit) { rows = network.threads.mine() ?: emptyList() }
-                        io.tima.feature.group.AnswersList(rows, time = { ms -> if (ms > 0) sociumTime(ms) else "" }) { row ->
-                            Journal.note(LogCode.NAV, "ответы: лента", "вид" to row.kind.wire)
-                            where = Where.Thread(row.kind.wire, row.entityId, row.title)
+                        LaunchedEffect(commentPing) {
+                            val got = network.threads.commentReplies() ?: return@LaunchedEffect
+                            replies = got
+                            for ((k, list) in got.filter { it.entityId !in names }.groupBy { it.kind }) {
+                                val kind = io.tima.domain.chat.EntityKind.entries.firstOrNull { it.wire == k } ?: continue
+                                val ids = list.map { it.entityId }.distinct()
+                                names = names + (runCatching { network.invites.titles(kind, ids) }.getOrNull() ?: emptyMap())
+                            }
                         }
+                        io.tima.feature.group.AnswersList(
+                            rows,
+                            time = { ms -> if (ms > 0) sociumTime(ms) else "" },
+                            onOpen = { row ->
+                                Journal.note(LogCode.NAV, "ответы: лента", "вид" to row.kind.wire)
+                                where = Where.Thread(row.kind.wire, row.entityId, row.title)
+                            },
+                            replies = replies,
+                            replyTitle = { r -> names[r.entityId] ?: r.entityId.take(8) },
+                            replyAuthor = { r -> bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
+                            onReply = { r ->
+                                Journal.note(LogCode.NAV, "ответы: ответ на комментарий", "вид" to r.kind)
+                                commentsTop = CommentsTop(
+                                    kind = r.kind, entityId = r.entityId, postId = r.messageId,
+                                    title = names[r.entityId].orEmpty(), reactions = io.tima.domain.chat.Reactions(),
+                                    vote = null, count = 0, closed = false,
+                                )
+                                where = Where.Comments(r.entityId, r.messageId, kind = r.kind, fromShowcase = r.kind != "channel")
+                            },
+                        )
                     },
                     onSwitchWindows = { windowSwitcher = true },
                     onSearch = {},
@@ -4817,7 +4847,16 @@ private fun App(
                         voting = !staffHere,
                         comments = { line -> byId[line.serverId]?.let { it.comments to it.commentsClosed } ?: (0 to false) },
                         onEmotions = { line -> if (subscribedHere) rateFor = line else askSubscribe = true },
-                        onComments = { line -> where = Where.Comments(current.channelId, line.serverId) },
+                        onComments = { line ->
+                            val post = byId[line.serverId]
+                            commentsTop = CommentsTop(
+                                kind = "channel", entityId = current.channelId, postId = line.serverId, title = current.title,
+                                reactions = reactionsOf(line),
+                                vote = if (staffHere) null else votesNow[line.serverId] ?: post?.myVote ?: 0,
+                                count = post?.comments ?: 0, closed = post?.commentsClosed ?: false,
+                            )
+                            where = Where.Comments(current.channelId, line.serverId)
+                        },
                         onVote = { line, v ->
                             if (!subscribedHere) {
                                 askSubscribe = true
@@ -4867,7 +4906,18 @@ private fun App(
                             onHeader = { where = Where.Showcase("channel", current.channelId, current.title) },
                             onMore = { channelMenu = true },
                             // Комментарии — областью плашки под записью (§1.18, 8), а не строкой «Комментарии · N».
-                            onThread = { postId -> where = Where.Comments(current.channelId, postId) },
+                            onThread = { postId ->
+                                val post = byId[postId]
+                                commentsTop = CommentsTop(
+                                    kind = "channel", entityId = current.channelId, postId = postId, title = current.title,
+                                    reactions = reactionsNow[postId]
+                                        ?: post?.let { io.tima.domain.chat.Reactions(it.reactions, it.myEmotion) }
+                                        ?: io.tima.domain.chat.Reactions(),
+                                    vote = if (staffHere) null else votesNow[postId] ?: post?.myVote ?: 0,
+                                    count = post?.comments ?: 0, closed = post?.commentsClosed ?: false,
+                                )
+                                where = Where.Comments(current.channelId, postId)
+                            },
                             banner = if (list.size >= shown) ({
                                 io.tima.core.ui.Button(
                                     w.channelMore,
@@ -5298,6 +5348,17 @@ private fun App(
                         // Комментарии и оценка сообщения «Описания» — по настройке сущности (§1.18, 11).
                         onComments = { line, extra ->
                             showcaseOpen = line to extra
+                            val teamHere = roleOf(current.kind, current.id).let { r ->
+                                r == io.tima.domain.chat.GroupRole.Owner || r == io.tima.domain.chat.GroupRole.Admin ||
+                                    r == io.tima.domain.chat.GroupRole.Moderator
+                            }
+                            commentsTop = CommentsTop(
+                                kind = current.kind, entityId = current.id, postId = line.serverId, title = current.title,
+                                reactions = extra?.reactions ?: io.tima.domain.chat.Reactions(),
+                                // Пальцы — только у канала и не команде (§1.18, 4а).
+                                vote = if (current.kind == "channel" && !teamHere) extra?.myVote ?: 0 else null,
+                                count = extra?.comments ?: 0, closed = extra?.commentsClosed ?: false,
+                            )
                             Journal.note(LogCode.SHOWCASE, "комментарии описания", "вид" to current.kind)
                             where = Where.Comments(current.id, line.serverId, kind = current.kind, fromShowcase = true)
                         },
@@ -5557,15 +5618,37 @@ private fun App(
 
             is Where.Comments -> {
                 {
-                    // У канала — комментарии записи; у группы и сообщества — комментарии к сообщению уровня 0 (§1.18, 11).
+                    // Окно комментариев (ПЛАН-(КВ)): у канала — комментарии записи; у группы и сообщества — комментарии к
+                    // сообщению «Описания». Комментарий «Описания» группы — ответ ветки уровня 0, подписанный устройством:
+                    // уходит сообщением группы, а не ручкой комментариев (решение 9).
+                    val top = commentsTop?.takeIf { it.entityId == current.channelId && it.postId == current.postId }
                     val comments = remember(current) {
-                        CommentsStore(if (current.kind == "channel") network.comments else network.level0Comments(current.kind), scope, current.channelId, current.postId)
+                        CommentsStore(
+                            if (current.kind == "channel") network.comments else network.level0Comments(current.kind),
+                            scope, current.channelId, current.postId,
+                            groupPost = if (current.kind == "group") { text, replyTo ->
+                                val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+                                when (val step = assembled.groupSender.sendShowcaseComment(current.channelId, current.postId, text, replyTo, now)) {
+                                    is io.tima.domain.chat.GroupSendStep.Sent -> io.tima.domain.chat.CommentStep.Written(step.messageId)
+                                    is io.tima.domain.chat.GroupSendStep.Duplicate -> io.tima.domain.chat.CommentStep.Written(step.messageId)
+                                    is io.tima.domain.chat.GroupSendStep.Offline -> io.tima.domain.chat.CommentStep.Offline(step.retryAfterMs)
+                                    is io.tima.domain.chat.GroupSendStep.Refused ->
+                                        if (step.reason == "comments_closed") io.tima.domain.chat.CommentStep.Closed
+                                        else io.tima.domain.chat.CommentStep.Refused(step.reason)
+                                    io.tima.domain.chat.GroupSendStep.Banned -> io.tima.domain.chat.CommentStep.Refused("banned")
+                                    is io.tima.domain.chat.GroupSendStep.SlowMode -> io.tima.domain.chat.CommentStep.Refused("slow_mode")
+                                    io.tima.domain.chat.GroupSendStep.UnknownKeyVersion -> io.tima.domain.chat.CommentStep.Refused("unknown_gk_version")
+                                }
+                            } else null,
+                        )
                     }
                     val commentsState by comments.state.collectAsState()
-                    LaunchedEffect(current) { comments.refresh() }
-                    val opened = showcaseOpen?.takeIf { current.fromShowcase && it.first.serverId == current.postId }
-                    var openedReactions by remember(current) { mutableStateOf(opened?.second?.reactions ?: io.tima.domain.chat.Reactions()) }
-                    var openedVote by remember(current) { mutableStateOf(opened?.second?.myVote ?: 0) }
+                    LaunchedEffect(current) {
+                        if (top?.closed == true) comments.knownClosed()
+                        comments.refresh()
+                    }
+                    var topReactions by remember(current) { mutableStateOf(top?.reactions ?: io.tima.domain.chat.Reactions()) }
+                    var topVote by remember(current) { mutableStateOf(top?.vote ?: 0) }
                     var rateOpen by remember(current) { mutableStateOf(false) }
                     // Канал, а я не подписан — оценивать нельзя, вместо отказа — «Оценивают подписчики» (3а#).
                     val channelOutside = current.kind == "channel" && roleOf("channel", current.channelId) == null
@@ -5584,31 +5667,6 @@ private fun App(
                     }
                     Box(Modifier.fillMaxSize()) {
                     CommentsScreen(
-                        // Сверху — само сообщение «Описания» и его оценка; пальцы — только у канала (§1.18, 11, 4а).
-                        top = opened?.let { (line, _) ->
-                            {
-                                io.tima.feature.chat.ShowcaseMessageTop(
-                                    rich = line.line.rich,
-                                    text = line.line.text,
-                                    reactions = openedReactions,
-                                    comments = commentsState.entries.size,
-                                    onEmotions = { if (channelOutside) askSubscribe = true else rateOpen = true },
-                                    // Пальцы — подписчику; команда свой канал себе не подбирает (§1.18, 8).
-                                    vote = if (current.kind == "channel" && roleOf("channel", current.channelId).let { r ->
-                                            r != io.tima.domain.chat.GroupRole.Owner && r != io.tima.domain.chat.GroupRole.Admin && r != io.tima.domain.chat.GroupRole.Moderator
-                                        }) openedVote else null,
-                                    onVote = { v ->
-                                        if (channelOutside) {
-                                            askSubscribe = true
-                                        } else {
-                                            val was = openedVote
-                                            openedVote = v
-                                            scope.launch { if (!network.reactions.vote(current.channelId, current.postId, v)) openedVote = was }
-                                        }
-                                    },
-                                )
-                            }
-                        },
                         state = commentsState,
                         // Имя берётся из книги: экран её не читает сам, иначе у каждого
                         // экрана завёлся бы свой способ звать человека.
@@ -5622,16 +5680,47 @@ private fun App(
                         onDraft = comments::draft,
                         onSend = comments::send,
                         onReply = comments::reply,
+                        onCancelReply = comments::cancelReply,
+                        onToggle = comments::toggle,
+                        onMore = comments::more,
+                        // Свой комментарий канала убирается; у «Описания» убрать здесь нельзя.
+                        onDelete = if (current.kind == "channel") comments::remove else null,
                         onCloseTrouble = comments::closeTrouble,
+                        count = top?.count,
+                        avatar = top?.title?.let { lettersOf(it) },
+                        avatarPicture = entityAvatars["${current.kind}:${current.channelId}"]?.let { "tima-media://$it" },
+                        myId = session.userId,
+                        // У комментария «Описания» группы текста нет — он в теле сообщения.
+                        textOf = { e ->
+                            e.text.ifEmpty { e.body?.let { io.tima.core.encryption.TextBodyCodec.decodeLine(it)?.text }.orEmpty() }
+                        },
+                        // Под шапкой — плашка с оценками основного сообщения; здесь же его оценивают (решения 4, 11).
+                        top = if (top == null) null else ({
+                            io.tima.feature.chat.ReactionBand(
+                                reactions = topReactions,
+                                onEmotions = { if (channelOutside) askSubscribe = true else rateOpen = true },
+                                vote = if (top.vote != null) topVote else null,
+                                onVote = { v ->
+                                    if (channelOutside) {
+                                        askSubscribe = true
+                                    } else {
+                                        val was = topVote
+                                        topVote = v
+                                        scope.launch { if (!network.reactions.vote(current.channelId, current.postId, v)) topVote = was }
+                                    }
+                                },
+                                wrap = true,
+                            )
+                        }),
                     )
                     if (rateOpen) {
                         io.tima.feature.chat.EmotionSheet(
-                            reactions = openedReactions,
+                            reactions = topReactions,
                             onPick = { e ->
-                                val before = openedReactions
-                                openedReactions = before.with(e)
+                                val before = topReactions
+                                topReactions = before.with(e)
                                 scope.launch {
-                                    openedReactions = network.reactions.react(current.kind, current.channelId, current.postId, e) ?: before
+                                    topReactions = network.reactions.react(current.kind, current.channelId, current.postId, e) ?: before
                                 }
                             },
                             onClose = { rateOpen = false },

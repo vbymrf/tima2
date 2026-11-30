@@ -2685,6 +2685,25 @@ interface CommentWords {
     val postGone: String
     val postGoneAbout: String
     val loading: String
+
+    // ПЛАН-(КВ): окно комментариев с вложением.
+    /** Вторая строка шапки: сколько всего, вместе с ответами. */
+    fun count(n: Int): String
+    /** Под комментарием: «↳ N ответов». */
+    fun replies(n: Int): String
+    val hideReplies: String
+    val showMore: String
+    /** Над строкой ввода: «Ответ: имя». */
+    fun answerTo(name: String): String
+    val copyText: String
+    val delete: String
+    /** Плашка под шапкой окна: оценить запись или сменить свою эмоцию. */
+    val rate: String
+    val rateChange: String
+    /** Нельзя написать: комментарии к описанию пишут участники. */
+    val onlyMembers: String
+    /** «Общение → Ответы»: строка ответа на мой комментарий. */
+    val replyToYou: String
 }
 
 /** Сообщества (ПЛАН-(СО)-СООБЩЕСТВ). */
@@ -2917,6 +2936,17 @@ object RussianWords : Words {
         override val postGone = "Записи больше нет"
         override val postGoneAbout = "Разговор ушёл вместе с ней"
         override val loading = "Загружаем разговор…"
+        override fun count(n: Int) = "$n " + ruPlural(n, "комментарий", "комментария", "комментариев")
+        override fun replies(n: Int) = "↳ $n " + ruPlural(n, "ответ", "ответа", "ответов")
+        override val hideReplies = "скрыть ответы"
+        override val showMore = "Показать ещё"
+        override fun answerTo(name: String) = "Ответ: $name"
+        override val copyText = "Скопировать текст"
+        override val delete = "Удалить"
+        override val rate = "Оценить"
+        override val rateChange = "Изменить"
+        override val onlyMembers = "Писать здесь могут участники"
+        override val replyToYou = "Ответ на ваш комментарий"
     }
 
     override val trouble = object : TroubleWords {
@@ -5118,3 +5148,14 @@ private val RU_MONTHS = listOf(
     "января", "февраля", "марта", "апреля", "мая", "июня",
     "июля", "августа", "сентября", "октября", "ноября", "декабря",
 )
+
+/** Русское число: 1 комментарий, 2 комментария, 5 комментариев (11–14 — как 5). */
+internal fun ruPlural(n: Int, one: String, few: String, many: String): String {
+    val tens = n % 100
+    if (tens in 11..14) return many
+    return when (n % 10) {
+        1 -> one
+        2, 3, 4 -> few
+        else -> many
+    }
+}

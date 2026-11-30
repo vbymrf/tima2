@@ -38,6 +38,7 @@ import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaSpacing
 import io.tima.core.ui.TimaType
 import io.tima.core.ui.words
+import io.tima.domain.chat.EntityKind
 import io.tima.domain.chat.EntityReach
 import io.tima.domain.chat.EntityType
 import io.tima.domain.chat.ThreadMessage
@@ -47,6 +48,8 @@ import io.tima.domain.chat.ThreadStep
 /** Метки переписки с сущностью — для сценариев. */
 object ThreadTags {
     const val ROW = "answers:row"
+    /** Строка «Ответ на ваш комментарий» (ПЛАН-(КВ)). */
+    const val REPLY = "answers:reply"
     const val INPUT = "thread:input"
     const val SEND = "thread:send"
     const val APPEAL = "appeals:row"
@@ -61,11 +64,37 @@ object ThreadTags {
  * «Общение → Ответы» (ПЛАН-(СЦ) §1.9, 5): строка — название сущности, две строки — сообщение; строки «от кого» нет.
  */
 @Composable
-fun AnswersList(rows: List<ThreadRow>?, time: (Long) -> String, onOpen: (ThreadRow) -> Unit) {
+fun AnswersList(
+    rows: List<ThreadRow>?,
+    time: (Long) -> String,
+    onOpen: (ThreadRow) -> Unit,
+    /**
+     * Ответы на мои комментарии (ПЛАН-(КВ), решение 8): первыми, строкой «Ответ на ваш комментарий · имя».
+     * [replyTitle] — название сущности, [replyAuthor] — имя ответившего.
+     */
+    replies: List<io.tima.domain.chat.CommentReplyRow> = emptyList(),
+    replyTitle: (io.tima.domain.chat.CommentReplyRow) -> String = { "" },
+    replyAuthor: (io.tima.domain.chat.CommentReplyRow) -> String = { "" },
+    onReply: (io.tima.domain.chat.CommentReplyRow) -> Unit = {},
+) {
     val w = Tima.words.socium
     if (rows == null) return Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary("…") }
-    if (rows.isEmpty()) return Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary(w.answersEmpty) }
+    if (rows.isEmpty() && replies.isEmpty()) return Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary(w.answersEmpty) }
     LazyColumn(Modifier.fillMaxSize()) {
+        items(replies, key = { "reply:" + it.kind + it.entityId + ":" + it.commentId }) { r ->
+            val kind = EntityKind.entries.firstOrNull { it.wire == r.kind } ?: EntityKind.Channel
+            EntityRow(
+                title = replyTitle(r),
+                type = EntityType(kind, EntityReach.Public),
+                role = null,
+                look = RowLook(
+                    preview = Tima.words.comments.replyToYou + replyAuthor(r).let { if (it.isBlank()) "" else " · $it" },
+                    atMs = r.atMs, time = time(r.atMs),
+                ),
+                onClick = { onReply(r) },
+                modifier = Modifier.testTag(ThreadTags.REPLY),
+            )
+        }
         items(rows, key = { it.kind.wire + it.entityId }) { row ->
             EntityRow(
                 title = row.title,

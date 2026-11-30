@@ -42,6 +42,35 @@ class GroupTransportOverHttp(
             editOf = editOf,
             onlyContinuation = continuation(clientMsgId),
         )
+        return stepOf(answer)
+    }
+
+    override suspend fun sendReply(
+        groupId: String,
+        clientMsgId: String,
+        payload: ByteArray,
+        signature: ByteArray,
+        createdAtUnixMs: Long,
+        level: Int,
+        threadRoot: Long,
+        replyTo: Long,
+    ): GroupSendStep = stepOf(
+        api.send(
+            groupId = groupId,
+            clientMsgId = clientMsgId,
+            kind = 1,
+            gkVersion = 0,
+            payload = payload,
+            signature = signature,
+            createdAtUnixMs = createdAtUnixMs,
+            threadRoot = threadRoot,
+            replyTo = replyTo,
+            level = level,
+            keyCommitment = null,
+        ),
+    )
+
+    private fun stepOf(answer: SendGroupResult): GroupSendStep {
         return when (answer) {
             is SendGroupResult.Sent -> GroupSendStep.Sent(answer.messageId, answer.receivedAtMs)
             is SendGroupResult.Duplicate -> GroupSendStep.Duplicate(answer.messageId)
