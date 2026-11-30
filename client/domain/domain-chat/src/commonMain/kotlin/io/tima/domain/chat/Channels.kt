@@ -52,6 +52,11 @@ data class ChannelInfo(
     val communityId: String?,
     /** Админ канала (ПЛАН-(СЦ) СЦ21): роль выше модератора; `moderator` у него тоже правда — он в команде. */
     val admin: Boolean = false,
+    /**
+     * Время последней записи ленты, мс (2026-11-30, «2а#»): строка канала в «Каталоге» — со временем и у автора, которому
+     * сервер вершину не ставит. `0` — записей нет или сервер поля не знает.
+     */
+    val lastPostAtMs: Long = 0,
 ) {
     val type: EntityType get() = EntityType(EntityKind.Channel, if (isPublic) EntityReach.Public else EntityReach.Personal, secret)
     val role: GroupRole get() = when {

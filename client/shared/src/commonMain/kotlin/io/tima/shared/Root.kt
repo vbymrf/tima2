@@ -2084,7 +2084,10 @@ private fun App(
     val sociumLookBare: (String, String) -> io.tima.feature.group.RowLook = { kind, id ->
         if (kind == "channel") {
             val top = sociumTops["channel:$id"]
-            val at = top?.atMs?.takeIf { it > 0 }
+            // Время — последняя запись ленты, и своя тоже (2026-11-30, «2а#»: как у группы); автору вершину сервер не
+            // ставит, поэтому — ещё и время из списка своих каналов.
+            val last = socialState.channels.firstOrNull { it.channelId == id }?.lastPostAtMs ?: 0L
+            val at = maxOf(top?.atMs ?: 0L, last).takeIf { it > 0 }
             io.tima.feature.group.RowLook(
                 atMs = at, time = at?.let(::sociumTime).orEmpty(),
                 fresh = top?.unread ?: 0, muted = "channel:$id" in mutedAll,
@@ -4167,11 +4170,8 @@ private fun App(
                 )
 
                 Window.Social -> {
-                    // Открыли «Социум» — новое в каналах увидели (заказчик 2026-10-08).
-                    LaunchedEffect(Unit) {
-                        assembled.notices.channelsViewed()
-                        assembled.liveStates?.channelsSeen()
-                    }
+                    // Вход в «Социум» каналы больше не дочитывает (заказчик 2026-11-30, «1а#»; ОУ решение 7 отменено): число
+                    // канала держится в строке и на окне, пока не увидели его ленту.
                     // Списки обновляются при входе в окно: возвращаясь из группы, человек
                     // должен видеть её на месте, а не прежний снимок.
                     LaunchedEffect(Unit) { social.refresh() }
@@ -4776,6 +4776,22 @@ private fun App(
                             firstUnread = if (seen <= 0) 0L else list.filter { it.postId > seen }.minOfOrNull { it.postId } ?: 0L
                         }
                         runCatching { environment.settings.put(key, newest.toString()) }
+                    }
+                    // Число канала гаснет, когда его ленту увидели (заказчик 2026-11-30, «1а#»): 3 с на экране, как у группы.
+                    // Пока лента на экране — новое в ней не уведомляет, а пришедшая запись подгружается в ленту.
+                    val feedSeen = rememberSeen(current.channelId)
+                    DisposableEffect(current.channelId, feedSeen) {
+                        if (feedSeen) assembled.notices.watching(current.channelId)
+                        onDispose { if (feedSeen) assembled.notices.watching(null) }
+                    }
+                    val liveTop = sociumTops["channel:${current.channelId}"]?.topId ?: 0L
+                    LaunchedEffect(current.channelId, liveTop) {
+                        if (loaded && liveTop > newest && newest > 0) tick++
+                    }
+                    LaunchedEffect(current.channelId, feedSeen, loaded, newest) {
+                        if (!feedSeen || !loaded || newest <= 0) return@LaunchedEffect
+                        assembled.liveStates?.readEntity("channel", current.channelId, newest)
+                        assembled.notices.channelViewed(current.channelId, "лента канала просмотрена")
                     }
                     val reactionsOf: (ChatLine) -> io.tima.domain.chat.Reactions = { line ->
                         reactionsNow[line.serverId]

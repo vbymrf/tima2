@@ -43,6 +43,25 @@ class ChannelSubscribeOverHttpTest {
     }
 
     @Test
+    fun свои_каналы_читаются_со_временем_последней_записи() = runTest {
+        // 2026-11-30, «2а#»: строка своего канала в «Каталоге» — со временем; прежний сервер поля не знает — 0.
+        val channels = ChannelsOverHttp(
+            route,
+            HttpClient(MockEngine {
+                respond(
+                    """{"channels":[{"channel_id":"c-1","title":"Своя","owner":true,"last_post_at_ms":1764500000000},""" +
+                        """{"channel_id":"c-2","title":"Старый сервер"}]}""",
+                    HttpStatusCode.OK, json,
+                )
+            }),
+            token = { "токен" },
+        )
+        val mine = channels.mine()!!
+        assertEquals(1_764_500_000_000, mine.first { it.channelId == "c-1" }.lastPostAtMs)
+        assertEquals(0L, mine.first { it.channelId == "c-2" }.lastPostAtMs)
+    }
+
+    @Test
     fun отказ_сервера_не_считается_подпиской() = runTest {
         // Секретный канал без приглашения — 404, бан — 403: подписки нет, и клиент не делает вид, что она есть.
         val channels = ChannelsOverHttp(

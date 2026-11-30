@@ -100,6 +100,20 @@ class NoticesTest {
         assertTrue(!уведомления(отключены = setOf("g-2")).entityNew("group", "g-2", 1), "отключённая группа уведомила")
     }
 
+    @Test
+    fun канал_гаснет_по_просмотру_своей_ленты_а_другие_остаются() = runTest {
+        // Заказчик 2026-11-30, «1а#»: число канала держится, пока не увидели его ленту; вход в «Социум» больше ничего не
+        // снимает (прежде — ОУ решение 7).
+        val уведомления = уведомления()
+        assertTrue(уведомления.entityNew("channel", "ch-1", 5), "новое в канале 1 не записано")
+        assertTrue(уведомления.entityNew("channel", "ch-2", 9), "новое в канале 2 не записано")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("ch-1", "ch-2"), io.tima.domain.chat.NoticeCounts(журнал.activeNow()).entities(io.tima.domain.chat.NoticeTab.Channels))
+        уведомления.channelViewed("ch-1", "лента канала просмотрена")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("ch-2"), io.tima.domain.chat.NoticeCounts(журнал.activeNow()).entities(io.tima.domain.chat.NoticeTab.Channels))
+    }
+
     // ── две стадии одной строки (У6) ────────────────────────────────────────
 
     @Test

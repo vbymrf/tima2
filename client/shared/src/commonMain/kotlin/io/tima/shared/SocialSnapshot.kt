@@ -71,6 +71,7 @@ internal object SocialSnapshot {
                 put("id", c.channelId); put("title", c.title); put("owner", c.owner); put("moderator", c.moderator)
                 put("public", c.isPublic); put("secret", c.secret)
                 c.communityId?.let { put("community", it) }
+                if (c.lastPostAtMs > 0) put("last", c.lastPostAtMs)
             })
         })
     }.toString()
@@ -120,6 +121,7 @@ internal object SocialSnapshot {
                     isPublic = c.bool("public") ?: false,
                     secret = c.bool("secret") ?: false,
                     communityId = c.str("community"),
+                    lastPostAtMs = c.str("last")?.toLongOrNull() ?: 0L,
                 )
             },
             loaded = true,

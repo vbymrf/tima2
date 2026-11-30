@@ -92,6 +92,7 @@ class ChannelsOverHttp(
                 isPublic = o.bool("is_public") ?: true,
                 secret = o.bool("hidden") ?: false,
                 communityId = o.str("community_id")?.ifBlank { null },
+                lastPostAtMs = o.long("last_post_at_ms") ?: 0L,
             )
         }.orEmpty()
     }

@@ -334,15 +334,15 @@ class Notices(
     }
 
     /**
-     * Открыли «Социум» — новое в каналах увидели: число окна и строка «Новое в канале» гаснут
-     * (заказчик 2026-10-08: «Гасить число при открытии Социума»).
+     * Ленту канала увидели (заказчик 2026-11-30, «1а#»): его «Новое в канале» снимается — как у группы, при просмотре.
+     * Прежде гасло всё разом при входе в «Социум» (ОУ решение 7, 2026-10-08) — тогда ленты канала не было.
      */
-    fun channelsViewed() {
+    fun channelViewed(channelId: String, by: String) {
         scope.launch {
             lock.withLock {
-                val cleared = journal.clearTab(NoticeTab.Channels, "Социум открыт", now())
+                val cleared = journal.clearEntity(NoticeTab.Channels, channelId, by, now())
                 if (cleared > 0) {
-                    Journal.note(LogCode.NOTICE, "уведомления сняты", "вкладка" to NoticeTab.Channels.wire, "снято" to cleared, "почему" to "Социум открыт")
+                    Journal.note(LogCode.NOTICE, "уведомления сняты", "вкладка" to NoticeTab.Channels.wire, "сущность" to channelId.take(8), "снято" to cleared, "почему" to by)
                     showTab(NoticeTab.Channels, alert = false)
                 }
             }
