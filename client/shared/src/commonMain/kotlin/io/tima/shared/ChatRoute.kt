@@ -578,6 +578,8 @@ internal fun Chat(
             onToggle = { id -> threadOpen = if (id in threadOpen) threadOpen - id else threadOpen + id },
             myId = myUserId,
             title = Tima.words.comments.comments,
+            // Сообщение ветки с фото, файлом, голосовым — оформленным, как в переписке.
+            richOf = { e -> open.replies.firstOrNull { it.serverId == e.postId }?.rich },
         )
         return
     }

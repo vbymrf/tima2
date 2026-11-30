@@ -182,6 +182,13 @@ interface PostComments {
     suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep =
         write(channelId, postId, text)
 
+    /**
+     * Комментарий телом (ПЛАН-(КВ), решение 1 — вложения): фото, файл, голосовое, контакт, место, ссылка — MessageBody
+     * открытым, файлы закрыты своим ключом, ключ в теле. [text] — строка для списков и поиска. По умолчанию — не умеет.
+     */
+    suspend fun writeBody(channelId: String, postId: Long, text: String, body: ByteArray, replyTo: Long): CommentStep =
+        CommentStep.Refused("not_supported")
+
     /** Убрать свой комментарий. Владелец и модератор канала убирают любой у себя. */
     suspend fun remove(channelId: String, postId: Long): CommentStep
 }

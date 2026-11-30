@@ -5621,14 +5621,44 @@ private fun App(
                     // Окно комментариев (ПЛАН-(КВ)): у канала — комментарии записи; у группы и сообщества — комментарии к
                     // сообщению «Описания». Комментарий «Описания» группы — ответ ветки уровня 0, подписанный устройством:
                     // уходит сообщением группы, а не ручкой комментариев (решение 9).
-                    val top = commentsTop?.takeIf { it.entityId == current.channelId && it.postId == current.postId }
+                    val opened = commentsTop?.takeIf { it.entityId == current.channelId && it.postId == current.postId }
+                    // Открыли без оценок записи («Общение → Ответы») — спросить сервер: у канала — выдача ленты на одну
+                    // запись, у «Описания» — его страница. Плашка под шапкой — всегда (решение 11), а не ложный «0».
+                    var fetchedTop by remember(current) { mutableStateOf<CommentsTop?>(null) }
+                    LaunchedEffect(current) {
+                        if (opened?.known == true) return@LaunchedEffect
+                        val title = opened?.title.orEmpty()
+                        fetchedTop = if (current.kind == "channel") {
+                            val team = roleOf("channel", current.channelId).let { r ->
+                                r == io.tima.domain.chat.GroupRole.Owner || r == io.tima.domain.chat.GroupRole.Admin ||
+                                    r == io.tima.domain.chat.GroupRole.Moderator
+                            }
+                            runCatching { network.invites.channelPosts(current.channelId, before = current.postId + 1, limit = 1) }
+                                .getOrNull()?.firstOrNull { it.postId == current.postId }?.let { p ->
+                                    CommentsTop(
+                                        kind = "channel", entityId = current.channelId, postId = current.postId, title = title,
+                                        reactions = io.tima.domain.chat.Reactions(p.reactions, p.myEmotion),
+                                        vote = if (team) null else p.myVote, count = p.comments, closed = p.commentsClosed,
+                                    )
+                                }
+                        } else {
+                            runCatching { network.showcase.page(io.tima.domain.chat.ShowcaseOf(current.kind, current.channelId)) }
+                                .getOrNull()?.extras?.get(current.postId)?.let { e ->
+                                    CommentsTop(
+                                        kind = current.kind, entityId = current.channelId, postId = current.postId, title = title,
+                                        reactions = e.reactions, vote = null, count = e.comments, closed = e.commentsClosed,
+                                    )
+                                }
+                        }
+                    }
+                    val top = opened?.takeIf { it.known } ?: fetchedTop
                     val comments = remember(current) {
                         CommentsStore(
                             if (current.kind == "channel") network.comments else network.level0Comments(current.kind),
                             scope, current.channelId, current.postId,
-                            groupPost = if (current.kind == "group") { text, replyTo ->
+                            groupPost = if (current.kind == "group") { text, body, replyTo ->
                                 val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
-                                when (val step = assembled.groupSender.sendShowcaseComment(current.channelId, current.postId, text, replyTo, now)) {
+                                when (val step = assembled.groupSender.sendShowcaseComment(current.channelId, current.postId, text, replyTo, now, prepared = body)) {
                                     is io.tima.domain.chat.GroupSendStep.Sent -> io.tima.domain.chat.CommentStep.Written(step.messageId)
                                     is io.tima.domain.chat.GroupSendStep.Duplicate -> io.tima.domain.chat.CommentStep.Written(step.messageId)
                                     is io.tima.domain.chat.GroupSendStep.Offline -> io.tima.domain.chat.CommentStep.Offline(step.retryAfterMs)

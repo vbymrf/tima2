@@ -43,7 +43,7 @@ class CommentsStore(
      * Комментарий «Описания» группы — ответ ветки уровня 0, подписанный устройством (ПЛАН-(КВ),
      * решение 9): пишется сообщением группы, а не этой ручкой. `null` — пишем ручкой комментариев.
      */
-    private val groupPost: (suspend (text: String, replyTo: Long) -> CommentStep)? = null,
+    private val groupPost: (suspend (text: String, body: ByteArray?, replyTo: Long) -> CommentStep)? = null,
 ) {
 
     private val read = ReadComments(comments)
@@ -155,7 +155,7 @@ class CommentsStore(
                 when {
                     body.isEmpty() -> CommentStep.Empty
                     body.length > WriteComment.MAX_CHARS -> CommentStep.TooLong
-                    else -> groupPost.invoke(body, replyTo)
+                    else -> groupPost.invoke(body, null, replyTo)
                 }
             } else {
                 write.write(channelId, rootId, text, replyTo)
@@ -172,16 +172,43 @@ class CommentsStore(
                 is CommentStep.Refused ->
                     _state.value.copy(sending = false, trouble = words().trouble.refused(outcome.reason))
             }
-            if (outcome !is CommentStep.Written) return@launch
-            if (target == null) {
-                refresh()
-                return@launch
-            }
-            // Ответ — во вложение: оно раскрывается и перечитывается, число под комментарием растёт.
-            val thread = target.threadCommentId.takeIf { it != 0L } ?: target.postId
-            _state.value = _state.value.copy(open = _state.value.open + thread)
-            loadReplies(thread)
+            if (outcome is CommentStep.Written) afterWritten(target)
         }
+    }
+
+    /**
+     * Комментарий телом — вложение из скрепки (ПЛАН-(КВ), решение 1): фото, файл, голосовое, контакт, место, ссылка.
+     * Тело собирает панель скрепки; [preview] — строка для списков. `true` — ушло.
+     */
+    suspend fun sendBody(body: ByteArray, preview: String): Boolean {
+        val target = _state.value.replyTo
+        val replyTo = target?.postId ?: 0
+        val outcome = groupPost?.invoke(preview, body, replyTo) ?: comments.writeBody(channelId, rootId, preview, body, replyTo)
+        _state.value = when (outcome) {
+            is CommentStep.Written -> _state.value.copy(replyTo = null, trouble = null)
+            CommentStep.Closed -> _state.value.copy(closed = true)
+            is CommentStep.Offline -> _state.value.copy(trouble = words().trouble.offline)
+            is CommentStep.Refused -> _state.value.copy(trouble = words().trouble.refused(outcome.reason))
+            else -> _state.value
+        }
+        if (outcome is CommentStep.Written) afterWritten(target)
+        return outcome is CommentStep.Written
+    }
+
+    /** Сказать одно предложение (отказ скрепки, предел) — строкой беды над списком. */
+    fun say(text: String) {
+        _state.value = _state.value.copy(trouble = text)
+    }
+
+    /** Записано: комментарий к записи — перечитать верхний уровень; ответ — раскрыть и перечитать его вложение. */
+    private suspend fun afterWritten(target: CommentEntry?) {
+        if (target == null) {
+            refresh()
+            return
+        }
+        val thread = target.threadCommentId.takeIf { it != 0L } ?: target.postId
+        _state.value = _state.value.copy(open = _state.value.open + thread)
+        loadReplies(thread)
     }
 
     /** Убрать свой комментарий (владелец и модератор канала — любой у себя; решает сервер). */

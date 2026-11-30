@@ -225,8 +225,16 @@ class GroupSender(
      * подписью устройства, как любое сообщение группы; «на что ответили» — тоже под подписью. Уходит сразу, мимо
      * очереди: окно комментариев ждёт ответа сервера, а в переписку уровень 0 не попадает.
      */
-    suspend fun sendShowcaseComment(groupId: String, rootId: Long, text: String, replyTo: Long, nowMs: Long): GroupSendStep {
-        val body = io.tima.core.encryption.TextBodyCodec.encodeTyped(text)
+    suspend fun sendShowcaseComment(
+        groupId: String,
+        rootId: Long,
+        text: String,
+        replyTo: Long,
+        nowMs: Long,
+        /** Тело с вложениями (фото, файл…) — собранное панелью скрепки; `null` — тело из текста. */
+        prepared: ByteArray? = null,
+    ): GroupSendStep {
+        val body = prepared ?: io.tima.core.encryption.TextBodyCodec.encodeTyped(text)
         val sealed = sealer.sealPrepared(
             groupId = groupId,
             gkVersion = 0,

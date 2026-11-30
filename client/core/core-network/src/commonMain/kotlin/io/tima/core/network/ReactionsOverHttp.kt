@@ -174,13 +174,20 @@ class Level0CommentsOverHttp(
     override suspend fun write(channelId: String, postId: Long, text: String): CommentStep =
         write(channelId, postId, text, 0)
 
-    override suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep {
+    override suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep =
+        post(channelId, postId, text, null, replyTo)
+
+    override suspend fun writeBody(channelId: String, postId: Long, text: String, body: ByteArray, replyTo: Long): CommentStep =
+        post(channelId, postId, text, body, replyTo)
+
+    private suspend fun post(channelId: String, postId: Long, text: String, payload: ByteArray?, replyTo: Long): CommentStep {
         val response = try {
             client.post(route.api(path(channelId, postId))) {
                 header("Authorization", "Bearer ${token()}")
                 contentType(ContentType.Application.Json)
                 setBody(buildJsonObject {
                     put("text", JsonPrimitive(text))
+                    payload?.let { put("body", JsonPrimitive(encodeBase64Url(it))) }
                     if (replyTo != 0L) put("reply_to", JsonPrimitive(replyTo))
                 }.toString())
             }

@@ -52,6 +52,8 @@ import io.tima.core.ui.TimaSpacing
 import io.tima.core.ui.TimaType
 import io.tima.core.ui.Trouble
 import io.tima.core.ui.authorStrip
+import io.tima.core.ui.ProvidePlace
+import io.tima.core.ui.TextPlace
 import io.tima.core.ui.words
 import io.tima.domain.chat.CommentEntry
 
@@ -92,6 +94,11 @@ fun CommentsScreen(
     myId: String = "",
     /** Текст пузыря; у комментария «Описания» группы текст — в теле. */
     textOf: (CommentEntry) -> String = { it.text },
+    /** Тело оформленным — фото, файлы, голосовое (решение 1); `null` — текстом. */
+    richOf: (CommentEntry) -> io.tima.domain.chat.RichContent? = { null },
+    /** Скрепка строки ввода — вложения в комментарии; `null` — только текст. */
+    onAttach: ((AttachItem) -> Unit)? = null,
+    attachItems: List<AttachItem> = AttachItem.entries,
     onToggle: (Long) -> Unit = {},
     onMore: () -> Unit = {},
     onCancelReply: () -> Unit = {},
@@ -159,6 +166,7 @@ fun CommentsScreen(
                                 mine = entry.authorId == myId && myId.isNotEmpty(),
                                 order = order[entry.authorId] ?: 0,
                                 text = textOf(entry),
+                                rich = richOf(entry),
                                 quote = null,
                                 onClick = { menuFor = entry },
                             )
@@ -193,6 +201,7 @@ fun CommentsScreen(
                                         mine = reply.authorId == myId && myId.isNotEmpty(),
                                         order = order[reply.authorId] ?: 0,
                                         text = textOf(reply),
+                                        rich = richOf(reply),
                                         // Ответ на ответ — с цитатой того, кому ответили; ответ на сам комментарий
                                         // цитаты не несёт: вложение и так говорит, к чему он.
                                         quote = target?.takeIf { it.postId != entry.postId }
@@ -243,7 +252,7 @@ fun CommentsScreen(
                             IconButton(glyph = "✕", onClick = onCancelReply)
                         }
                     }
-                    InputLine(typed = state.draft, onSet = onDraft, onSend = onSend)
+                    InputLine(typed = state.draft, onSet = onDraft, onSend = onSend, onAttach = onAttach, attachItems = attachItems)
                 }
             }
         }
@@ -388,6 +397,7 @@ private fun CommentBubble(
     mine: Boolean,
     order: Int,
     text: String,
+    rich: io.tima.domain.chat.RichContent?,
     quote: String?,
     onClick: () -> Unit,
 ) {
@@ -413,7 +423,9 @@ private fun CommentBubble(
                             color = colors.text.copy(alpha = 0.7f))
                     }
                 }
-                Caption(text)
+                // Оформленное тело — тем же рисованием, что сообщение группы: фото, файл, голосовое (решение 1).
+                if (rich != null) ProvidePlace(TextPlace.MESSAGES) { RichBody(rich, Modifier.widthIn(max = 260.dp)) }
+                else Caption(text)
             }
         }
     }

@@ -73,7 +73,13 @@ class PostCommentsOverHttp(
     override suspend fun write(channelId: String, postId: Long, text: String): CommentStep =
         write(channelId, postId, text, 0)
 
-    override suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep {
+    override suspend fun write(channelId: String, postId: Long, text: String, replyTo: Long): CommentStep =
+        post(channelId, postId, text, null, replyTo)
+
+    override suspend fun writeBody(channelId: String, postId: Long, text: String, body: ByteArray, replyTo: Long): CommentStep =
+        post(channelId, postId, text, body, replyTo)
+
+    private suspend fun post(channelId: String, postId: Long, text: String, body: ByteArray?, replyTo: Long): CommentStep {
         val response = try {
             client.post(route.api(path(channelId, postId))) {
                 header("Authorization", "Bearer ${token()}")
@@ -83,20 +89,21 @@ class PostCommentsOverHttp(
                 // первый же из них.
                 setBody(buildJsonObject {
                     put("text", JsonPrimitive(text))
+                    body?.let { put("body", JsonPrimitive(encodeBase64Url(it))) }
                     if (replyTo != 0L) put("reply_to", JsonPrimitive(replyTo))
                 }.toString())
             }
         } catch (e: Throwable) {
             return CommentStep.Offline(classifyFailure(e).retryDelayMs)
         }
-        val body = response.jsonBody()
+        val answer = response.jsonBody()
         return when {
-            response.status == HttpStatusCode.Created -> CommentStep.Written(body?.long("post_id") ?: 0)
-            body.codeOf() == "comments_closed" -> CommentStep.Closed
-            response.status == HttpStatusCode.NotFound && body.codeOf() == "comment_not_found" ->
+            response.status == HttpStatusCode.Created -> CommentStep.Written(answer?.long("post_id") ?: 0)
+            answer.codeOf() == "comments_closed" -> CommentStep.Closed
+            response.status == HttpStatusCode.NotFound && answer.codeOf() == "comment_not_found" ->
                 CommentStep.Refused("comment_not_found")
             response.status == HttpStatusCode.NotFound -> CommentStep.NoRoot
-            else -> CommentStep.Refused(body.codeOf())
+            else -> CommentStep.Refused(answer.codeOf())
         }
     }
 

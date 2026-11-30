@@ -50,7 +50,32 @@ class CommentThreadsTest {
             return CommentStep.Written(id)
         }
 
+        var lastBody: ByteArray? = null
+
+        override suspend fun writeBody(channelId: String, postId: Long, text: String, body: ByteArray, replyTo: Long): CommentStep {
+            lastBody = body
+            return write(channelId, postId, text, replyTo)
+        }
+
         override suspend fun remove(channelId: String, postId: Long) = CommentStep.Written(postId)
+    }
+
+    @Test
+    fun вложение_уходит_телом_и_ложится_во_вложение_ответа() = runTest {
+        val comments = Threaded(top = mutableListOf(entry(1)))
+        val store = CommentsStore(comments, this, "ch", 5)
+        store.refresh()
+        runCurrent()
+        store.reply(store.state.value.entries.first())
+
+        val ok = store.sendBody(byteArrayOf(1, 2, 3), "Фото")
+        runCurrent()
+
+        assertTrue(ok)
+        assertEquals(listOf<Byte>(1, 2, 3), comments.lastBody?.toList(), "тело — как собрала скрепка")
+        assertEquals(1L, comments.lastReplyTo, "ответ — на выбранный комментарий")
+        assertEquals(1, store.state.value.replies[1L]?.size, "вложение раскрыто и перечитано")
+        assertEquals(null, store.state.value.replyTo)
     }
 
     @Test
