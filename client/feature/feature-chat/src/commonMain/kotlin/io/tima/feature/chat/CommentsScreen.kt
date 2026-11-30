@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -137,10 +138,12 @@ fun CommentsScreen(
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val scroll = rememberScrollState()
-                var viewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                val nests = remember { mutableStateMapOf<Long, LayoutCoordinates>() }
+                // Координаты — вместе с высотой: тот же объект координат при выросшем вложении (ответы подгрузились)
+                // состояния не меняет, и кнопка на полосе не перерисовалась бы, пока не прокрутят.
+                var viewport by remember { mutableStateOf<Placed?>(null) }
+                val nests = remember { mutableStateMapOf<Long, Placed>() }
                 Column(
-                    Modifier.fillMaxSize().onGloballyPositioned { viewport = it }.verticalScroll(scroll)
+                    Modifier.fillMaxSize().onGloballyPositioned { viewport = Placed.of(it) }.verticalScroll(scroll)
                         .padding(horizontal = TimaSpacing.about4, vertical = 14.dp).testTag("comments:list"),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -180,7 +183,7 @@ fun CommentsScreen(
                                 Nest(
                                     thread = entry.postId,
                                     replies = loaded,
-                                    onPlaced = { nests[entry.postId] = it },
+                                    onPlaced = { nests[entry.postId] = Placed.of(it) },
                                     onHide = { onToggle(entry.postId) },
                                 ) { reply ->
                                     val target = all[reply.replyTo]
@@ -248,7 +251,9 @@ fun CommentsScreen(
         menuFor?.let { entry ->
             val mine = entry.authorId == myId && myId.isNotEmpty()
             val actions = buildList {
-                if (!state.closed && !state.gone && state.canWrite) add(CommentAction.Reply)
+                // Прежний комментарий «Описания» группы (номер со знаком минус) — не сообщение группы: ответить на него
+                // ответом ветки нельзя, сервер такого «на что ответили» не примет.
+                if (!state.closed && !state.gone && state.canWrite && entry.postId > 0) add(CommentAction.Reply)
                 add(CommentAction.Copy)
                 if (mine && onDelete != null) add(CommentAction.Delete)
             }
@@ -279,6 +284,17 @@ fun CommentsScreen(
 }
 
 private enum class CommentAction { Reply, Copy, Delete }
+
+/**
+ * Координаты, высота и место на экране: новая высота (ответы подгрузились) или новое место (прокрутили) — новое
+ * значение состояния, и кнопка на полосе пересчитывается по раскладке этого кадра, а не прошлого. Иначе после
+ * остановки прокрутки она оставалась там, где её застал предпоследний кадр, — поверх плашки «скрыть ответы».
+ */
+private data class Placed(val coords: LayoutCoordinates, val height: Int, val y: Float) {
+    companion object {
+        fun of(c: LayoutCoordinates) = Placed(c, c.size.height, if (c.isAttached) c.positionInRoot().y else 0f)
+    }
+}
 
 /** Ширина колонки полосы: полоса посередине, кнопка — по ней. */
 private val LINE_COLUMN = 30.dp
@@ -334,20 +350,21 @@ private fun Nest(
 @Composable
 private fun FoldButton(
     scrolled: () -> Int,
-    viewport: LayoutCoordinates?,
-    nests: Map<Long, LayoutCoordinates>,
+    viewport: Placed?,
+    nests: Map<Long, Placed>,
     open: Set<Long>,
     onToggle: (Long) -> Unit,
 ) {
     if (scrolled() < 0) return // прокрутку читаем здесь: перерисовывается только кнопка
-    val view = viewport?.takeIf { it.isAttached } ?: return
+    val view = viewport?.coords?.takeIf { it.isAttached } ?: return
     val density = LocalDensity.current
     val colors = Tima.colors
     val height = view.size.height.toFloat()
     val size = with(density) { FOLD_SIZE.toPx() }
     val margin = with(density) { FOLD_MARGIN.toPx() }
     val edge = height - margin - size
-    val crossing = nests.entries.firstOrNull { (id, c) ->
+    val crossing = nests.entries.firstOrNull { (id, placed) ->
+        val c = placed.coords
         if (id !in open || !c.isAttached) return@firstOrNull false
         val top = view.localPositionOf(c, Offset.Zero).y
         val rest = top + c.size.height - size

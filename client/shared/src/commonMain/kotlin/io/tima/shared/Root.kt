@@ -4313,7 +4313,7 @@ private fun App(
                                 commentsTop = CommentsTop(
                                     kind = r.kind, entityId = r.entityId, postId = r.messageId,
                                     title = names[r.entityId].orEmpty(), reactions = io.tima.domain.chat.Reactions(),
-                                    vote = null, count = 0, closed = false,
+                                    vote = null, count = 0, closed = false, known = false,
                                 )
                                 where = Where.Comments(r.entityId, r.messageId, kind = r.kind, fromShowcase = r.kind != "channel")
                             },
@@ -5695,7 +5695,7 @@ private fun App(
                             e.text.ifEmpty { e.body?.let { io.tima.core.encryption.TextBodyCodec.decodeLine(it)?.text }.orEmpty() }
                         },
                         // Под шапкой — плашка с оценками основного сообщения; здесь же его оценивают (решения 4, 11).
-                        top = if (top == null) null else ({
+                        top = if (top == null || !top.known) null else ({
                             io.tima.feature.chat.ReactionBand(
                                 reactions = topReactions,
                                 onEmotions = { if (channelOutside) askSubscribe = true else rateOpen = true },

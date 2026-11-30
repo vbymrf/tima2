@@ -87,8 +87,9 @@ fun AnswersList(
                 title = replyTitle(r),
                 type = EntityType(kind, EntityReach.Public),
                 role = null,
+                // Вторая строка строки сущности — `about` (под названием): «Ответ на ваш комментарий · имя».
                 look = RowLook(
-                    preview = Tima.words.comments.replyToYou + replyAuthor(r).let { if (it.isBlank()) "" else " · $it" },
+                    about = Tima.words.comments.replyToYou + replyAuthor(r).let { if (it.isBlank()) "" else " · $it" },
                     atMs = r.atMs, time = time(r.atMs),
                 ),
                 onClick = { onReply(r) },
