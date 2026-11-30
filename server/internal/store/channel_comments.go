@@ -58,15 +58,16 @@ func (s *Store) CreateComment(ctx context.Context, p ChannelPost, rootID uint64)
 	var id uint64
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO channel_posts
-		    (channel_id, author_id, text, nodes, markup, markup_version, created_at_unix_ms, parent_post_id)
-		SELECT $1, $2, $3, $4, $5, $6, $7, $8
+		    (channel_id, author_id, text, nodes, markup, markup_version, created_at_unix_ms, parent_post_id,
+		     thread_comment_id, reply_to_post_id)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9::bigint, 0), NULLIF($10::bigint, 0)
 		 WHERE EXISTS (
 		     SELECT 1 FROM channel_posts r
 		      WHERE r.channel_id = $1 AND r.post_id = $8
 		        AND r.parent_post_id IS NULL AND NOT r.deleted)
 		RETURNING post_id`,
 		p.ChannelID, p.AuthorID, p.Text, p.Nodes, markupParam, p.MarkupVersion,
-		p.CreatedAtUnixMs, rootID).Scan(&id)
+		p.CreatedAtUnixMs, rootID, int64(p.ThreadCommentID), int64(p.ReplyToPostID)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) || isBadUUID(err) {
 		return 0, ErrCommentRoot
 	}
@@ -82,11 +83,18 @@ func (s *Store) ListComments(ctx context.Context, channelID string, rootID, afte
 		limit = 50
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT channel_id, post_id, author_id, text, nodes, markup, markup_version,
-		       created_at_unix_ms, parent_post_id
-		  FROM channel_posts
-		 WHERE channel_id = $1 AND parent_post_id = $2 AND post_id > $3 AND NOT deleted
-		 ORDER BY post_id ASC LIMIT $4`, channelID, rootID, after, limit)
+		SELECT `+commentColumns+`, 0
+		  FROM channel_posts p
+		 WHERE p.channel_id = $1 AND p.parent_post_id = $2 AND p.post_id > $3 AND NOT p.deleted
+		 ORDER BY p.post_id ASC LIMIT $4`, channelID, rootID, after, limit)
+	return scanComments(rows, err)
+}
+
+// commentColumns — поля комментария в выдаче; последним вызывающий добавляет число ответов.
+const commentColumns = `p.channel_id, p.post_id, p.author_id, p.text, p.nodes, p.markup, p.markup_version,
+		       p.created_at_unix_ms, p.parent_post_id, COALESCE(p.thread_comment_id, 0), COALESCE(p.reply_to_post_id, 0)`
+
+func scanComments(rows pgx.Rows, err error) ([]ChannelPost, error) {
 	if err != nil {
 		if isBadUUID(err) {
 			return nil, ErrChannelNotFound
@@ -98,16 +106,63 @@ func (s *Store) ListComments(ctx context.Context, channelID string, rootID, afte
 	for rows.Next() {
 		var p ChannelPost
 		var parent *int64
+		var thread, replyTo int64
 		if err := rows.Scan(&p.ChannelID, &p.PostID, &p.AuthorID, &p.Text, &p.Nodes, &p.Markup,
-			&p.MarkupVersion, &p.CreatedAtUnixMs, &parent); err != nil {
+			&p.MarkupVersion, &p.CreatedAtUnixMs, &parent, &thread, &replyTo, &p.Replies); err != nil {
 			return nil, err
 		}
 		if parent != nil {
 			p.ParentPostID = uint64(*parent)
 		}
+		p.ThreadCommentID, p.ReplyToPostID = uint64(thread), uint64(replyTo)
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// ListCommentsTop — комментарии верхнего уровня, старые сверху, с числом ответов под каждым (ПЛАН-(КВ), решение 16:
+// первые 30 и «Показать ещё» — страница после номера `after`). Ответы подгружаются по нажатию — ListCommentReplies.
+func ListCommentsTop(ctx context.Context, s *Store, channelID string, rootID, after uint64, limit int) ([]ChannelPost, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+commentColumns+`,
+		       (SELECT count(*)::int FROM channel_posts r
+		         WHERE r.channel_id = p.channel_id AND r.thread_comment_id = p.post_id AND NOT r.deleted)
+		  FROM channel_posts p
+		 WHERE p.channel_id = $1 AND p.parent_post_id = $2 AND p.thread_comment_id IS NULL
+		   AND p.post_id > $3 AND NOT p.deleted
+		 ORDER BY p.post_id ASC LIMIT $4`, channelID, rootID, after, limit)
+	return scanComments(rows, err)
+}
+
+// ListCommentReplies — ответы под комментарием верхнего уровня thread, старые сверху (вложение одно — глубже нет).
+func ListCommentReplies(ctx context.Context, s *Store, channelID string, rootID, thread uint64) ([]ChannelPost, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+commentColumns+`, 0
+		  FROM channel_posts p
+		 WHERE p.channel_id = $1 AND p.parent_post_id = $2 AND p.thread_comment_id = $3 AND NOT p.deleted
+		 ORDER BY p.post_id ASC LIMIT 500`, channelID, rootID, thread)
+	return scanComments(rows, err)
+}
+
+// ErrCommentTarget — отвечают на комментарий, которого под этим корнем нет (удалён или чужой).
+var ErrCommentTarget = errors.New("комментария, на который отвечают, нет")
+
+// CommentTarget — куда ложится ответ на комментарий target под корнем rootID: вложение (комментарий верхнего уровня)
+// и автор того, кому ответили. Ответ на ответ ложится в то же вложение (вложение одно).
+func CommentTarget(ctx context.Context, s *Store, channelID string, rootID, target uint64) (uint64, string, error) {
+	var thread int64
+	var author string
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(thread_comment_id, post_id), author_id::text FROM channel_posts
+		 WHERE channel_id = $1 AND post_id = $2 AND parent_post_id = $3 AND NOT deleted`,
+		channelID, target, rootID).Scan(&thread, &author)
+	if errors.Is(err, pgx.ErrNoRows) || isBadUUID(err) {
+		return 0, "", ErrCommentTarget
+	}
+	return uint64(thread), author, err
 }
 
 // CommentCounts — число комментариев у перечисленных записей, ОДНИМ запросом.
@@ -129,10 +184,13 @@ func (s *Store) CommentCounts(ctx context.Context, channelID string, rootIDs []u
 		ids = append(ids, int64(id))
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT parent_post_id, count(*)
-		  FROM channel_posts
-		 WHERE channel_id = $1 AND parent_post_id = ANY($2) AND NOT deleted
-		 GROUP BY parent_post_id`, channelID, ids)
+		SELECT p.parent_post_id, count(*)
+		  FROM channel_posts p
+		 WHERE p.channel_id = $1 AND p.parent_post_id = ANY($2) AND NOT p.deleted
+		   -- ответы под удалённым комментарием не видны — и не считаются (ПЛАН-(КВ), решение 7: все с ответами)
+		   AND (p.thread_comment_id IS NULL OR EXISTS (SELECT 1 FROM channel_posts t
+		        WHERE t.channel_id = p.channel_id AND t.post_id = p.thread_comment_id AND NOT t.deleted))
+		 GROUP BY p.parent_post_id`, channelID, ids)
 	if err != nil {
 		if isBadUUID(err) {
 			return out, nil

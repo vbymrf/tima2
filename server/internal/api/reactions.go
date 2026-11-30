@@ -23,18 +23,20 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"tima/server/internal/auth"
 	"tima/server/internal/store"
 )
 
 // RegisterReactions — ручки эмоций, пальцев, комментариев к уровню 0 и настроек «Описания».
-func RegisterReactions(mux *http.ServeMux, st *store.Store, requireDevice Middleware) {
+func RegisterReactions(mux *http.ServeMux, st *store.Store, n *Notifier, requireDevice Middleware) {
 	mux.HandleFunc("PUT /api/v1/reactions/{kind}/{entityID}/{messageID}", requireDevice(setReaction(st)))
 	mux.HandleFunc("DELETE /api/v1/reactions/{kind}/{entityID}/{messageID}", requireDevice(setReaction(st)))
 	mux.HandleFunc("PUT /api/v1/votes/channel/{entityID}/{postID}", requireDevice(setVote(st)))
 	mux.HandleFunc("GET /api/v1/level0/{kind}/{entityID}/{messageID}/comments", requireDevice(level0Comments(st)))
-	mux.HandleFunc("POST /api/v1/level0/{kind}/{entityID}/{messageID}/comments", requireDevice(addLevel0Comment(st)))
+	mux.HandleFunc("POST /api/v1/level0/{kind}/{entityID}/{messageID}/comments", requireDevice(addLevel0Comment(st, n)))
+	mux.HandleFunc("GET /api/v1/comments/replies", requireDevice(commentReplies(st)))
 	for _, k := range []struct{ kind, plural string }{{"group", "groups"}, {"channel", "channels"}, {"community", "communities"}} {
 		mux.HandleFunc("PUT /api/v1/"+k.plural+"/{entityID}/showcase-settings", requireDevice(setShowcaseSettings(st, k.kind)))
 	}
@@ -203,8 +205,12 @@ func level0KindOf(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return kind, true
 }
 
-// level0Comments — GET: комментарии к сообщению «Описания» по возрастанию (`after` — с какого номера). Читает каждый,
-// кто видит «Описание»; `allowed` — может ли просящий написать (настройка включена и он участник).
+// level0Comments — GET: комментарии к сообщению «Описания» группы или сообщества, старые сверху. Читает каждый, кто
+// видит «Описание»; `allowed` — может ли просящий написать (настройка включена и он участник).
+//
+// ПЛАН-(КВ): top=1 — только верхний уровень с числом ответов (`after`, `limit` — страницы по 30); thread=N — ответы
+// под комментарием N; без них — все подряд. У группы комментарий — ответ ветки уровня 0, тело — payload сообщения
+// (MessageBody открытым) в `body`, писать его — сообщением группы (`post_via: "group_message"`, подпись устройства).
 func level0Comments(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		kind, ok := level0KindOf(w, r)
@@ -228,11 +234,23 @@ func level0Comments(st *store.Store) http.HandlerFunc {
 			writeErr(w, http.StatusNotFound, "message_not_found", "сообщение не найдено")
 			return
 		}
-		var after int64
-		if v := r.URL.Query().Get("after"); v != "" {
+		q := r.URL.Query()
+		var after, thread int64
+		if v := q.Get("after"); v != "" {
 			after, _ = strconv.ParseInt(v, 10, 64)
 		}
-		list, err := store.Level0Comments(r.Context(), st, kind, id, messageID, after, 200)
+		if v := q.Get("thread"); v != "" {
+			thread, _ = strconv.ParseInt(v, 10, 64)
+		}
+		top := q.Get("top") == "1" && thread == 0
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		var list []store.EntityComment
+		var err error
+		if kind == "community" {
+			list, err = store.CommunityComments(r.Context(), st, id, messageID, top, thread, after, limit)
+		} else {
+			list, err = store.GroupComments(r.Context(), st, id, messageID, top, thread, after, limit)
+		}
 		if err != nil {
 			log.Printf("level0Comments: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
@@ -246,21 +264,27 @@ func level0Comments(st *store.Store) http.HandlerFunc {
 		out := make([]map[string]any, 0, len(list))
 		for _, c := range list {
 			item := map[string]any{"comment_id": c.CommentID, "author_id": c.AuthorID, "text": c.Text,
-				"created_at_unix_ms": c.CreatedAtUnixMs}
+				"created_at_unix_ms": c.CreatedAtUnixMs, "thread_comment_id": c.ThreadCommentID, "reply_to": c.ReplyTo,
+				"replies": c.Replies}
 			if len(c.Body) > 0 {
 				item["body"] = base64.RawURLEncoding.EncodeToString(c.Body)
 			}
 			out = append(out, item)
 		}
+		resp := map[string]any{"kind": kind, "entity_id": id, "message_id": messageID,
+			"comments": out, "allowed": settings.Comments && rank >= 0}
+		if kind == "group" {
+			resp["post_via"] = "group_message"
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"kind": kind, "entity_id": id, "message_id": messageID,
-			"comments": out, "allowed": settings.Comments && rank >= 0})
+		_ = json.NewEncoder(w).Encode(resp)
 	}
 }
 
-// addLevel0Comment — POST {text, body?}: комментарий к сообщению «Описания». Только при включённой настройке и только
-// участнику (3а).
-func addLevel0Comment(st *store.Store) http.HandlerFunc {
+// addLevel0Comment — POST {text, body?, reply_to?}: комментарий к сообщению «Описания». Только при включённой
+// настройке и только участнику (3а). У сообщества — сообщение сообщества с родителем; у группы — прежняя строка
+// (так пишут установленные клиенты до 289), новый клиент пишет ответом ветки уровня 0 — сообщением группы.
+func addLevel0Comment(st *store.Store, n *Notifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		kind, ok := level0KindOf(w, r)
 		if !ok {
@@ -271,8 +295,9 @@ func addLevel0Comment(st *store.Store) http.HandlerFunc {
 			return
 		}
 		var req struct {
-			Text string `json:"text"`
-			Body string `json:"body"`
+			Text    string `json:"text"`
+			Body    string `json:"body"`
+			ReplyTo int64  `json:"reply_to"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad_json", "тело не парсится")
@@ -321,7 +346,34 @@ func addLevel0Comment(st *store.Store) http.HandlerFunc {
 			writeErr(w, http.StatusNotFound, "message_not_found", "сообщение не найдено")
 			return
 		}
-		commentID, err := store.AddLevel0Comment(r.Context(), st, kind, id, messageID, me.UserID, req.Text, body)
+		var commentID, thread int64
+		if kind == "community" {
+			var repliedTo string
+			if req.ReplyTo != 0 {
+				t, author, err := store.CommunityCommentTarget(r.Context(), st, id, messageID, req.ReplyTo)
+				if errors.Is(err, store.ErrCommentTargetGone) {
+					writeErr(w, http.StatusNotFound, "comment_not_found", "комментария, на который отвечают, нет")
+					return
+				} else if err != nil {
+					log.Printf("addLevel0Comment: ответ: %v", err)
+					writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+					return
+				}
+				thread, repliedTo = t, author
+			}
+			commentID, err = store.AddCommunityComment(r.Context(), st, id, messageID, me.UserID, req.Text, body, thread, req.ReplyTo)
+			// Ответ на комментарий — событие тому, кому ответили (ПЛАН-(КВ), решение 8).
+			if err == nil && repliedTo != "" && repliedTo != me.UserID && n != nil {
+				n.Users(r.Context(), []string{repliedTo}, "comment.reply", map[string]any{
+					"kind": kind, "entity_id": id, "message_id": messageID, "comment_id": commentID,
+					"thread_comment_id": thread, "reply_to": req.ReplyTo, "author_id": me.UserID,
+					"created_at_unix_ms": time.Now().UnixMilli(),
+				})
+			}
+		} else {
+			commentID, err = store.AddLevel0Comment(r.Context(), st, kind, id, messageID, me.UserID, req.Text, body)
+			commentID = -commentID // прежняя строка группы — с отрицательным номером, как в выдаче
+		}
 		if err != nil {
 			log.Printf("addLevel0Comment: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
@@ -329,7 +381,7 @@ func addLevel0Comment(st *store.Store) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{"comment_id": commentID})
+		_ = json.NewEncoder(w).Encode(map[string]any{"comment_id": commentID, "thread_comment_id": thread})
 	}
 }
 
@@ -415,7 +467,14 @@ func attachReactions(ctx context.Context, st any, kind, entityID, viewerID, key 
 	}
 	var counts map[int64]int
 	if level0Comments {
-		if counts, err = store.Level0CommentCounts(ctx, s, kind, entityID, ids); err != nil {
+		// Комментарии «Описания» — сообщения с родителем (ПЛАН-(КВ), решение 9): у сообщества — его сообщения, у
+		// группы — ветка уровня 0 вместе с прежними строками; число — с ответами (решение 7).
+		if kind == "community" {
+			counts, err = store.CommunityCommentCounts(ctx, s, entityID, ids)
+		} else {
+			counts, err = store.GroupCommentCounts(ctx, s, entityID, ids)
+		}
+		if err != nil {
 			log.Printf("attachReactions: comments: %v", err)
 		}
 	}

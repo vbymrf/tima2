@@ -243,12 +243,18 @@ func postGroupMessage(deps groupsDeps) http.HandlerFunc {
 			level = target.Level
 		}
 
+		// Комментарий «Описания» (ПЛАН-(КВ), решение 9): ответ уровня 0 в ветке сообщения уровня 0. Пишет участник, если
+		// комментарии к описанию включены; в счёт сообщений «Описания» он не входит.
+		showcaseComment := level == levelPublicShowcase && req.EditOf == 0 && req.ThreadRoot > 0
+		if showcaseComment && !groupShowcaseCommentAllowed(w, r, deps.store, groupID, req.ThreadRoot) {
+			return
+		}
 		// Сообщение уровня 0 («Описание») пишут владелец, админ, модератор (ПЛАН-(СЦ) §1.10, 7, заказчик 2026-11-23).
-		if level == levelPublicShowcase && req.EditOf == 0 && roleRank[role] < rankModerator {
+		if level == levelPublicShowcase && req.EditOf == 0 && !showcaseComment && roleRank[role] < rankModerator {
 			writeErr(w, http.StatusForbidden, "showcase_staff", "сообщения описания пишут владелец, админ, модератор")
 			return
 		}
-		if level == levelPublicShowcase && req.EditOf == 0 && showcaseFull(w, r, deps.store, store.PinGroup, groupID) {
+		if level == levelPublicShowcase && req.EditOf == 0 && !showcaseComment && showcaseFull(w, r, deps.store, store.PinGroup, groupID) {
 			return
 		}
 
@@ -293,6 +299,19 @@ func postGroupMessage(deps groupsDeps) http.HandlerFunc {
 		// Описание (уровень 0) никому не рассылается и вершину не поднимает: его забирают окном
 		// «Описание», как страницу человека — «не зашёл, ничего не увидел» (заказчик 2026-10-18).
 		if level == levelPublicShowcase {
+			// Ответ на комментарий «Описания» — событие тому, кому ответили (ПЛАН-(КВ), решение 8).
+			if showcaseComment && req.ReplyTo > 0 && deps.notifier != nil {
+				if s, isStore := deps.store.(*store.Store); isStore {
+					if author, err := store.GroupCommentAuthor(r.Context(), s, groupID, req.ThreadRoot, req.ReplyTo); err != nil {
+						log.Printf("postGroupMessage: автор комментария: %v", err)
+					} else if author != "" && author != id.UserID {
+						deps.notifier.Users(r.Context(), []string{author}, "comment.reply", map[string]any{
+							"kind": "group", "entity_id": groupID, "message_id": req.ThreadRoot, "comment_id": messageID,
+							"reply_to": req.ReplyTo, "author_id": id.UserID, "created_at_unix_ms": msg.ReceivedAtUnixMs,
+						})
+					}
+				}
+			}
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"message_id": messageID, "received_at_unix_ms": msg.ReceivedAtUnixMs})
 			return
@@ -518,4 +537,35 @@ func remindAboutRotation(deps groupsDeps, ctx context.Context, groupID string, d
 			"epoch":    epoch,
 		})
 	}
+}
+
+// groupShowcaseCommentAllowed — можно ли ответить уровнем 0 в ветке сообщения root: это живое сообщение «Описания»
+// верхнего уровня и комментарии к описанию включены (ПЛАН-(СЦ) §1.18, 11). false — ответ записан.
+func groupShowcaseCommentAllowed(w http.ResponseWriter, r *http.Request, st GroupStore, groupID string, root int64) bool {
+	s, isStore := st.(*store.Store)
+	if !isStore {
+		writeErr(w, http.StatusForbidden, "showcase_staff", "сообщения описания пишут владелец, админ, модератор")
+		return false
+	}
+	open, err := store.GroupShowcaseRootOpen(r.Context(), s, groupID, root)
+	if err != nil {
+		log.Printf("groupShowcaseCommentAllowed: корень: %v", err)
+		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+		return false
+	}
+	if !open {
+		writeErr(w, http.StatusForbidden, "showcase_staff", "уровень 0 в ветке — только у сообщения описания")
+		return false
+	}
+	settings, err := store.ShowcaseSettingsOf(r.Context(), s, "group", groupID)
+	if err != nil {
+		log.Printf("groupShowcaseCommentAllowed: настройки: %v", err)
+		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+		return false
+	}
+	if !settings.Comments {
+		writeErr(w, http.StatusForbidden, "comments_closed", "комментарии к описанию выключены")
+		return false
+	}
+	return true
 }

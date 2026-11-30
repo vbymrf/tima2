@@ -1,0 +1,65 @@
+// Ответы на мои комментарии — для «Общение → Ответы» (ПЛАН-(КВ), решение 8).
+//
+// Ответ — комментарий, у которого «на что ответили» (reply_to) — мой комментарий: в канале, в «Описании» сообщества и
+// в «Описании» группы (ответ ветки уровня 0). Свои ответы на свои — не в счёт.
+package store
+
+import "context"
+
+// CommentReply — ответ на мой комментарий: где он (вид, сущность, корень), сам ответ и кто ответил.
+type CommentReply struct {
+	Kind            string // channel | community | group
+	EntityID        string
+	MessageID       int64 // корень: запись канала, сообщение «Описания»
+	CommentID       int64 // сам ответ
+	ThreadCommentID int64 // вложение: комментарий верхнего уровня
+	ReplyTo         int64 // мой комментарий, на который ответили
+	AuthorID        string
+	CreatedAtUnixMs int64
+}
+
+// CommentRepliesTo — последние ответы на комментарии человека, новые сверху.
+func CommentRepliesTo(ctx context.Context, s *Store, userID string, limit int) ([]CommentReply, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT * FROM (
+		    SELECT 'channel', r.channel_id::text, r.parent_post_id, r.post_id, COALESCE(r.thread_comment_id, 0),
+		           r.reply_to_post_id, r.author_id::text, r.created_at_unix_ms
+		      FROM channel_posts r
+		      JOIN channel_posts t ON t.channel_id = r.channel_id AND t.post_id = r.reply_to_post_id
+		     WHERE r.reply_to_post_id IS NOT NULL AND t.author_id::text = $1 AND r.author_id::text <> $1
+		       AND NOT r.deleted
+		    UNION ALL
+		    SELECT 'community', r.community_id::text, r.parent_message_id, r.message_id, COALESCE(r.thread_comment_id, 0),
+		           r.reply_to_message_id, r.author_id::text, r.created_at_unix_ms
+		      FROM community_messages r
+		      JOIN community_messages t ON t.community_id = r.community_id AND t.message_id = r.reply_to_message_id
+		     WHERE r.reply_to_message_id IS NOT NULL AND t.author_id::text = $1 AND r.author_id::text <> $1
+		       AND NOT r.deleted
+		    UNION ALL
+		    SELECT 'group', r.group_id::text, r.thread_root, r.message_id, 0,
+		           r.reply_to, r.sender_id::text, r.created_at_unix_ms
+		      FROM group_messages r
+		      JOIN group_messages t ON t.group_id = r.group_id AND t.message_id = r.reply_to
+		     WHERE r.thread_root IS NOT NULL AND r.level = 0 AND r.reply_to IS NOT NULL
+		       AND t.thread_root = r.thread_root AND t.sender_id::text = $1 AND r.sender_id::text <> $1
+		       AND NOT r.deleted
+		) x
+		 ORDER BY 8 DESC LIMIT $2`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CommentReply
+	for rows.Next() {
+		var c CommentReply
+		if err := rows.Scan(&c.Kind, &c.EntityID, &c.MessageID, &c.CommentID, &c.ThreadCommentID, &c.ReplyTo,
+			&c.AuthorID, &c.CreatedAtUnixMs); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

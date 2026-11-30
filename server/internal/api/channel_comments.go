@@ -127,7 +127,24 @@ func listComments(st ChannelStore) http.HandlerFunc {
 			after, _ = strconv.ParseUint(v, 10, 64)
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		comments, err := st.ListComments(r.Context(), root.ChannelID, root.PostID, after, limit)
+		// ПЛАН-(КВ): top=1 — только верхний уровень с числом ответов (страницами по 30); thread=N — ответы под
+		// комментарием N. Без них — все комментарии подряд, как было: API только расширяется.
+		var comments []store.ChannelPost
+		var err error
+		q := r.URL.Query()
+		s, isStore := st.(*store.Store)
+		if v := q.Get("thread"); v != "" && isStore {
+			thread, perr := strconv.ParseUint(v, 10, 64)
+			if perr != nil || thread == 0 {
+				writeErr(w, http.StatusBadRequest, "bad_thread", "thread — номер комментария")
+				return
+			}
+			comments, err = store.ListCommentReplies(r.Context(), s, root.ChannelID, root.PostID, thread)
+		} else if q.Get("top") == "1" && isStore {
+			comments, err = store.ListCommentsTop(r.Context(), s, root.ChannelID, root.PostID, after, limit)
+		} else {
+			comments, err = st.ListComments(r.Context(), root.ChannelID, root.PostID, after, limit)
+		}
 		if err != nil {
 			log.Printf("listComments: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
@@ -139,6 +156,7 @@ func listComments(st ChannelStore) http.HandlerFunc {
 				"post_id": c.PostID, "author_id": c.AuthorID, "text": c.Text,
 				"nodes": c.Nodes, "created_at_unix_ms": c.CreatedAtUnixMs,
 				"parent_post_id": c.ParentPostID,
+				"thread_comment_id": c.ThreadCommentID, "reply_to": c.ReplyToPostID, "replies": c.Replies,
 			}
 			if len(c.Markup) > 0 {
 				item["markup"] = json.RawMessage(c.Markup)
@@ -163,7 +181,12 @@ func addComment(st ChannelStore, n *Notifier) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		var req openPostBody
+		// reply_to — необязательный: ответ на комментарий этого корня (ПЛАН-(КВ), решение 5). Ответ ложится во вложение
+		// комментария верхнего уровня; ответ на ответ — туда же.
+		var req struct {
+			openPostBody
+			ReplyTo uint64 `json:"reply_to"`
+		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad_text", "нужен непустой text")
 			return
@@ -182,6 +205,20 @@ func addComment(st ChannelStore, n *Notifier) http.HandlerFunc {
 			writeErr(w, http.StatusForbidden, "comments_closed", "обсуждение закрыто")
 			return
 		}
+		var thread uint64
+		var repliedTo string
+		if s, isStore := st.(*store.Store); req.ReplyTo != 0 && isStore {
+			t, author, err := store.CommentTarget(r.Context(), s, root.ChannelID, root.PostID, req.ReplyTo)
+			if errors.Is(err, store.ErrCommentTarget) {
+				writeErr(w, http.StatusNotFound, "comment_not_found", "комментария, на который отвечают, нет")
+				return
+			} else if err != nil {
+				log.Printf("addComment: ответ: %v", err)
+				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+				return
+			}
+			thread, repliedTo = t, author
+		}
 		id, _ := auth.FromContext(r.Context())
 		// Медленный режим комментариев (СЦ21): команда не ждёт, как в группе.
 		if s, isStore := st.(*store.Store); isStore {
@@ -199,6 +236,7 @@ func addComment(st ChannelStore, n *Notifier) http.HandlerFunc {
 		postID, err := st.CreateComment(r.Context(), store.ChannelPost{
 			ChannelID: root.ChannelID, AuthorID: id.UserID, Text: req.Text,
 			Nodes: nodes, Markup: markup, MarkupVersion: 1, CreatedAtUnixMs: now,
+			ThreadCommentID: thread, ReplyToPostID: req.ReplyTo,
 		}, root.PostID)
 		if errors.Is(err, store.ErrCommentRoot) {
 			// Корень исчез между проверкой и вставкой — для пишущего это то же самое,
@@ -224,8 +262,18 @@ func addComment(st ChannelStore, n *Notifier) http.HandlerFunc {
 				"author_id": id.UserID, "text": req.Text, "created_at_unix_ms": now,
 			})
 		}
+		// Ответ на комментарий — событие тому, кому ответили (ПЛАН-(КВ), решение 8: «Общение → Ответы»). Себе о своём
+		// и автору корня второй раз (он уже получил channel.comment) — молчим.
+		if n != nil && repliedTo != "" && repliedTo != id.UserID && repliedTo != root.AuthorID {
+			n.Users(r.Context(), []string{repliedTo}, "comment.reply", map[string]any{
+				"kind": "channel", "entity_id": root.ChannelID, "message_id": root.PostID, "comment_id": postID,
+				"thread_comment_id": thread, "reply_to": req.ReplyTo, "author_id": id.UserID,
+				"created_at_unix_ms": now,
+			})
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{"post_id": postID, "parent_post_id": root.PostID})
+		_ = json.NewEncoder(w).Encode(map[string]any{"post_id": postID, "parent_post_id": root.PostID,
+			"thread_comment_id": thread})
 	}
 }

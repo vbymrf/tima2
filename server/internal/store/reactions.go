@@ -52,10 +52,10 @@ func ReactionTargetExists(ctx context.Context, s *Store, kind, entityID string, 
 		       AND parent_post_id IS NULL AND NOT deleted)`
 	case "group":
 		q = `SELECT EXISTS (SELECT 1 FROM group_messages WHERE group_id::text = $1 AND message_id = $2
-		       AND level = 0 AND gk_version IS NULL AND NOT deleted)`
+		       AND level = 0 AND gk_version IS NULL AND NOT deleted AND thread_root IS NULL)`
 	case "community":
 		q = `SELECT EXISTS (SELECT 1 FROM community_messages WHERE community_id::text = $1 AND message_id = $2
-		       AND NOT deleted)`
+		       AND NOT deleted AND parent_message_id IS NULL)`
 	default:
 		return false, nil
 	}

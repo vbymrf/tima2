@@ -317,6 +317,8 @@ func (s *Store) ListStates(ctx context.Context, userID string, after int64) ([]S
 		         ELSE (SELECT count(*) FROM (SELECT 1 FROM group_messages m
 		              WHERE m.group_id = t.entity_id AND m.message_id > COALESCE(r.read_id, 0)
 		                AND m.sender_id <> $1 AND m.edit_of = 0 AND NOT m.deleted AND NOT m.only_continuation
+		                -- уровень 0 — «Описание» и его комментарии (ПЛАН-(КВ)): в переписку не входят, как у канала
+		                AND m.level <> 0
 		                AND m.created_at >= COALESCE((SELECT mm.joined_at FROM memberships mm
 		                      WHERE mm.target_type = 'group' AND mm.target_id = t.entity_id AND mm.user_id = $1
 		                        AND mm.left_at IS NULL), '-infinity'::timestamptz)

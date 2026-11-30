@@ -394,7 +394,7 @@ func (s *Store) CommunityMessages(ctx context.Context, communityID string, limit
 	rows, err := s.pool.Query(ctx, `
 		SELECT message_id, community_id, author_id, nodes, markup, markup_version, created_at_unix_ms
 		  FROM community_messages
-		 WHERE community_id = $1 AND NOT deleted
+		 WHERE community_id = $1 AND NOT deleted AND parent_message_id IS NULL
 		 ORDER BY message_id ASC LIMIT $2`, communityID, limit)
 	if err != nil {
 		if isBadUUID(err) {

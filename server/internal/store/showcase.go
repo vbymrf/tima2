@@ -21,10 +21,11 @@ const ShowcaseCommunity = "community"
 // showcaseCount — живые сообщения уровня 0 сущности; правки и комментарии не считаются.
 var showcaseCount = map[string]string{
 	PinGroup: `SELECT count(*) FROM group_messages WHERE group_id = $1::uuid AND level = 0 AND NOT deleted
-		AND edit_of = 0`,
+		AND edit_of = 0 AND thread_root IS NULL`,
 	PinChannel: `SELECT count(*) FROM channel_posts WHERE channel_id = $1::uuid AND level = 0 AND NOT deleted
 		AND parent_post_id IS NULL`,
-	ShowcaseCommunity: `SELECT count(*) FROM community_messages WHERE community_id = $1::uuid AND NOT deleted`,
+	ShowcaseCommunity: `SELECT count(*) FROM community_messages WHERE community_id = $1::uuid AND NOT deleted
+		AND parent_message_id IS NULL`,
 }
 
 // showcaseSuper — суперсообщение сущности; одна строка на вид.
@@ -107,13 +108,13 @@ func (s *Store) SetShowcaseSuper(ctx context.Context, kind, container string, me
 		switch kind {
 		case PinGroup:
 			check = `SELECT EXISTS(SELECT 1 FROM group_messages WHERE group_id = $1::uuid AND message_id = $2
-				AND level = 0 AND NOT deleted AND edit_of = 0)`
+				AND level = 0 AND NOT deleted AND edit_of = 0 AND thread_root IS NULL)`
 		case PinChannel:
 			check = `SELECT EXISTS(SELECT 1 FROM channel_posts WHERE channel_id = $1::uuid AND post_id = $2
 				AND level = 0 AND NOT deleted AND parent_post_id IS NULL)`
 		default:
 			check = `SELECT EXISTS(SELECT 1 FROM community_messages WHERE community_id = $1::uuid
-				AND message_id = $2 AND NOT deleted)`
+				AND message_id = $2 AND NOT deleted AND parent_message_id IS NULL)`
 		}
 		if err := s.pool.QueryRow(ctx, check, container, messageID).Scan(&alive); err != nil {
 			return err
@@ -135,6 +136,8 @@ func (s *Store) GroupShowcase(ctx context.Context, groupID string) ([]GroupMessa
 		       only_continuation, (extract(epoch from created_at) * 1000)::bigint
 		FROM group_messages
 		WHERE group_id = $1::uuid AND level = 0 AND NOT deleted
+		  -- ответы ветки уровня 0 — комментарии «Описания» (ПЛАН-(КВ)), не его сообщения
+		  AND thread_root IS NULL
 		ORDER BY message_id ASC
 		LIMIT $2`, groupID, ShowcaseLimit*4)
 	if err != nil {
