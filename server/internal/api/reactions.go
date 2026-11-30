@@ -281,9 +281,9 @@ func level0Comments(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// addLevel0Comment — POST {text, body?, reply_to?}: комментарий к сообщению «Описания». Только при включённой
-// настройке и только участнику (3а). У сообщества — сообщение сообщества с родителем; у группы — прежняя строка
-// (так пишут установленные клиенты до 289), новый клиент пишет ответом ветки уровня 0 — сообщением группы.
+// addLevel0Comment — POST {text, body?, reply_to?}: комментарий к сообщению «Описания» сообщества — сообщение
+// сообщества с родителем. Только при включённой настройке и только участнику (3а). Комментарий группы — ответ ветки
+// уровня 0, подписанный устройством: пишется сообщением группы (`post_via: "group_message"`), здесь — отказ.
 func addLevel0Comment(st *store.Store, n *Notifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		kind, ok := level0KindOf(w, r)
@@ -371,8 +371,10 @@ func addLevel0Comment(st *store.Store, n *Notifier) http.HandlerFunc {
 				})
 			}
 		} else {
-			commentID, err = store.AddLevel0Comment(r.Context(), st, kind, id, messageID, me.UserID, req.Text, body)
-			commentID = -commentID // прежняя строка группы — с отрицательным номером, как в выдаче
+			// Прежней записи комментариев группы больше нет (0096, ПЛАН-(КВ) КВ4).
+			writeErr(w, http.StatusBadRequest, "post_via_group_message",
+				"комментарий описания группы — ответ ветки сообщением группы, с подписью устройства")
+			return
 		}
 		if err != nil {
 			log.Printf("addLevel0Comment: %v", err)

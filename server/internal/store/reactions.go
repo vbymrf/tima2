@@ -1,6 +1,6 @@
 package store
 
-// Эмоции, пальцы, комментарии к сообщениям уровня 0 и настройки «Описания» (doc_mig/ПЛАН-(СЦ)-СОЦИУМА.md §1.18,
+// Эмоции, пальцы и настройки «Описания» (комментарии уровня 0 — comment_threads.go, ПЛАН-(КВ)) (doc_mig/ПЛАН-(СЦ)-СОЦИУМА.md §1.18,
 // СЦ37–СЦ40; заказчик 2026-11-25; миграция 0093).
 //
 // Свободными функциями, а не методами: у методов хранилища — бюджет (architecture_test.go).
@@ -8,7 +8,6 @@ package store
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -152,70 +151,6 @@ func VotesOf(ctx context.Context, s *Store, channelID string, ids []int64, viewe
 			return nil, err
 		}
 		out[id] = v
-	}
-	return out, rows.Err()
-}
-
-// Level0Comment — комментарий к сообщению уровня 0 группы или сообщества.
-type Level0Comment struct {
-	CommentID       int64
-	AuthorID        string
-	Text            string
-	Body            []byte
-	CreatedAtUnixMs int64
-}
-
-// AddLevel0Comment — комментарий к сообщению «Описания». Права, настройку и существование проверяет вызывающий.
-func AddLevel0Comment(ctx context.Context, s *Store, kind, entityID string, messageID int64, authorID, text string, body []byte) (int64, error) {
-	var id int64
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO level0_comments (kind, entity_id, message_id, author_id, text, body, created_at_unix_ms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING comment_id`,
-		kind, entityID, messageID, authorID, text, body, time.Now().UnixMilli()).Scan(&id)
-	return id, err
-}
-
-// Level0Comments — комментарии к сообщению «Описания» по возрастанию, после номера `after`.
-func Level0Comments(ctx context.Context, s *Store, kind, entityID string, messageID, after int64, limit int) ([]Level0Comment, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT comment_id, author_id::text, text, body, created_at_unix_ms FROM level0_comments
-		 WHERE kind = $1 AND entity_id::text = $2 AND message_id = $3 AND comment_id > $4 AND NOT deleted
-		 ORDER BY comment_id LIMIT $5`, kind, entityID, messageID, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Level0Comment
-	for rows.Next() {
-		var c Level0Comment
-		if err := rows.Scan(&c.CommentID, &c.AuthorID, &c.Text, &c.Body, &c.CreatedAtUnixMs); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
-// Level0CommentCounts — число комментариев у сообщений «Описания»: номер → число; без комментариев — нет в ответе.
-func Level0CommentCounts(ctx context.Context, s *Store, kind, entityID string, ids []int64) (map[int64]int, error) {
-	out := map[int64]int{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := s.pool.Query(ctx, `SELECT message_id, count(*)::int FROM level0_comments
-		WHERE kind = $1 AND entity_id::text = $2 AND message_id = ANY($3) AND NOT deleted GROUP BY message_id`,
-		kind, entityID, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, err
-		}
-		out[id] = n
 	}
 	return out, rows.Err()
 }

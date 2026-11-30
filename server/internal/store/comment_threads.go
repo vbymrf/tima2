@@ -5,9 +5,8 @@
 // thread_root = корень, level = 0, без шифра, подписан устройством). Вложение группы считается по reply_to: ответ на
 // комментарий верхнего уровня ложится под него, ответ на ответ — туда же (вложение одно, решение 5).
 //
-// Прежние комментарии группы из level0_comments подписи не имеют и сообщениями группы стать не могут; они отдаются
-// вместе с ответами ветки — с отрицательным номером, чтобы не совпасть с номером сообщения, — пока таблицу не уберут
-// (КВ4). Ответить на них нельзя: ответ ложится в ветку, а их в ветке нет.
+// Прежней таблицы level0_comments больше нет (0096, КВ4): комментарии сообщества перенесены в его сообщения (0095),
+// прежние комментарии группы подписи не имели и перенесены быть не могли.
 package store
 
 import (
@@ -148,8 +147,8 @@ func GroupShowcaseRootOpen(ctx context.Context, s *Store, groupID string, root i
 	return ok, err
 }
 
-// GroupComments — комментарии к сообщению «Описания» группы: ответы его ветки уровня 0 и прежние строки
-// level0_comments (с отрицательным номером). Раскладка как у сообщества: top, thread, иначе все.
+// GroupComments — комментарии к сообщению «Описания» группы: ответы его ветки уровня 0. Раскладка как у сообщества:
+// top, thread, иначе все.
 func GroupComments(ctx context.Context, s *Store, groupID string, root int64, top bool, thread, after int64, limit int) ([]EntityComment, error) {
 	all, err := groupCommentsAll(ctx, s, groupID, root)
 	if err != nil {
@@ -177,8 +176,7 @@ func GroupComments(ctx context.Context, s *Store, groupID string, root int64, to
 			}
 			c.Replies = replies[c.CommentID]
 		}
-		// Страница «после номера» — по порядку выдачи: прежние строки (отрицательные номера) идут первыми.
-		if after != 0 && !commentAfter(c.CommentID, after) {
+		if after != 0 && c.CommentID <= after {
 			continue
 		}
 		out = append(out, c)
@@ -189,46 +187,8 @@ func GroupComments(ctx context.Context, s *Store, groupID string, root int64, to
 	return out, nil
 }
 
-// commentAfter — стоит ли комментарий id после комментария after в выдаче: прежние строки (отрицательные) — по
-// возрастанию модуля и раньше всех сообщений ветки.
-func commentAfter(id, after int64) bool {
-	switch {
-	case after < 0 && id < 0:
-		return -id > -after
-	case after < 0:
-		return true
-	case id < 0:
-		return false
-	default:
-		return id > after
-	}
-}
-
 func groupCommentsAll(ctx context.Context, s *Store, groupID string, root int64) ([]EntityComment, error) {
 	var out []EntityComment
-	legacy, err := s.pool.Query(ctx, `
-		SELECT comment_id, author_id::text, text, body, created_at_unix_ms FROM level0_comments
-		 WHERE kind = 'group' AND entity_id::text = $1 AND message_id = $2 AND NOT deleted
-		 ORDER BY comment_id`, groupID, root)
-	if err != nil {
-		if isBadUUID(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	for legacy.Next() {
-		var c EntityComment
-		if err := legacy.Scan(&c.CommentID, &c.AuthorID, &c.Text, &c.Body, &c.CreatedAtUnixMs); err != nil {
-			legacy.Close()
-			return nil, err
-		}
-		c.CommentID = -c.CommentID
-		out = append(out, c)
-	}
-	legacy.Close()
-	if err := legacy.Err(); err != nil {
-		return nil, err
-	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT message_id, sender_id::text, payload, created_at_unix_ms, COALESCE(reply_to, 0)
 		  FROM group_messages
@@ -251,7 +211,7 @@ func groupCommentsAll(ctx context.Context, s *Store, groupID string, root int64)
 			c.ThreadCommentID = t
 			top[c.CommentID] = t
 		} else {
-			// Ответ на корень, на прежнюю строку или на удалённое — верхний уровень.
+			// Ответ на корень или на удалённое — верхний уровень.
 			c.ReplyTo = 0
 			top[c.CommentID] = c.CommentID
 		}
@@ -260,23 +220,17 @@ func groupCommentsAll(ctx context.Context, s *Store, groupID string, root int64)
 	return out, rows.Err()
 }
 
-// GroupCommentCounts — номер сообщения «Описания» группы → число комментариев (ветка уровня 0 и прежние строки).
+// GroupCommentCounts — номер сообщения «Описания» группы → число комментариев (ответы ветки уровня 0).
 func GroupCommentCounts(ctx context.Context, s *Store, groupID string, ids []int64) (map[int64]int, error) {
 	out := map[int64]int{}
 	if len(ids) == 0 {
 		return out, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT root, sum(n)::int FROM (
-		    SELECT thread_root AS root, count(*) AS n FROM group_messages
-		     WHERE group_id::text = $1 AND thread_root = ANY($2) AND level = 0 AND gk_version IS NULL
-		       AND NOT deleted AND edit_of = 0
-		     GROUP BY thread_root
-		    UNION ALL
-		    SELECT message_id, count(*) FROM level0_comments
-		     WHERE kind = 'group' AND entity_id::text = $1 AND message_id = ANY($2) AND NOT deleted
-		     GROUP BY message_id) x
-		 GROUP BY root`, groupID, ids)
+		SELECT thread_root, count(*)::int FROM group_messages
+		 WHERE group_id::text = $1 AND thread_root = ANY($2) AND level = 0 AND gk_version IS NULL
+		   AND NOT deleted AND edit_of = 0
+		 GROUP BY thread_root`, groupID, ids)
 	if err != nil {
 		if isBadUUID(err) {
 			return out, nil
