@@ -35,6 +35,11 @@ interface SociumWords {
     val subscribed: String
     val notSubscribed: String
     val member: String
+
+    /** Плашка в «Описании» у команды — роль вместо «Подписан» / «Участник» (заказчик 2026-11-30). */
+    val pillOwner: String
+    val pillAdmin: String
+    val pillModerator: String
     val notMember: String
     val notifyOn: String
     val notifyOff: String
@@ -322,6 +327,9 @@ object RussianSociumWords : SociumWords {
     override val subscribed = "Подписан"
     override val notSubscribed = "Не подписан"
     override val member = "Участник"
+    override val pillOwner = "Владелец"
+    override val pillAdmin = "Админ"
+    override val pillModerator = "Модератор"
     override val notMember = "Не участник"
     override val notifyOn = "Уведомления включены"
     override val notifyOff = "Уведомления выключены"
@@ -609,6 +617,9 @@ object EnglishSociumWords : SociumWords {
     override val subscribed = "Subscribed"
     override val notSubscribed = "Not subscribed"
     override val member = "Member"
+    override val pillOwner = "Owner"
+    override val pillAdmin = "Admin"
+    override val pillModerator = "Moderator"
     override val notMember = "Not a member"
     override val notifyOn = "Notifications on"
     override val notifyOff = "Notifications off"
@@ -892,6 +903,9 @@ object SpanishSociumWords : SociumWords {
     override val subscribed = "Suscrito"
     override val notSubscribed = "No suscrito"
     override val member = "Miembro"
+    override val pillOwner = "Dueño"
+    override val pillAdmin = "Admin"
+    override val pillModerator = "Moderador"
     override val notMember = "No es miembro"
     override val notifyOn = "Notificaciones activadas"
     override val notifyOff = "Notificaciones desactivadas"

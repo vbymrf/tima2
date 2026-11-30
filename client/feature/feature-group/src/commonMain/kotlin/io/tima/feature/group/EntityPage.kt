@@ -124,6 +124,18 @@ object PageTags {
  * Верх вкладки «Описание» (СЦ4): аватар, название, тип словами; пузыри подписки и уведомлений; кнопки; галочка
  * «Показывать уровень сообщений» — у участника (§1.7, 2). Суперсообщение и уровень 0 — ниже, своим окном.
  */
+/**
+ * Слово плашки членства в «Описании». Команда видит свою роль, а не «Подписан» / «Участник» (заказчик 2026-11-30:
+ * «владелец — Подписан… нужно писать модератор и т. д.»); участник и подписчик — как прежде.
+ */
+internal fun membershipWord(role: GroupRole?, inside: Boolean, group: Boolean, w: io.tima.core.words.SociumWords): String =
+    when (role) {
+        GroupRole.Owner -> w.pillOwner
+        GroupRole.Admin -> w.pillAdmin
+        GroupRole.Moderator -> w.pillModerator
+        else -> if (group) (if (inside) w.member else w.notMember) else (if (inside) w.subscribed else w.notSubscribed)
+    }
+
 @Composable
 fun EntityAboutTop(
     title: String,
@@ -174,10 +186,8 @@ fun EntityAboutTop(
             Caption(it, Modifier.fillMaxWidth().testTag(PageTags.ABOUT), fontSize = TimaType.sz4)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill(
-                if (group) (if (inside) w.member else w.notMember) else (if (inside) w.subscribed else w.notSubscribed),
-                if (inside) NotifyState.On else NotifyState.Off,
-            )
+            val staff = role == GroupRole.Owner || role == GroupRole.Admin || role == GroupRole.Moderator
+            Pill(membershipWord(role, inside, group, w), if (inside || staff) NotifyState.On else NotifyState.Off)
             if (inside) {
                 val state = when (notify) {
                     NotifyState.On -> w.notifyOn
