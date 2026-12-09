@@ -3606,16 +3606,11 @@ private fun App(
     }
     val timaLink: (String) -> Boolean = { url ->
         val invite = io.tima.domain.chat.EntityInvites.inviteIdOf(url)
-        val entity = io.tima.domain.chat.EntityInvites.entityOf(url)
         // Ссылка TIMA `…/e/<код или имя>` (ПЛАН-(СЦ) §1.21): своя — в браузер не уходит. Что за ключом — спрашиваем сервер;
         // нет такого (или ключ не код и не имя) — окно «Такой ссылки нет», нет связи — оно же со словами про связь.
         val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
         when {
             invite != null -> { where = Where.Invite(invite); true }
-            entity != null -> {
-                openEntity(entity.first, entity.second)
-                true
-            }
             key != null && !io.tima.domain.chat.EntityInvites.validLinkKey(key) -> {
                 Journal.note(LogCode.NAV, "ссылка на сущность", "итог" to "не код и не имя")
                 where = Where.LinkMissing(url, offline = false)
@@ -3643,6 +3638,22 @@ private fun App(
             else -> false
         }
     }
+    // Подпись кнопки ссылки на сущность — «Публичный канал Название» вместо «Перейти · сайт» (заказчик 2026-12-09); ответ
+    // сервера помнится, пока жив корень: одна и та же ссылка в ленте не спрашивается заново.
+    val linkLabels = remember { mutableMapOf<String, String>() }
+    val sociumWordsNow = Tima.words.socium
+    val entityLinkLabel: suspend (String) -> String? = label@{ url ->
+        linkLabels[url]?.let { return@label it }
+        val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
+            ?.takeIf { io.tima.domain.chat.EntityInvites.validLinkKey(it) } ?: return@label null
+        val found = network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found ?: return@label null
+        val type = io.tima.domain.chat.EntityType(
+            found.kind,
+            if (found.public) io.tima.domain.chat.EntityReach.Public else io.tima.domain.chat.EntityReach.Personal,
+            found.secret,
+        )
+        io.tima.feature.group.entityLinkTitle(type, found.title, sociumWordsNow).also { linkLabels[url] = it }
+    }
     // Ссылка снаружи (ПЛАН-(СЦ) §1.21): система отдала `https://tim-a.ru/e/<код>` — открываем, когда цепочки
     // восстановлены и замок снят, как нажатие уведомления.
     val linkTap by LinkTaps.pending.collectAsState()
@@ -3655,6 +3666,7 @@ private fun App(
     }
     CompositionLocalProvider(
         io.tima.feature.chat.LocalTimaLink provides timaLink,
+        io.tima.feature.chat.LocalEntityLinkLabel provides entityLinkLabel,
         LocalLooking provides looking,
         LocalActiveCall provides activeCall.takeIf { callHost.active && window != Window.Call },
         // Панель перехода (ПЛАН-(ВО) ВО2): показана по умолчанию (Р2); скрыта настройкой — пузыри в шапке (ВО3).
@@ -4239,9 +4251,39 @@ private fun App(
                         listState.groups.count { noticeCounts.chat(it.chatId, null) > 0 && (everyone || it.sectionId == id) }
                     }
                     val catalogTabs = sectionTabs(communityShelves, communityCommon, Tima.words.book)
+                    // Поиск сущностей (ПЛАН-(СЦ) §1.22; заказчик 2026-12-09: «П1 а, П2 а, П3 а, П4 а»): кнопка поиска шапки —
+                    // поле над «Каталогом» с видом; свои — с устройства, остальное — с сервера после паузы в наборе.
+                    // Вставили ссылку TIMA — открываем её сразу.
+                    var socialSearching by remember { mutableStateOf(false) }
+                    var searchQuery by remember { mutableStateOf("") }
+                    var searchKind by remember { mutableStateOf(io.tima.domain.chat.SearchKind.All) }
+                    var searchFound by remember { mutableStateOf<List<io.tima.domain.chat.EntitySearchHit>?>(null) }
+                    var searchOffline by remember { mutableStateOf(false) }
+                    LaunchedEffect(searchQuery, searchKind, socialSearching) {
+                        searchFound = null
+                        searchOffline = false
+                        val q = searchQuery.trim()
+                        if (!socialSearching || q.length < 2) return@LaunchedEffect
+                        if (io.tima.domain.chat.EntityInvites.isOwn(q)) {
+                            Journal.note(LogCode.NAV, "поиск социума", "итог" to "ссылка")
+                            if (timaLink(q)) {
+                                searchQuery = ""
+                                return@LaunchedEffect
+                            }
+                        }
+                        kotlinx.coroutines.delay(SEARCH_PAUSE_MS)
+                        val hits = network.invites.searchEntities(q, searchKind)
+                        Journal.note(LogCode.NAV, "поиск социума", "найдено" to (hits?.size ?: -1))
+                        searchOffline = hits == null
+                        searchFound = hits
+                    }
                     SocialWindow(
                         onSwitchWindows = { windowSwitcher = true },
-                        onSearch = {},
+                        onSearch = {
+                            socialSearching = !socialSearching
+                            if (socialSearching) socialTab = io.tima.feature.shell.WindowTab.Catalogue else searchQuery = ""
+                            Journal.note(LogCode.NAV, "поиск социума", "открыт" to socialSearching)
+                        },
                         onSettings = toSettings,
                         onNeighbourWindow = switchWindow,
                         onCatalogView = { communityViewSheet = true },
@@ -4262,6 +4304,32 @@ private fun App(
                             null
                         },
                         catalog = {
+                            if (socialSearching) {
+                                val mineHits = remember(socialState) {
+                                    socialState.mine.map { g ->
+                                        io.tima.domain.chat.EntitySearchHit(typeOf("group", g.groupId), g.groupId, g.title)
+                                    } + socialState.channels.map { c ->
+                                        io.tima.domain.chat.EntitySearchHit(typeOf("channel", c.channelId), c.channelId, c.title)
+                                    } + socialState.communities.map { m ->
+                                        io.tima.domain.chat.EntitySearchHit(typeOf("community", m.communityId), m.communityId, m.title)
+                                    }
+                                }
+                                io.tima.feature.group.EntitySearchPanel(
+                                    query = searchQuery,
+                                    onQuery = { searchQuery = it },
+                                    kind = searchKind,
+                                    onKind = { searchKind = it },
+                                    mine = io.tima.domain.chat.mineMatching(mineHits, searchQuery, searchKind),
+                                    found = searchFound,
+                                    offline = searchOffline,
+                                    picture = { k, id -> entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
+                                    onOpen = { hit ->
+                                        Journal.note(LogCode.NAV, "поиск социума", "открыта" to hit.type.kind.wire)
+                                        where = Where.Showcase(hit.type.kind.wire, hit.id, hit.title)
+                                    },
+                                )
+                                return@SocialWindow
+                            }
                             CatalogTab(
                                 state = socialState,
                                 lookOf = sociumLook,
@@ -7110,6 +7178,9 @@ internal const val PAGE_LEVELS = "page.levels."
 
 /** Раздел каталога у канала и сообщества (ПЛАН-(ВС) 15): ключ — «вид:номер». */
 internal const val ENTITY_SECTION = "social.section."
+
+/** Пауза в наборе перед запросом поиска «Социума» (§1.22): набор подряд — один запрос. */
+private const val SEARCH_PAUSE_MS = 350L
 
 /** «Общение → Ответы просмотрены до» (2026-12-09, 1а#): время последнего увиденного ответа, мс по часам сервера. */
 internal const val ANSWERS_SEEN_KEY = "answers.seen"

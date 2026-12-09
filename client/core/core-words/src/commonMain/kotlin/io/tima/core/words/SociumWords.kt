@@ -120,6 +120,18 @@ interface SociumWords {
     val linkNameTaken: String
     val linkNameUnchecked: String
 
+    /** Поиск «Социума» (ПЛАН-(СЦ) §1.22, 2026-12-09): поле, виды, заголовки, пустые случаи. */
+    val searchHint: String
+    val searchAll: String
+    val searchGroups: String
+    val searchChannels: String
+    val searchCommunities: String
+    val searchMine: String
+    val searchFound: String
+    val searchShort: String
+    val searchOffline: String
+    val searchNothing: String
+
     /** Ссылка TIMA, за которой ничего нет (2026-12-09), и «Поделиться» без связи. */
     val linkMissingTitle: String
     val linkMissing: String
@@ -422,6 +434,16 @@ object RussianSociumWords : SociumWords {
     override val settingsTitle = "Настройки"
     override val channelMore = "Ещё"
     override val pageMore = "Ещё"
+    override val searchHint = "Название, имя или описание"
+    override val searchAll = "Все"
+    override val searchGroups = "Группы"
+    override val searchChannels = "Каналы"
+    override val searchCommunities = "Сообщества"
+    override val searchMine = "Мои"
+    override val searchFound = "В каталоге"
+    override val searchShort = "Наберите хотя бы две буквы"
+    override val searchOffline = "Нет связи — ищем только среди своих"
+    override val searchNothing = "Ничего не нашлось"
     override val linkNameHint = "Имя для ссылки — необязательно"
     override val linkNameAbout = "Ссылка будет tim-a.ru/e/имя. От 15 до 32 знаков: латиница, цифры, «_». Задаётся один раз."
     override val linkNameBad = "Имя для ссылки: от 15 до 32 знаков — латиница, цифры, «_»"
@@ -728,6 +750,16 @@ object EnglishSociumWords : SociumWords {
     override val settingsTitle = "Settings"
     override val channelMore = "More"
     override val pageMore = "More"
+    override val searchHint = "Title, name or description"
+    override val searchAll = "All"
+    override val searchGroups = "Groups"
+    override val searchChannels = "Channels"
+    override val searchCommunities = "Communities"
+    override val searchMine = "Mine"
+    override val searchFound = "In the catalog"
+    override val searchShort = "Type at least two letters"
+    override val searchOffline = "No connection — searching only your own"
+    override val searchNothing = "Nothing found"
     override val linkNameHint = "Link name — optional"
     override val linkNameAbout = "The link will be tim-a.ru/e/name. 15 to 32 characters: Latin letters, digits, “_”. Set once."
     override val linkNameBad = "Link name: 15 to 32 characters — Latin letters, digits, “_”"
@@ -1030,6 +1062,16 @@ object SpanishSociumWords : SociumWords {
     override val settingsTitle = "Ajustes"
     override val channelMore = "Más"
     override val pageMore = "Más"
+    override val searchHint = "Título, nombre o descripción"
+    override val searchAll = "Todo"
+    override val searchGroups = "Grupos"
+    override val searchChannels = "Canales"
+    override val searchCommunities = "Comunidades"
+    override val searchMine = "Míos"
+    override val searchFound = "En el catálogo"
+    override val searchShort = "Escriba al menos dos letras"
+    override val searchOffline = "Sin conexión — solo entre los suyos"
+    override val searchNothing = "No se encontró nada"
     override val linkNameHint = "Nombre del enlace — opcional"
     override val linkNameAbout = "El enlace será tim-a.ru/e/nombre. De 15 a 32 caracteres: letras latinas, cifras, «_». Se fija una vez."
     override val linkNameBad = "Nombre del enlace: de 15 a 32 caracteres — letras latinas, cifras, «_»"

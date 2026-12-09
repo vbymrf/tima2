@@ -1,0 +1,235 @@
+<meta charset="utf-8">
+<title>Карточка сущности по ссылке — проба</title>
+<link rel="stylesheet" href="../стиль.css">
+<style>
+  .ряд-окон { display: flex; gap: 26px; flex-wrap: wrap; align-items: flex-start; }
+  .замечание { font-size: 12.5px; color: var(--чёрный-70); width: 360px; margin-top: 6px; line-height: 1.5; }
+  .окно .тело { flex: 1 1 auto; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 14px; }
+  .окно .тело.лента { padding: 0; gap: 0; }
+
+  /* Кнопка ссылки: сейчас — «Перейти · сайт», с 300 — вид и название. */
+  .кн-ссылки { display: inline-block; margin-top: 6px; padding: 6px 12px; border-radius: 12px; background: #2f6fd6; color: #fff;
+               font-size: var(--щ5); font-weight: 700; text-decoration: none; }
+
+  /* ── Карточка сущности ────────────────────────────────────────────────── */
+  .карточка { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px;
+              background: var(--поверхность); border: 1px solid var(--чёрный-12); }
+  .карточка .верх-к { display: flex; gap: 10px; align-items: center; }
+  .карточка .ава-к { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 12px; background: #e8f2dc; display: flex;
+                     align-items: center; justify-content: center; font-weight: 800; font-size: 13px; }
+  .карточка .вид-к { font-size: var(--щ6); color: var(--чёрный-70); font-weight: 700; }
+  .карточка .назв-к { font-size: var(--щ4); font-weight: 800; }
+  .карточка .о-к { font-size: var(--щ5); color: var(--чёрный-70); line-height: 1.35;
+                   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .карточка .низ-к { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .карточка .число-к { font-size: var(--щ6); color: var(--чёрный-50); font-weight: 700; }
+  .карточка .кн-к { padding: 7px 14px; border-radius: 999px; background: var(--навигация); color: #fff; font-weight: 800;
+                    font-size: var(--щ5); text-decoration: none; }
+  .карточка .кн-к.тихая { background: var(--чёрный-6); color: var(--текст); }
+  /* Карточка в пузыре — без своей рамки, отделена линией. */
+  .пузырь .карточка { margin-top: 8px; padding: 10px 0 0; border: none; border-top: 1px solid var(--чёрный-12); border-radius: 0;
+                      background: transparent; }
+  /* Карточка вместо пузыря и под пузырём — по ширине пузыря. */
+  .реплика .карточка.сама { max-width: 290px; width: 100%; box-sizing: border-box; }
+  .под-пузырём { display: flex; flex-direction: column; gap: 4px; }
+  .реплика.моя .под-пузырём { align-items: flex-end; }
+
+  /* Лента канала: запись во всю ширину, черта со временем, плашка откликов. */
+  .запись { padding: 0 0 10px; border-bottom: 1px solid var(--чёрный-12); }
+  .запись .черта { display: flex; align-items: center; gap: 10px; padding: 10px 16px 6px; font-size: var(--щ6); color: var(--чёрный-50); font-weight: 700; }
+  .запись .черта::before, .запись .черта::after { content: ""; flex: 1; height: 1px; background: var(--чёрный-12); }
+  .запись .текст-з { padding: 0 16px 8px; font-size: var(--щ4); }
+  .запись .карточка { margin: 0 16px; }
+  .плашка-откл { display: flex; gap: 8px; padding: 8px 16px 0; font-size: var(--щ6); color: var(--чёрный-50); font-weight: 700; }
+</style>
+<body>
+<div class="лист-док">
+<div class="путь"><a href="../индекс.html">Layout-UI-light</a> / пробы-социум / карточка-сущности.html</div>
+<h1>Карточка сущности по ссылке <span class="вид подокно">проба</span></h1>
+<p class="подзаголовок">Заказчик 2026-12-09: «Нужно сделать карточку для сущности. Т.е. по умолчанию ссылку на сущность выдаём в
+виде карточки (если не указано, что иначе) — т.е. при быстрой вставке. Сделай макеты. Если ссылка одна и нет текста, и если
+внутри сообщения — пузыря. Т.е. внутри пузыря сделаем и вне его. Для каналов первый вариант, для сообщений подумаем — может
+оба. Причём ссылку „Перейти“ для веб-ссылок в любом случае меняем на тип сущности + имя».</p>
+<div class="оговорка">
+  <b>Что в карточке.</b> Аватар, вид словами со значком, название, две строки описания, число участников или подписчиков и
+  кнопка. Кнопка — «Открыть» (свои и открытые) или главное действие для чужих: «Подписаться», «Вступить». Нажатие на
+  карточку — «Описание» сущности, как ссылка.<br>
+  <b>Кнопка ссылки</b> (уже в клиенте 300): у ссылки TIMA вместо «Перейти · tim-a.ru» — вид и название: «Публичный канал
+  Городские прогулки». У секретной — только вид: названия чужим не показываем.
+</div>
+
+<div class="ряд-окон">
+
+<!-- ═══ Сейчас и кнопка 300 ═══════════════════════════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">ОЛ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Оля</div><div class="трет">в сети</div></div>
+    </div>
+    <div class="тело">
+      <div class="реплика" style="--полоса:#2f9c8f">
+        <div class="пузырь"><span class="ава">ОЛ</span><span class="автор">Оля</span>
+          Смотри, что нашла
+          <br><a class="кн-ссылки" href="#">Перейти · tim-a.ru</a>
+          <div class="низ-пузыря"><span>12:30</span></div>
+        </div>
+      </div>
+      <div class="реплика" style="--полоса:#2f9c8f">
+        <div class="пузырь"><span class="ава">ОЛ</span><span class="автор">Оля</span>
+          Смотри, что нашла
+          <br><a class="кн-ссылки" href="#">Публичный канал Городские прогулки</a>
+          <div class="низ-пузыря"><span>12:31</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">сейчас (299) и кнопка с 300</div>
+  <div class="замечание">Сверху — как было: «Перейти · сайт». Снизу — в клиенте 300: вид и название сущности. Это основа, на которую
+  ставится карточка; кнопкой ссылка остаётся, если человек выбрал «кнопкой» во «Вставке».</div>
+</div>
+
+<!-- ═══ А: ссылка одна — карточка вместо пузыря ═══════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">ОЛ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Оля</div><div class="трет">в сети</div></div>
+    </div>
+    <div class="тело">
+      <div class="реплика" style="--полоса:#2f9c8f">
+        <div class="под-пузырём">
+          <div class="карточка сама">
+            <div class="верх-к"><span class="ава-к">ГП</span><div><div class="вид-к">публичный канал</div><div class="назв-к">Городские прогулки</div></div></div>
+            <div class="о-к">Маршруты выходного дня по старому городу. Сбор — у моста, по субботам в десять.</div>
+            <div class="низ-к"><span class="число-к">подписчиков: 318 · 12:30</span><a class="кн-к" href="#">Подписаться</a></div>
+          </div>
+        </div>
+      </div>
+      <div class="реплика моя">
+        <div class="под-пузырём">
+          <div class="карточка сама">
+            <div class="верх-к"><span class="ава-к">СР</span><div><div class="вид-к">публичная группа</div><div class="назв-к">Садоводы района</div></div></div>
+            <div class="о-к">Рассада, семена, обмен урожаем. Встречи по субботам у теплиц.</div>
+            <div class="низ-к"><span class="число-к">участников: 24 · 12:32 ✓✓</span><a class="кн-к тихая" href="#">Открыть</a></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">А · ссылка одна, без текста — карточка вместо пузыря</div>
+  <div class="замечание">Сообщение — только ссылка: пузыря нет, на его месте карточка в рамке, время внизу карточки. Чужому —
+  «Подписаться» / «Вступить» салатовым, своему — «Открыть» серым.</div>
+</div>
+
+<!-- ═══ Б: текст и ссылка — карточка внутри пузыря ════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">ОЛ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Оля</div><div class="трет">в сети</div></div>
+    </div>
+    <div class="тело">
+      <div class="реплика" style="--полоса:#2f9c8f">
+        <div class="пузырь"><span class="ава">ОЛ</span><span class="автор">Оля</span>
+          Смотри, что нашла — в субботу идут к маяку, давай с ними?
+          <div class="карточка">
+            <div class="верх-к"><span class="ава-к">ГП</span><div><div class="вид-к">публичный канал</div><div class="назв-к">Городские прогулки</div></div></div>
+            <div class="о-к">Маршруты выходного дня по старому городу. Сбор — у моста, по субботам в десять.</div>
+            <div class="низ-к"><span class="число-к">подписчиков: 318</span><a class="кн-к" href="#">Подписаться</a></div>
+          </div>
+          <div class="низ-пузыря"><span>12:30</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">Б · текст и ссылка — карточка внутри пузыря</div>
+  <div class="замечание">Адрес из текста убирается (как сейчас у веб-ссылок), карточка — под текстом, отделена линией, без своей
+  рамки; время пузыря — ниже карточки.</div>
+</div>
+
+<!-- ═══ В: текст и ссылка — карточка под пузырём ══════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">ОЛ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Оля</div><div class="трет">в сети</div></div>
+    </div>
+    <div class="тело">
+      <div class="реплика" style="--полоса:#2f9c8f">
+        <div class="под-пузырём">
+          <div class="пузырь"><span class="ава">ОЛ</span><span class="автор">Оля</span>
+            Смотри, что нашла — в субботу идут к маяку, давай с ними?
+            <div class="низ-пузыря"><span>12:30</span></div>
+          </div>
+          <div class="карточка сама">
+            <div class="верх-к"><span class="ава-к">ГП</span><div><div class="вид-к">публичный канал</div><div class="назв-к">Городские прогулки</div></div></div>
+            <div class="о-к">Маршруты выходного дня по старому городу. Сбор — у моста, по субботам в десять.</div>
+            <div class="низ-к"><span class="число-к">подписчиков: 318</span><a class="кн-к" href="#">Подписаться</a></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">В · текст и ссылка — карточка под пузырём</div>
+  <div class="замечание">Пузырь — только текст, карточка — отдельным блоком сразу под ним, по ширине пузыря. Пузырь не растёт,
+  карточка читается как вложение.</div>
+</div>
+
+<!-- ═══ Канал: первый вариант ═════════════════════════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">ВЫ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Выходные</div><div class="трет">публичный канал</div></div>
+    </div>
+    <div class="тело лента">
+      <div class="запись">
+        <div class="черта">Сегодня, 10:12</div>
+        <div class="карточка">
+          <div class="верх-к"><span class="ава-к">ГП</span><div><div class="вид-к">публичный канал</div><div class="назв-к">Городские прогулки</div></div></div>
+          <div class="о-к">Маршруты выходного дня по старому городу. Сбор — у моста, по субботам в десять.</div>
+          <div class="низ-к"><span class="число-к">подписчиков: 318</span><a class="кн-к" href="#">Подписаться</a></div>
+        </div>
+        <div class="плашка-откл">эмоций: 3 · комментариев: 2</div>
+      </div>
+      <div class="запись">
+        <div class="черта">Сегодня, 11:40</div>
+        <div class="текст-з">Друзья, рекомендуем соседей: у них каждую неделю новый маршрут.</div>
+        <div class="карточка">
+          <div class="верх-к"><span class="ава-к">ГП</span><div><div class="вид-к">публичный канал</div><div class="назв-к">Городские прогулки</div></div></div>
+          <div class="о-к">Маршруты выходного дня по старому городу. Сбор — у моста, по субботам в десять.</div>
+          <div class="низ-к"><span class="число-к">подписчиков: 318</span><a class="кн-к" href="#">Подписаться</a></div>
+        </div>
+        <div class="плашка-откл">эмоций: 0 · комментариев: 0</div>
+      </div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">Канал · первый вариант</div>
+  <div class="замечание">Запись во всю ширину: только ссылка — карточка на месте тела записи; текст и ссылка — карточка под
+  текстом, в полях записи. Плашка откликов — как у любой записи.</div>
+</div>
+
+</div>
+
+<h2>Вопросы</h2>
+<div class="оговорка">
+  <b>1.</b> Сообщения в переписке: а) А и Б; б) А и В; в) только А (текст со ссылкой — кнопкой «вид + название»).<br>
+  <b>2.</b> Кнопка карточки: а) по положению — чужому «Подписаться» / «Вступить», своему «Открыть»; б) всегда «Открыть».<br>
+  <b>3.</b> Закрытые и секретные: а) у закрытой — без описания и числа, кнопка «Открыть»; у секретной — только вид и «Открыть»
+  (названия чужим нет); б) как у открытых.<br>
+  <b>4.</b> «Если не указано, что иначе»: ссылка карточкой — по умолчанию при вставке; во «Вставке» редактора остаются «кнопкой» и
+  «текстом» — так?
+</div>
+</div>
+</body>

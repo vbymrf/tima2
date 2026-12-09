@@ -99,7 +99,8 @@ func setEntityName(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// entityByLink — GET /links/{key} → {kind, entity_id}: key — код или имя (2026-12-09). Нет такого, не тот вид или
+// entityByLink — GET /links/{key} → {kind, entity_id, title, public, secret}: key — код или имя (2026-12-09); title,
+// public, secret — для кнопки ссылки «вид + название» (поля добавлены тем же днём, у секретной названия нет). Нет такого, не тот вид или
 // сущность удалена — 404. Свободно ли имя, приложение узнаёт этим же запросом: 404 — свободно.
 func entityByLink(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +114,13 @@ func entityByLink(st *store.Store) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
+		out := map[string]any{"kind": kind, "entity_id": id}
+		if title, public, secret, err := store.EntityLinkInfo(r.Context(), st, kind, id); err == nil {
+			out["title"], out["public"], out["secret"] = title, public, secret
+		} else {
+			log.Printf("entityByLink: сведения: %v", err)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"kind": kind, "entity_id": id})
+		_ = json.NewEncoder(w).Encode(out)
 	}
 }

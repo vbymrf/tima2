@@ -28,17 +28,17 @@ class TextLinksTest {
 
     @Test
     fun своя_ссылка_приглашения_находится_и_открывается_как_есть() {
-        // ПЛАН-(СЦ) СЦ2: карточка приглашения в личной переписке — строка и ссылка tima://invite/….
-        val text = "Приглашение: Клуб\ntima://invite/i-7"
+        // ПЛАН-(СЦ) СЦ2: карточка приглашения в личной переписке — строка и ссылка; с 297 — на сайте TIMA.
+        val text = "Приглашение: Клуб\nhttps://tim-a.ru/i/8a2e4fb1-e51c-4e92-b368-8e67a85e9230"
         val found = TextLinks.find(text).single()
-        assertEquals("tima://invite/i-7", text.substring(found))
-        assertEquals("tima://invite/i-7", TextLinks.openable("tima://invite/i-7"))
+        assertEquals("https://tim-a.ru/i/8a2e4fb1-e51c-4e92-b368-8e67a85e9230", text.substring(found))
+        assertEquals("8a2e4fb1-e51c-4e92-b368-8e67a85e9230", EntityInvites.inviteIdOf(text.substring(found)))
     }
 
     @Test
-    fun ссылка_на_сущность_с_полным_номером_целиком() {
-        val url = "tima://entity/community/8a2e4fb1-e51c-4e92-b368-8e67a85e9230"
+    fun ссылка_на_сущность_с_именем_целиком() {
+        val url = "https://timadd.ru/e/gorodskie_progulki"
         assertEquals(url, url.substring(TextLinks.find(url).single()))
-        assertEquals(EntityKind.Community to "8a2e4fb1-e51c-4e92-b368-8e67a85e9230", EntityInvites.entityOf(url))
+        assertEquals("gorodskie_progulki", EntityInvites.linkKeyOf(url))
     }
 }

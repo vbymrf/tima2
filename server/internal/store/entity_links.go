@@ -170,6 +170,26 @@ func EntityByLinkKey(ctx context.Context, s *Store, key string) (kind, id string
 	}
 }
 
+// EntityLinkInfo — что показать на кнопке ссылки (2026-12-09: «Перейти» → вид и название): название (у секретной —
+// пусто: его знают только свои), открыта ли (в каталоге) и секретная ли.
+func EntityLinkInfo(ctx context.Context, s *Store, kind, id string) (title string, public, secret bool, err error) {
+	q := `SELECT title, kind = 'public', hidden FROM groups WHERE group_id::text = $1`
+	switch kind {
+	case "channel":
+		q = `SELECT title, is_public, hidden FROM channels WHERE channel_id::text = $1`
+	case "community":
+		q = `SELECT title, is_public, hidden FROM communities WHERE community_id::text = $1`
+	}
+	err = s.pool.QueryRow(ctx, q, id).Scan(&title, &public, &secret)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, false, ErrEntityNotFound
+	}
+	if secret {
+		title = ""
+	}
+	return title, public, secret, err
+}
+
 // EntityByLinkCode — вид и номер сущности по коду. Кода нет или сущность удалена — ErrEntityNotFound.
 func EntityByLinkCode(ctx context.Context, s *Store, code string) (kind, id string, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT kind, entity_id FROM entity_links WHERE code = $1`, code).Scan(&kind, &id)

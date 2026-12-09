@@ -65,8 +65,9 @@ interface EntityInvites {
         fun inviteLink(inviteId: String): String = "$WEB_INVITE$inviteId"
 
         /**
-         * Номер приглашения из ссылки карточки: `https://tim-a.ru/i/<номер>` (и `http`, и `www.`), `tima://i/<номер>` —
-         * кнопка страницы сайта, прежняя `tima://invite/<номер>`. Не наша — `null`.
+         * Номер приглашения из ссылки карточки: `…/i/<номер>` на любом адресе TIMA ([LINK_HOSTS]), `tima://i/<номер>` —
+         * кнопка страницы сайта. Прежние `tima://invite/…` не поддерживаются (заказчик 2026-12-09: «старые ссылки лучше не
+         * поддерживать»). Не наша — `null`.
          */
         fun inviteIdOf(url: String): String? {
             val u = url.trim()
@@ -77,17 +78,6 @@ interface EntityInvites {
 
         /** Своя ссылка: открывается внутри TIMA, без окна перехода. */
         fun isOwn(url: String): Boolean = url.startsWith("tima://") || linkKeyOf(url) != null || inviteIdOf(url) != null
-
-        /**
-         * Вид и номер сущности из прежней ссылки `tima://entity/…` — только чтобы открывались уже отправленные. Новых таких
-         * ссылок приложение не даёт (заказчик 2026-12-09: «старые ссылки поделиться убираем, они не нужны»).
-         */
-        fun entityOf(url: String): Pair<EntityKind, String>? {
-            if (!url.startsWith(ENTITY_SCHEME)) return null
-            val parts = url.removePrefix(ENTITY_SCHEME).split('/')
-            if (parts.size != 2 || parts[1].isBlank()) return null
-            return EntityKind.fromWire(parts[0])?.let { it to parts[1] }
-        }
 
         /**
          * Веб-ссылка на сущность (ПЛАН-(СЦ) §1.21; заказчик 2026-12-09: «5.1 а, 5.2 а»): постоянный домен ссылок и
@@ -120,23 +110,27 @@ interface EntityInvites {
         fun validName(name: String): Boolean =
             name.length in NAME_MIN..NAME_MAX && name.all { c -> c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z' || c == '_' }
 
-        const val INVITE_SCHEME: String = "tima://invite/"
-        const val ENTITY_SCHEME: String = "tima://entity/"
-
-        /** Домен ссылок — постоянный, отдельно от адреса сервера (заказчик 2026-12-09: «tim-a.ru — это верный адрес»). */
+        /**
+         * Адрес ссылок по умолчанию — им «Поделиться» и карточка приглашения строят ссылку (заказчик 2026-12-09: «по
+         * умолчанию используем тот, что указан — щас tim-a.ru»).
+         */
         const val LINK_HOST: String = "tim-a.ru"
 
         /**
-         * Адреса TIMA, ссылки которых приложение открывает само (заказчик 2026-12-09: «он должен знать адреса тимы»).
-         * Тот же список — в фильтре ссылок `AndroidManifest.xml`; новый адрес дописывается в оба места.
+         * Сайты TIMA: ссылка `…/e/…` или `…/i/…` на любом из них — своя, открывается в приложении (заказчик 2026-12-09:
+         * «у нас есть три сайта уже timadd.ru, tim-a.ru, пацак.рф — приложение само должно определить как внутренние
+         * ссылки… на приложении хранятся адреса своих сайтов»). Кириллический адрес — и буквами, и в записи для сети
+         * (punycode). Снаружи, из других приложений, ссылку отдаёт системный фильтр `AndroidManifest.xml` — там те же
+         * адреса; новый сайт дописывается в оба места.
          */
-        val LINK_HOSTS: List<String> = listOf(LINK_HOST, "www.$LINK_HOST")
+        val SITES: List<String> = listOf(LINK_HOST, "timadd.ru", "пацак.рф", "xn--80aa4ar0b.xn--p1ai")
+        val LINK_HOSTS: List<String> = SITES.flatMap { listOf(it, "www.$it") }
         const val NAME_MIN: Int = 15
         const val NAME_MAX: Int = 32
         const val WEB_LINK: String = "https://$LINK_HOST/e/"
         const val WEB_INVITE: String = "https://$LINK_HOST/i/"
         const val LINK_CODE_LENGTH: Int = 8
         private val LINK_PREFIXES = LINK_HOSTS.flatMap { h -> listOf("https://$h/e/", "http://$h/e/") } + "tima://e/"
-        private val INVITE_PREFIXES = LINK_HOSTS.flatMap { h -> listOf("https://$h/i/", "http://$h/i/") } + "tima://i/" + INVITE_SCHEME
+        private val INVITE_PREFIXES = LINK_HOSTS.flatMap { h -> listOf("https://$h/i/", "http://$h/i/") } + "tima://i/"
     }
 }

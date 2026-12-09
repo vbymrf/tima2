@@ -278,6 +278,27 @@
                 <!-- Карточка приглашения, `https://tim-a.ru/i/<номер>` — с 297. -->
                 <data android:pathPrefix="/i/" />
             </intent-filter>
+
+            <!--
+              Другие сайты TIMA — timadd.ru и пацак.рф (заказчик 2026-12-09: «у нас есть три сайта… приложение само должно
+              определить как внутренние ссылки»; адреса — `EntityInvites.SITES`). Отдельным фильтром и без `autoVerify`:
+              на Android 11 один неподтверждённый адрес в подтверждаемых фильтрах снимает подтверждение со всех, и tim-a.ru
+              перестал бы открываться сразу. Здесь система спрашивает «чем открыть»; выложат на сайт файл подтверждения —
+              адрес переезжает в фильтр выше.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="timadd.ru" />
+                <data android:host="www.timadd.ru" />
+                <data android:host="xn--80aa4ar0b.xn--p1ai" />
+                <data android:host="www.xn--80aa4ar0b.xn--p1ai" />
+                <data android:pathPrefix="/e/" />
+                <data android:pathPrefix="/i/" />
+            </intent-filter>
         </activity>
 
         <!--

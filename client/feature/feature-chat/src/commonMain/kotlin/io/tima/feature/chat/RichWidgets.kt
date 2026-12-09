@@ -248,7 +248,11 @@ private fun LinkWidget(link: RichBlock.Link) {
         // в окне перехода.
         else -> Box(if (link.mode == "plain") Modifier.fillMaxWidth().edgeStripe(linkStripe()) else Modifier) {
             Caption(
-                if (link.mode == "button" && link.title.isNotBlank()) link.title else linkLabel(link.title.ifBlank { Tima.words.chat.linkGo }, link.url),
+                // Ссылка на сущность TIMA — всегда «вид + название» (2026-12-09), и у кнопки с названием тоже.
+                entityLinkLabel(
+                    link.url,
+                    if (link.mode == "button" && link.title.isNotBlank()) link.title else linkLabel(link.title.ifBlank { Tima.words.chat.linkGo }, link.url),
+                ),
                 fontSize = TimaType.sz5,
                 weight = FontWeight.Bold,
                 color = Tima.colors.onAccent,

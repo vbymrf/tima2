@@ -396,13 +396,53 @@ class InvitesOverHttp(
             HttpStatusCode.OK -> r.jsonBody()?.let { o ->
                 val kind = (o["kind"] as? JsonPrimitive)?.content?.let { EntityKind.fromWire(it) }
                 val id = (o["entity_id"] as? JsonPrimitive)?.content
-                if (kind != null && !id.isNullOrBlank()) LinkLookup.Found(kind, id) else null
+                if (kind != null && !id.isNullOrBlank()) {
+                    LinkLookup.Found(
+                        kind, id,
+                        title = (o["title"] as? JsonPrimitive)?.content.orEmpty(),
+                        public = (o["public"] as? JsonPrimitive)?.content == "true",
+                        secret = (o["secret"] as? JsonPrimitive)?.content == "true",
+                    )
+                } else {
+                    null
+                }
             } ?: LinkLookup.Missing
             HttpStatusCode.NotFound -> LinkLookup.Missing
             else -> LinkLookup.Offline
         }
     } catch (_: Throwable) {
         LinkLookup.Offline
+    }
+
+    /**
+     * Поиск сущностей (ПЛАН-(СЦ) §1.22): по имени, названию и описанию; закрытые — по точному имени, секретных нет.
+     * `null` — нет связи или сервер поиска ещё не знает.
+     */
+    suspend fun searchEntities(query: String, kind: io.tima.domain.chat.SearchKind): List<io.tima.domain.chat.EntitySearchHit>? = try {
+        val r = client.get(route.api("/api/v1/entities/search")) {
+            header("Authorization", "Bearer ${token()}")
+            url {
+                parameters.append("q", query)
+                if (kind.wire.isNotEmpty()) parameters.append("kind", kind.wire)
+            }
+        }
+        if (r.status != HttpStatusCode.OK) null else r.jsonBody()?.get("hits")?.jsonArrayOrNull()?.mapNotNull { el ->
+            val o = el.jsonObjectOrNull() ?: return@mapNotNull null
+            val k = o.str("kind")?.let { EntityKind.fromWire(it) } ?: return@mapNotNull null
+            io.tima.domain.chat.EntitySearchHit(
+                type = io.tima.domain.chat.EntityType(
+                    k,
+                    if (o.bool("public") != false) io.tima.domain.chat.EntityReach.Public else io.tima.domain.chat.EntityReach.Personal,
+                ),
+                id = o.str("id") ?: return@mapNotNull null,
+                title = o.str("title").orEmpty(),
+                about = o.str("about").orEmpty(),
+                name = o.str("name").orEmpty(),
+                count = o.long("count")?.toInt() ?: 0,
+            )
+        } ?: emptyList()
+    } catch (_: Throwable) {
+        null
     }
 
     /** Свободно ли имя для ссылки: тот же запрос — 404 значит свободно. */
@@ -542,7 +582,14 @@ data class ChannelSubscribers(
 
 /** Что за ключом ссылки (ПЛАН-(СЦ) §1.21): сущность, «такой нет» или нет связи — окно ошибки различает два последних. */
 sealed interface LinkLookup {
-    data class Found(val kind: EntityKind, val id: String) : LinkLookup
+    /** [title], [public], [secret] — для кнопки ссылки «вид + название»; у секретной названия нет. */
+    data class Found(
+        val kind: EntityKind,
+        val id: String,
+        val title: String = "",
+        val public: Boolean = true,
+        val secret: Boolean = false,
+    ) : LinkLookup
     data object Missing : LinkLookup
     data object Offline : LinkLookup
 }

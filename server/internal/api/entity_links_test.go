@@ -121,4 +121,13 @@ func TestEntityNames(t *testing.T) {
 	if code := getAuthed(t, ts, stranger.token, "/api/v1/links/"+link.Code, &got); code != 200 || got.EntityID != ch.ChannelID {
 		t.Fatalf("код рядом с именем: %d %+v", code, got)
 	}
+	// Для кнопки ссылки — название, открытость и «секретная».
+	var info struct {
+		Title  string `json:"title"`
+		Public bool   `json:"public"`
+		Secret bool   `json:"secret"`
+	}
+	if code := getAuthed(t, ts, stranger.token, "/api/v1/links/gorodskie_progulki", &info); code != 200 || info.Title != "Прогулки" || !info.Public || info.Secret {
+		t.Fatalf("сведения для кнопки: %d %+v", code, info)
+	}
 }

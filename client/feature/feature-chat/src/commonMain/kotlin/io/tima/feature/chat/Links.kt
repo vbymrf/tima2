@@ -122,10 +122,25 @@ val LocalGateBlocked = staticCompositionLocalOf { false }
 val LocalLinkOpen = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /**
- * Свои ссылки приложения — `tima://invite/…`, `tima://entity/…` (ПЛАН-(СЦ) СЦ2), с 296 и `https://tim-a.ru/e/<код>`
- * (§1.21): карточка приглашения и ссылка на сущность. Открываются внутри, без окна перехода. `true` — своя и открыта.
+ * Свои ссылки приложения: на сайтах TIMA (`EntityInvites.SITES`) — `…/e/<код или имя>` и `…/i/<номер>` (ПЛАН-(СЦ)
+ * §1.21): сущность и карточка приглашения. Открываются внутри, без окна перехода. `true` — своя и открыта.
  */
 val LocalTimaLink = staticCompositionLocalOf<((String) -> Boolean)?> { null }
+
+/**
+ * Подпись ссылки на сущность TIMA (заказчик 2026-12-09: «Перейти для веб-ссылок в любом случае меняем на тип сущности +
+ * имя»): «Публичный канал Городские прогулки». Ответ — по сети, поэтому подвешенной функцией; `null` — не узнали.
+ */
+val LocalEntityLinkLabel = staticCompositionLocalOf<(suspend (String) -> String?)?> { null }
+
+/** Подпись кнопки ссылки: у ссылки на сущность — вид и название, как только узнали; иначе — [fallback]. */
+@Composable
+internal fun entityLinkLabel(url: String, fallback: String): String {
+    val resolve = LocalEntityLinkLabel.current
+    if (resolve == null || io.tima.domain.chat.EntityInvites.linkKeyOf(url) == null) return fallback
+    val label by androidx.compose.runtime.produceState<String?>(null, url) { value = resolve(url) }
+    return label ?: fallback
+}
 
 /** Как открыть ссылку здесь: своя — внутри; иначе через окно перехода, а нет его — сразу. */
 @Composable
@@ -615,7 +630,7 @@ internal fun LinksUnder(urls: List<String>) {
     val w = Tima.words.chat
     FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (url in urls.distinct()) {
-            LinkPill(linkLabel(w.linkGo, url), Modifier.testTag(LinkTags.GO)) { open(url) }
+            LinkPill(entityLinkLabel(url, linkLabel(w.linkGo, url)), Modifier.testTag(LinkTags.GO)) { open(url) }
         }
     }
 }

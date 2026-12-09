@@ -12,23 +12,27 @@ class EntityInvitesTest {
         val url = EntityInvites.inviteLink("i-1")
         assertEquals("https://tim-a.ru/i/i-1", url, "с 297 — на домене ссылок")
         assertEquals("i-1", EntityInvites.inviteIdOf(url))
-        assertEquals("i-1", EntityInvites.inviteIdOf("tima://invite/i-1"), "прежние карточки открываются")
+        assertNull(EntityInvites.inviteIdOf("tima://invite/i-1"), "прежние ссылки не поддерживаются (2026-12-09)")
+        assertEquals("i-1", EntityInvites.inviteIdOf("https://timadd.ru/i/i-1"), "любой сайт TIMA")
         assertEquals("i-1", EntityInvites.inviteIdOf("tima://i/i-1"), "кнопка страницы сайта")
         assertEquals("i-1", EntityInvites.inviteIdOf("http://www.tim-a.ru/i/i-1/?x=1"))
         assertEquals(true, EntityInvites.isOwn(url))
         assertEquals(false, EntityInvites.isOwn("https://tim-a.ru/download"))
         assertNull(EntityInvites.inviteIdOf("https://tima.example/invite/i-1"), "чужая ссылка — не приглашение")
-        assertNull(EntityInvites.inviteIdOf("tima://invite/"), "без номера — не приглашение")
-        assertNull(EntityInvites.inviteIdOf("tima://invite/a/b"), "лишний путь — не приглашение")
+        assertNull(EntityInvites.inviteIdOf("https://tim-a.ru/i/"), "без номера — не приглашение")
     }
 
     @Test
-    fun ссылка_на_сущность_туда_и_обратно() {
-        // Новых таких ссылок нет (2026-12-09), но уже отправленные открываются.
-        val url = "tima://entity/community/c-7"
-        assertEquals(EntityKind.Community to "c-7", EntityInvites.entityOf(url))
-        assertNull(EntityInvites.entityOf("tima://entity/planet/x"), "неизвестный вид")
-        assertNull(EntityInvites.entityOf("tima://entity/group/"), "без номера")
+    fun три_сайта_tima_свои_по_умолчанию_tim_a() {
+        // Заказчик 2026-12-09: «три сайта уже timadd.ru, tim-a.ru, пацак.рф… по умолчанию — tim-a.ru».
+        assertEquals("Xk3f9QaB", EntityInvites.linkKeyOf("https://timadd.ru/e/Xk3f9QaB"))
+        assertEquals("Xk3f9QaB", EntityInvites.linkKeyOf("https://пацак.рф/e/Xk3f9QaB"))
+        assertEquals("Xk3f9QaB", EntityInvites.linkKeyOf("https://xn--80aa4ar0b.xn--p1ai/e/Xk3f9QaB"), "кириллический — записью для сети")
+        assertEquals("Xk3f9QaB", EntityInvites.linkKeyOf("https://www.timadd.ru/e/Xk3f9QaB"))
+        assertNull(EntityInvites.linkKeyOf("https://timadd.ru/install.html"), "страница сайта — не ссылка на сущность")
+        assertNull(EntityInvites.linkKeyOf("https://api.xn--80aa4ar0b.xn--p1ai/e/Xk3f9QaB"), "адрес сервера — не сайт")
+        assertNull(EntityInvites.linkKeyOf("tima://entity/channel/c-7"), "прежние ссылки не поддерживаются")
+        assertEquals("https://tim-a.ru/e/Xk3f9QaB", EntityInvites.webLink("Xk3f9QaB"), "по умолчанию — tim-a.ru")
     }
 
     @Test

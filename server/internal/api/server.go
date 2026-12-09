@@ -233,6 +233,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	RegisterEntityAvatars(mux, s.Store, s.requireActiveDevice)
 	// Коды ссылок на сущности (ПЛАН-(СЦ) §1.21): https://tim-a.ru/e/<код> — без адреса сервера.
 	RegisterEntityLinks(mux, s.Store, s.requireActiveDevice)
+	// Поиск сущностей (ПЛАН-(СЦ) §1.22): по имени, названию и описанию.
+	RegisterEntitySearch(mux, s.Store, func() *ratelimit.Limiter { return s.Limit }, s.requireActiveDevice)
 	RegisterEntityRoleLogs(mux, s.Store, s.requireActiveDevice)
 	// Девятый–одиннадцатый круг Социума (СЦ18–СЦ23): админ канала, подписчики и бан с наследованием,
 	// «Показывать участников», медленный режим комментариев, правка описания.

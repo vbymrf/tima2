@@ -125,6 +125,13 @@ fun EntityInvite.type(): io.tima.domain.chat.EntityType = io.tima.domain.chat.En
     secret,
 )
 
+/**
+ * Подпись кнопки ссылки на сущность (заказчик 2026-12-09: «Перейти… меняем на тип сущности + имя»): «Публичный канал
+ * Городские прогулки»; у секретной названия нет — только вид.
+ */
+fun entityLinkTitle(type: io.tima.domain.chat.EntityType, title: String, w: io.tima.core.words.SociumWords): String =
+    type.words(w).replaceFirstChar { it.uppercase() } + if (title.isNotBlank()) " $title" else ""
+
 /** Тип словами (СЦ2): на странице и для чтения с экрана; в строке — значком. */
 fun io.tima.domain.chat.EntityType.words(w: io.tima.core.words.SociumWords): String = when (kind) {
     io.tima.domain.chat.EntityKind.Group -> when {
