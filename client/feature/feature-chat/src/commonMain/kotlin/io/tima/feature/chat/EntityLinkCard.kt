@@ -136,19 +136,21 @@ internal fun entityTextLabel(info: EntityCardInfo, word: String): String =
  * (или ссылки нет) — прежняя кнопка «вид + название».
  */
 @Composable
-internal fun EntityLinkCard(url: String, fallback: @Composable () -> Unit) {
+internal fun EntityLinkCard(url: String, afterText: Boolean = true, fallback: @Composable () -> Unit) {
     val port = LocalEntityCard.current ?: return fallback()
     val card = rememberEntityInfo(url) ?: return fallback()
     val colors = Tima.colors
     val strip = LocalEntityCardStyle.current == EntityCardStyle.Strip
+    // Над карточкой нет текста (сообщение — одна ссылка) — ни отступа, ни черты: отделять не от чего (живая проверка 303).
+    val gap = if (afterText) 8.dp else 0.dp
     Column(
         // Вне пузыря (лента канала, вариант 1): серая полоса, справа — треугольник-стрелка; в пузыре — линия сверху.
-        (if (strip) Modifier.fillMaxWidth().padding(top = 8.dp).clip(ArrowStripShape).background(colors.quiet)
+        (if (strip) Modifier.fillMaxWidth().padding(top = gap).clip(ArrowStripShape).background(colors.quiet)
             .clickable { port.open(card) }.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = ARROW_DEPTH + 12.dp)
-        else Modifier.fillMaxWidth().padding(top = 8.dp).clickable { port.open(card) }).testTag(EntityCardTags.CARD),
+        else Modifier.fillMaxWidth().padding(top = gap).clickable { port.open(card) }).testTag(EntityCardTags.CARD),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!strip) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+        if (!strip && afterText) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Avatar(
                 letters = card.title.ifBlank { card.typeLabel }.take(2).uppercase(),

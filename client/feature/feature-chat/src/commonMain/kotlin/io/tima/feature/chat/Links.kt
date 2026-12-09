@@ -614,7 +614,7 @@ private const val MAX_HOST = 24
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LinksUnder(urls: List<String>) {
+internal fun LinksUnder(urls: List<String>, afterText: Boolean = true) {
     if (urls.isEmpty()) return
     val open = rememberLinkOpen()
     val w = Tima.words.chat
@@ -628,8 +628,8 @@ internal fun LinksUnder(urls: List<String>) {
             }
         }
     }
-    for (url in entity) {
-        EntityLinkCard(url) {
+    entity.forEachIndexed { i, url ->
+        EntityLinkCard(url, afterText = afterText || plain.isNotEmpty() || i > 0) {
             LinkPill(entityLinkLabel(url, linkLabel(w.linkGo, url)), Modifier.padding(top = 2.dp).testTag(LinkTags.GO)) { open(url) }
         }
     }
@@ -702,6 +702,6 @@ internal fun PlainWithLinks(text: String) {
     val rest = remember(text) { cut(io.tima.domain.chat.RichText(text), ranges).text }
     Column {
         if (rest.isNotBlank()) Caption(rest, fontSize = TimaType.sz4)
-        LinksUnder(ranges.map { openable(text.substring(it)) })
+        LinksUnder(ranges.map { openable(text.substring(it)) }, afterText = rest.isNotBlank())
     }
 }

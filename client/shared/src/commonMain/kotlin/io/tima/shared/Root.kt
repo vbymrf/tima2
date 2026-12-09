@@ -3642,6 +3642,15 @@ private fun App(
     // Сведения сущности по ссылке — с сервера один раз, пока жив корень (одна ссылка в ленте не спрашивается заново);
     // «внутри ли я» — каждый раз из списков «Социума»: подписался — кнопка сразу «Открыть».
     val cardFacts = remember { mutableMapOf<String, Triple<io.tima.core.network.LinkLookup.Found, String, Int?>>() }
+    // Сбой запроса — пусто. Отмена (карточка ушла из композиции) — не сбой: она идёт дальше, и неполный ответ не
+    // запоминается (живая проверка 303: отменённый запрос числа запомнился как «числа нет», карточка — без подписчиков).
+    suspend fun <T> softly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
     // Карточка сущности в пузыре переписки (заказчик 2026-12-09): вид, название, описание, число, кнопка по положению.
     // Аватар — «Описание»; карточка — сама сущность; кнопка — открыть или подписаться / вступить.
     val entityCard = remember(socialState, entityAvatars) {
@@ -3651,8 +3660,8 @@ private fun App(
                     ?.takeIf { io.tima.domain.chat.EntityInvites.validLinkKey(it) } ?: return null
                 val facts = cardFacts[key] ?: run {
                     val got = network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found ?: return null
-                    val about = if (got.secret) "" else runCatching { network.invites.abouts(got.kind, listOf(got.id))[got.id] }.getOrNull().orEmpty()
-                    val count = runCatching { network.invites.counts(got.kind, listOf(got.id))[got.id] }.getOrNull()
+                    val about = if (got.secret) "" else softly { network.invites.abouts(got.kind, listOf(got.id))[got.id] }.orEmpty()
+                    val count = softly { network.invites.counts(got.kind, listOf(got.id))[got.id] }
                     Triple(got, about, count).also { cardFacts[key] = it }
                 }
                 val (found, about, n) = facts

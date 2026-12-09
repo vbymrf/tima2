@@ -225,7 +225,7 @@ private fun LinkWidget(link: RichBlock.Link) {
         // Карточкой — наша карточка, собранная здесь, а не снимок страницы; слово отправителя — над ней (1а а).
         link.mode == "card" && io.tima.domain.chat.EntityInvites.linkKeyOf(link.url) != null -> Column(Modifier.fillMaxWidth()) {
             if (link.title.isNotBlank()) Caption(link.title, fontSize = TimaType.sz4)
-            EntityLinkCard(link.url) {
+            EntityLinkCard(link.url, afterText = link.title.isNotBlank()) {
                 Caption(
                     linkLabel(Tima.words.chat.linkGo, link.url), fontSize = TimaType.sz5, weight = FontWeight.Bold,
                     color = Tima.colors.onAccent, lineOne = true,
