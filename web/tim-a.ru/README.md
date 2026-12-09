@@ -39,9 +39,11 @@ location ~ "^/e/[0-9A-Za-z]{8}/?$"     { try_files /e/index.html =404; }
 2. Проверка Google:
    `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://tim-a.ru&relation=delegate_permission/common.handle_all_urls`
    — в ответе `io.tima.app.v2`.
-3. На телефоне с TIMA 296+ (агент, по adb): `pm verify-app-links --re-verify io.tima.app.v2`, затем
-   `pm get-app-links io.tima.app.v2` — у `tim-a.ru` должно быть `verified`. Телефон проверяет домен при установке; если
-   приложение поставили раньше файла — перепроверку запускает эта команда или следующая установка.
+3. На телефоне с TIMA 296+: телефон проверяет домен **при установке**. Приложение поставили раньше файла — проверку
+   повторяет следующая установка (Android 11 — realme и Samsung — иначе не умеет). На Android 12 и новее — командой
+   агента по adb: `pm verify-app-links --re-verify io.tima.app.v2`, затем `pm get-app-links io.tima.app.v2` — у
+   `tim-a.ru` должно быть `verified`. Пока домен не подтверждён, ссылка всё равно открывается в TIMA — система только
+   спрашивает «чем открыть».
 
 ## Отпечаток ключа
 
