@@ -3638,22 +3638,10 @@ private fun App(
             else -> false
         }
     }
-    // Подпись кнопки ссылки на сущность — «Публичный канал Название» вместо «Перейти · сайт» (заказчик 2026-12-09); ответ
-    // сервера помнится, пока жив корень: одна и та же ссылка в ленте не спрашивается заново.
-    val linkLabels = remember { mutableMapOf<String, String>() }
     val sociumWordsNow = Tima.words.socium
-    val entityLinkLabel: suspend (String) -> String? = label@{ url ->
-        linkLabels[url]?.let { return@label it }
-        val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
-            ?.takeIf { io.tima.domain.chat.EntityInvites.validLinkKey(it) } ?: return@label null
-        val found = network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found ?: return@label null
-        val type = io.tima.domain.chat.EntityType(
-            found.kind,
-            if (found.public) io.tima.domain.chat.EntityReach.Public else io.tima.domain.chat.EntityReach.Personal,
-            found.secret,
-        )
-        io.tima.feature.group.entityLinkTitle(type, found.title, sociumWordsNow).also { linkLabels[url] = it }
-    }
+    // Сведения сущности по ссылке — с сервера один раз, пока жив корень (одна ссылка в ленте не спрашивается заново);
+    // «внутри ли я» — каждый раз из списков «Социума»: подписался — кнопка сразу «Открыть».
+    val cardFacts = remember { mutableMapOf<String, Triple<io.tima.core.network.LinkLookup.Found, String, Int?>>() }
     // Карточка сущности в пузыре переписки (заказчик 2026-12-09): вид, название, описание, число, кнопка по положению.
     // Аватар — «Описание»; карточка — сама сущность; кнопка — открыть или подписаться / вступить.
     val entityCard = remember(socialState, entityAvatars) {
@@ -3661,15 +3649,19 @@ private fun App(
             override suspend fun info(url: String): io.tima.feature.chat.EntityCardInfo? {
                 val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
                     ?.takeIf { io.tima.domain.chat.EntityInvites.validLinkKey(it) } ?: return null
-                val found = network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found ?: return null
+                val facts = cardFacts[key] ?: run {
+                    val got = network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found ?: return null
+                    val about = if (got.secret) "" else runCatching { network.invites.abouts(got.kind, listOf(got.id))[got.id] }.getOrNull().orEmpty()
+                    val count = runCatching { network.invites.counts(got.kind, listOf(got.id))[got.id] }.getOrNull()
+                    Triple(got, about, count).also { cardFacts[key] = it }
+                }
+                val (found, about, n) = facts
                 val kind = found.kind
                 val type = io.tima.domain.chat.EntityType(
                     kind,
                     if (found.public) io.tima.domain.chat.EntityReach.Public else io.tima.domain.chat.EntityReach.Personal,
                     found.secret,
                 )
-                val about = if (found.secret) "" else runCatching { network.invites.abouts(kind, listOf(found.id))[found.id] }.getOrNull().orEmpty()
-                val n = runCatching { network.invites.counts(kind, listOf(found.id))[found.id] }.getOrNull()
                 val inside = insideOf(kind.wire, found.id) || roleOf(kind.wire, found.id) != null
                 return io.tima.feature.chat.EntityCardInfo(
                     kind = kind.wire, id = found.id,
@@ -3732,7 +3724,6 @@ private fun App(
     }
     CompositionLocalProvider(
         io.tima.feature.chat.LocalTimaLink provides timaLink,
-        io.tima.feature.chat.LocalEntityLinkLabel provides entityLinkLabel,
         io.tima.feature.chat.LocalEntityCard provides entityCard,
         LocalLooking provides looking,
         LocalActiveCall provides activeCall.takeIf { callHost.active && window != Window.Call },
@@ -6009,7 +6000,24 @@ private fun App(
                             onClose = { commentEditor = null },
                         )
                     } else {
+                    // До какого комментария дочитано — на телефоне (2026-12-09, 2а а): в следующий раз — с первого нового.
+                    // Отметок «прочитано» у комментариев нет, сервер не трогается.
+                    val seenKey = "comments.seen.${current.kind}:${current.channelId}:${current.postId}"
+                    var commentsSeen by remember(current) { mutableStateOf(-1L) }
+                    LaunchedEffect(current) {
+                        commentsSeen = runCatching { environment.settings.all().first()[seenKey]?.toLongOrNull() }.getOrNull() ?: 0L
+                    }
+                    val newestSeen by rememberUpdatedState(
+                        (commentsState.entries + commentsState.replies.values.flatten()).maxOfOrNull { it.postId } ?: 0L,
+                    )
+                    DisposableEffect(current) {
+                        onDispose {
+                            val mark = newestSeen
+                            if (mark > 0) scope.launch { runCatching { environment.settings.put(seenKey, mark.toString()) } }
+                        }
+                    }
                     CommentsScreen(
+                        seenUpTo = commentsSeen,
                         state = commentsState,
                         // Имя берётся из книги: экран её не читает сам, иначе у каждого
                         // экрана завёлся бы свой способ звать человека.

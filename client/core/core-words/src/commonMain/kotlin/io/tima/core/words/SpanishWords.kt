@@ -232,6 +232,7 @@ object SpanishWords : Words {
         override val rateChange = "Cambiar"
         override val onlyMembers = "Solo los miembros pueden escribir aquí"
         override val replyToYou = "Una respuesta a tu comentario"
+        override val newComments = "Comentarios nuevos"
         override val comments = "Comentarios"
         override val thread = "Hilo"
         override val hint = "Escribir un comentario…"

@@ -339,13 +339,13 @@ private val RECORDS_TAIL = 58.dp
 /** За сколько строк до верха ленты просить ещё старых. */
 internal const val OLDER_AHEAD = 10
 
-/** Черта «Новые сообщения» над первым непрочитанным (ПЛАН-(МП) М2). */
+/** Черта «Новые сообщения» над первым непрочитанным (ПЛАН-(МП) М2); у комментариев — «Новые комментарии». */
 @Composable
-internal fun NewMessagesDivider() {
+internal fun NewMessagesDivider(label: String = Tima.words.chat.feedNew) {
     val colors = Tima.colors
     Row(Modifier.fillMaxWidth().padding(vertical = TimaSpacing.about3 / 2).testTag(NEW_DIVIDER_TAG), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).height(1.5.dp).background(colors.activity))
-        Caption(Tima.words.chat.feedNew, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = colors.text2, modifier = Modifier.padding(horizontal = 10.dp))
+        Caption(label, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = colors.text2, modifier = Modifier.padding(horizontal = 10.dp))
         Box(Modifier.weight(1f).height(1.5.dp).background(colors.activity))
     }
 }

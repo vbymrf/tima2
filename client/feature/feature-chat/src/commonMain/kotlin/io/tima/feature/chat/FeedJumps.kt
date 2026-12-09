@@ -361,7 +361,7 @@ internal fun WatchLeaving(jumps: FeedJumps, lines: List<ChatLine>, state: LazyLi
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun JumpButton(glyph: String, tag: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun JumpButton(glyph: String, tag: String, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val colors = Tima.colors
     Box(
         Modifier.size(42.dp)

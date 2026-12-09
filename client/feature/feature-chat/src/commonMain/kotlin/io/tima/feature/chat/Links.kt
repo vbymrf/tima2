@@ -127,20 +127,10 @@ val LocalLinkOpen = staticCompositionLocalOf<((String) -> Unit)?> { null }
  */
 val LocalTimaLink = staticCompositionLocalOf<((String) -> Boolean)?> { null }
 
-/**
- * Подпись ссылки на сущность TIMA (заказчик 2026-12-09: «Перейти для веб-ссылок в любом случае меняем на тип сущности +
- * имя»): «Публичный канал Городские прогулки». Ответ — по сети, поэтому подвешенной функцией; `null` — не узнали.
- */
-val LocalEntityLinkLabel = staticCompositionLocalOf<(suspend (String) -> String?)?> { null }
-
-/** Подпись кнопки ссылки: у ссылки на сущность — вид и название, как только узнали; иначе — [fallback]. */
+/** Подпись кнопки ссылки: у ссылки на сущность — «вид · название», как только узнали; иначе — [fallback]. */
 @Composable
-internal fun entityLinkLabel(url: String, fallback: String): String {
-    val resolve = LocalEntityLinkLabel.current
-    if (resolve == null || io.tima.domain.chat.EntityInvites.linkKeyOf(url) == null) return fallback
-    val label by androidx.compose.runtime.produceState<String?>(null, url) { value = resolve(url) }
-    return label ?: fallback
-}
+internal fun entityLinkLabel(url: String, fallback: String): String =
+    rememberEntityInfo(url)?.let { entityButtonLabel(it, "") } ?: fallback
 
 /** Как открыть ссылку здесь: своя — внутри; иначе через окно перехода, а нет его — сразу. */
 @Composable

@@ -229,7 +229,10 @@ internal fun RecordItem(line: ChatLine, look: RecordLook, isNew: Boolean) {
     ) {
         RecordTimeLine(line.atMs, isNew, mark = if (choosing && selectable(line)) chosen else null) { selection?.toggle(line) }
         Column(Modifier.fillMaxWidth().padding(start = TimaSpacing.about4, end = TimaSpacing.about4, top = 4.dp, bottom = 12.dp)) {
-            RecordBody(line)
+            // Ссылка на сущность в записи — серой полосой-стрелкой вне пузыря (заказчик 2026-12-09, вариант 1).
+            androidx.compose.runtime.CompositionLocalProvider(LocalEntityCardStyle provides EntityCardStyle.Strip) {
+                RecordBody(line)
+            }
         }
         // Плашка откликов (ПЛАН-(КВ), решения 10, 17–19): во всю ширину экрана, вплотную к низу записи.
         val (count, closed) = look.comments(line)
@@ -500,7 +503,10 @@ internal fun ArticleFeed(lines: List<ChatLine>, look: RecordLook, firstUnread: L
                             Modifier.fillMaxWidth().heightIn(min = full - 60.dp),
                             contentAlignment = if (short) Alignment.CenterStart else Alignment.TopStart,
                         ) {
-                            RecordBody(line)
+                            // Ссылка на сущность в записи — серой полосой-стрелкой вне пузыря (заказчик 2026-12-09, вариант 1).
+            androidx.compose.runtime.CompositionLocalProvider(LocalEntityCardStyle provides EntityCardStyle.Strip) {
+                RecordBody(line)
+            }
                         }
                     }
                 }

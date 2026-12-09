@@ -219,7 +219,21 @@ private fun LinkWidget(link: RichBlock.Link) {
     val go = { open(link.url) }
     // Цвет ссылки — заданный в сообщении, иначе цвет ссылок из «Цветов» (заказчик 2026-10-19).
     val color = paletteColor(link.color) ?: Tima.colors.link
+    // Ссылка на сущность TIMA (2026-12-09): вид — выбор отправителя, обработчик только дополняет — после показа.
+    val entity = rememberEntityInfo(link.url)
     when {
+        // Карточкой — наша карточка, собранная здесь, а не снимок страницы; слово отправителя — над ней (1а а).
+        link.mode == "card" && io.tima.domain.chat.EntityInvites.linkKeyOf(link.url) != null -> Column(Modifier.fillMaxWidth()) {
+            if (link.title.isNotBlank()) Caption(link.title, fontSize = TimaType.sz4)
+            EntityLinkCard(link.url) {
+                Caption(
+                    linkLabel(Tima.words.chat.linkGo, link.url), fontSize = TimaType.sz5, weight = FontWeight.Bold,
+                    color = Tima.colors.onAccent, lineOne = true,
+                    modifier = Modifier.background(color, RoundedCornerShape(12.dp)).clickable { go() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp).testTag(LinkTags.GO),
+                )
+            }
+        }
         // Карточка — заголовок, описание, картинка; домен цветом ссылки.
         link.mode == "card" -> Column(
             Modifier.fillMaxWidth().background(Tima.colors.functional, RoundedCornerShape(8.dp)).clickable { go() }.padding(8.dp),
@@ -234,9 +248,10 @@ private fun LinkWidget(link: RichBlock.Link) {
         }
         // Текстом с названием — название цветом ссылки; синяя полоса справа на рамке пузыря, как у
         // нажимаемого вставленного (заказчик 2026-10-21).
-        link.mode == "plain" && link.title.isNotBlank() -> Box(Modifier.fillMaxWidth().edgeStripe(linkStripe())) {
+        // Текстом: слово отправителя; у сущности без слова — «Публичный канал trupiki» вместо адреса.
+        link.mode == "plain" && (link.title.isNotBlank() || entity != null) -> Box(Modifier.fillMaxWidth().edgeStripe(linkStripe())) {
             Caption(
-                link.title,
+                entity?.let { entityTextLabel(it, link.title) } ?: link.title,
                 fontSize = TimaType.sz4,
                 weight = FontWeight.SemiBold,
                 color = color,
@@ -248,11 +263,9 @@ private fun LinkWidget(link: RichBlock.Link) {
         // в окне перехода.
         else -> Box(if (link.mode == "plain") Modifier.fillMaxWidth().edgeStripe(linkStripe()) else Modifier) {
             Caption(
-                // Ссылка на сущность TIMA — всегда «вид + название» (2026-12-09), и у кнопки с названием тоже.
-                entityLinkLabel(
-                    link.url,
-                    if (link.mode == "button" && link.title.isNotBlank()) link.title else linkLabel(link.title.ifBlank { Tima.words.chat.linkGo }, link.url),
-                ),
+                // Сущность — «слово или вид · название» (1б а); слово отправителя не теряется.
+                entity?.let { entityButtonLabel(it, link.title) }
+                    ?: if (link.mode == "button" && link.title.isNotBlank()) link.title else linkLabel(link.title.ifBlank { Tima.words.chat.linkGo }, link.url),
                 fontSize = TimaType.sz5,
                 weight = FontWeight.Bold,
                 color = Tima.colors.onAccent,

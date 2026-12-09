@@ -103,7 +103,9 @@ internal fun EditorAskSheet(
                     onClose()
                     onLinkColor(color)
                     val mode = v.getOrNull(2) ?: "plain"
-                    if (mode != "card") {
+                    // Наша сущность карточкой (2026-12-09): в сообщении — только ссылка и вид, карточку соберёт получатель при
+                    // показе из данных сервера; на сайт не ходим и отправку не держим.
+                    if (mode != "card" || io.tima.domain.chat.EntityInvites.linkKeyOf(url) != null) {
                         put(ComposedWidget.Link(url, v[1], mode, color = color))
                     } else {
                         // Карточку собирает отправитель (Решения §4): страница — сюда, картинка перекодируется и уходит в тело.

@@ -2704,6 +2704,9 @@ interface CommentWords {
     val onlyMembers: String
     /** «Общение → Ответы»: строка ответа на мой комментарий. */
     val replyToYou: String
+
+    /** Черта над первым новым комментарием (2026-12-09, 2а а). */
+    val newComments: String
 }
 
 /** Сообщества (ПЛАН-(СО)-СООБЩЕСТВ). */
@@ -2947,6 +2950,7 @@ object RussianWords : Words {
         override val rateChange = "Изменить"
         override val onlyMembers = "Писать здесь могут участники"
         override val replyToYou = "Ответ на ваш комментарий"
+        override val newComments = "Новые комментарии"
     }
 
     override val trouble = object : TroubleWords {

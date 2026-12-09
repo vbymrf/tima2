@@ -16,6 +16,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -24,6 +25,33 @@ import io.tima.core.ui.AvatarSize
 import io.tima.core.ui.Caption
 import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaType
+
+/** Глубина треугольника-стрелки у полосы вне пузыря. */
+private val ARROW_DEPTH = 22.dp
+
+/** Полоса-стрелка (вариант 1 для канала): прямоугольник со скруглением слева, справа — треугольник. */
+private object ArrowStripShape : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val depth = with(density) { ARROW_DEPTH.toPx() }
+        val r = with(density) { 12.dp.toPx() }
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(r, 0f)
+            lineTo(size.width - depth, 0f)
+            lineTo(size.width, size.height / 2f)
+            lineTo(size.width - depth, size.height)
+            lineTo(r, size.height)
+            quadraticTo(0f, size.height, 0f, size.height - r)
+            lineTo(0f, r)
+            quadraticTo(0f, 0f, r, 0f)
+            close()
+        }
+        return androidx.compose.ui.graphics.Outline.Generic(path)
+    }
+}
 
 /** Метки карточки сущности — для сценариев. */
 object EntityCardTags {
@@ -70,10 +98,37 @@ interface EntityCardPort {
 val LocalEntityCard = staticCompositionLocalOf<EntityCardPort?> { null }
 
 /**
- * Карточкой — только в пузырях переписки (заказчик 2026-12-09: «в пузыре везде… в каналах пузырь будет выглядеть
- * невпопад»): ставит лента переписки. Лента канала и комментарии — пока кнопкой, стиль для них выбирается.
+ * Ссылка на сущность, вставленная в текст, — карточкой везде (заказчик 2026-12-09: «по умолчанию — карточкой, если нет
+ * выбора, как отобразить»). Выключают там, где карточка не к месту.
  */
-val LocalEntityCards = staticCompositionLocalOf { false }
+val LocalEntityCards = staticCompositionLocalOf { true }
+
+/** Стиль карточки: в пузыре (переписка, комментарии) или серой полосой-стрелкой вне пузыря (лента канала, вариант 1). */
+enum class EntityCardStyle { InBubble, Strip }
+
+val LocalEntityCardStyle = staticCompositionLocalOf { EntityCardStyle.InBubble }
+
+/** Сведения карточки по ссылке — с [LocalEntityCard]; `null` — не наша ссылка, нет связи или ещё не пришли. */
+@Composable
+internal fun rememberEntityInfo(url: String): EntityCardInfo? {
+    val port = LocalEntityCard.current ?: return null
+    if (io.tima.domain.chat.EntityInvites.linkKeyOf(url) == null) return null
+    val info by produceState<EntityCardInfo?>(null, url) { value = port.info(url) }
+    return info
+}
+
+/**
+ * Подпись кнопки ссылки на сущность (заказчик 2026-12-09, 1б а): как «Перейти · сайт», только сайт — название сущности,
+ * а «Перейти» — вид, если отправитель не вписал своё слово: «Публичный канал · trupiki», «Заходите · trupiki».
+ */
+internal fun entityButtonLabel(info: EntityCardInfo, word: String): String {
+    val left = word.ifBlank { info.typeLabel }
+    return if (info.title.isBlank()) left else "$left · ${info.title}"
+}
+
+/** Подпись ссылки текстом: слово отправителя, а нет его — «Публичный канал trupiki» вместо адреса. */
+internal fun entityTextLabel(info: EntityCardInfo, word: String): String =
+    word.ifBlank { if (info.title.isBlank()) info.typeLabel else "${info.typeLabel} ${info.title}" }
 
 /**
  * Карточка сущности в пузыре — одобренный стиль макета `пробы-социум/карточка-сущности.html` («в пузыре»): без своей
@@ -83,14 +138,17 @@ val LocalEntityCards = staticCompositionLocalOf { false }
 @Composable
 internal fun EntityLinkCard(url: String, fallback: @Composable () -> Unit) {
     val port = LocalEntityCard.current ?: return fallback()
-    val info by produceState<EntityCardInfo?>(null, url) { value = port.info(url) }
-    val card = info ?: return fallback()
+    val card = rememberEntityInfo(url) ?: return fallback()
     val colors = Tima.colors
+    val strip = LocalEntityCardStyle.current == EntityCardStyle.Strip
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp).clickable { port.open(card) }.testTag(EntityCardTags.CARD),
+        // Вне пузыря (лента канала, вариант 1): серая полоса, справа — треугольник-стрелка; в пузыре — линия сверху.
+        (if (strip) Modifier.fillMaxWidth().padding(top = 8.dp).clip(ArrowStripShape).background(colors.quiet)
+            .clickable { port.open(card) }.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = ARROW_DEPTH + 12.dp)
+        else Modifier.fillMaxWidth().padding(top = 8.dp).clickable { port.open(card) }).testTag(EntityCardTags.CARD),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+        if (!strip) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Avatar(
                 letters = card.title.ifBlank { card.typeLabel }.take(2).uppercase(),

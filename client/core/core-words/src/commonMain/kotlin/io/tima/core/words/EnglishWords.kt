@@ -244,6 +244,7 @@ object EnglishWords : Words {
         override val rateChange = "Change"
         override val onlyMembers = "Only members can write here"
         override val replyToYou = "A reply to your comment"
+        override val newComments = "New comments"
     }
 
     override val trouble = object : TroubleWords {

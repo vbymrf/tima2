@@ -32,6 +32,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -123,6 +125,12 @@ fun CommentsScreen(
      */
     focus: Long? = null,
     focusThread: Long = 0,
+    /**
+     * До какого комментария дочитано на этом телефоне (2а а): 0 — первый раз, открыть сверху; иначе — с первого нового,
+     * над ним черта «Новые комментарии»; нового нет — внизу. Отметок «прочитано» у комментариев нет — помнит телефон.
+     * −1 — ещё не прочитано с телефона: место открытия ждёт.
+     */
+    seenUpTo: Long = 0,
 ) {
     val colors = Tima.colors
     val words = Tima.words
@@ -162,117 +170,17 @@ fun CommentsScreen(
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                val scroll = rememberScrollState()
-                // Координаты — вместе с высотой: тот же объект координат при выросшем вложении (ответы подгрузились)
-                // состояния не меняет, и кнопка на полосе не перерисовалась бы, пока не прокрутят.
-                var viewport by remember { mutableStateOf<Placed?>(null) }
-                val nests = remember { mutableStateMapOf<Long, Placed>() }
-                // К комментарию: где он на экране (по корню), раскрыто ли вложение, подсветка на миг — как у указателя.
-                val spots = remember { mutableStateMapOf<Long, Float>() }
-                var asked by remember(focus) { mutableStateOf(false) }
-                var arrived by remember(focus) { mutableStateOf(false) }
-                var lit by remember(focus) { mutableStateOf<Long?>(null) }
-                LaunchedEffect(focus, state.loaded) {
-                    if (focus == null || asked || !state.loaded) return@LaunchedEffect
-                    asked = true
-                    if (focusThread > 0 && focusThread != focus && focusThread !in state.open) onToggle(focusThread)
+                when {
+                    state.gone -> EmptyArea(title = words.comments.postGone, explanation = words.comments.postGoneAbout)
+                    state.entries.isEmpty() && state.loaded && state.closed -> EmptyArea(title = words.comments.closed)
+                    state.entries.isEmpty() && state.loaded -> EmptyArea(title = words.comments.nobodyWroteYet)
+                    state.entries.isEmpty() -> EmptyArea(title = words.comments.loading)
+                    else -> CommentsFeed(
+                        state = state, nameOf = nameOf, myId = myId, order = order, all = all, textOf = textOf, richOf = richOf,
+                        onMenu = { menuFor = it }, onToggle = onToggle, onMore = onMore,
+                        seenUpTo = seenUpTo, focus = focus, focusThread = focusThread,
+                    )
                 }
-                LaunchedEffect(focus, spots[focus], viewport) {
-                    val target = focus ?: return@LaunchedEffect
-                    val y = spots[target] ?: return@LaunchedEffect
-                    val top = viewport?.y ?: return@LaunchedEffect
-                    if (arrived) return@LaunchedEffect
-                    arrived = true
-                    scroll.animateScrollTo((scroll.value + y - top - FOCUS_MARGIN_PX).toInt().coerceAtLeast(0))
-                    lit = target
-                    kotlinx.coroutines.delay(FOCUS_LIT_MS)
-                    lit = null
-                }
-                val spot: (Long) -> Modifier = { id ->
-                    Modifier.onGloballyPositioned { if (it.isAttached) spots[id] = it.positionInRoot().y }
-                        .background(if (lit == id) colors.text.copy(alpha = 0.06f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(12.dp))
-                }
-                Column(
-                    Modifier.fillMaxSize().onGloballyPositioned { viewport = Placed.of(it) }.verticalScroll(scroll)
-                        .padding(horizontal = TimaSpacing.about4, vertical = 14.dp).testTag("comments:list"),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    when {
-                        state.gone -> EmptyArea(title = words.comments.postGone, explanation = words.comments.postGoneAbout)
-                        state.entries.isEmpty() && state.loaded && state.closed -> EmptyArea(title = words.comments.closed)
-                        state.entries.isEmpty() && state.loaded -> EmptyArea(title = words.comments.nobodyWroteYet)
-                        state.entries.isEmpty() -> EmptyArea(title = words.comments.loading)
-                        else -> state.entries.forEach { entry ->
-                            Box(spot(entry.postId)) {
-                                CommentBubble(
-                                    entry = entry,
-                                    name = nameOf(entry.authorId),
-                                    mine = entry.authorId == myId && myId.isNotEmpty(),
-                                    order = order[entry.authorId] ?: 0,
-                                    text = textOf(entry),
-                                    rich = richOf(entry),
-                                    quote = null,
-                                    onClick = { menuFor = entry },
-                                )
-                            }
-                            val loaded = state.replies[entry.postId]
-                            val replies = loaded?.size ?: entry.replies
-                            val open = entry.postId in state.open
-                            if (replies > 0 || open) {
-                                Box(
-                                    Modifier.offset(y = (-6).dp).clip(RoundedCornerShape(50))
-                                        .background(if (open) repliesFill() else colors.surface)
-                                        .clickable { onToggle(entry.postId) }
-                                        .padding(horizontal = 11.dp, vertical = 4.dp)
-                                        .testTag("comments:replies.${entry.postId}"),
-                                ) {
-                                    Caption(
-                                        words.comments.replies(replies) + if (open) " ▴" else " ▾",
-                                        fontSize = TimaType.sz6, weight = FontWeight.Bold, color = repliesInk(),
-                                    )
-                                }
-                            }
-                            if (open) {
-                                Nest(
-                                    thread = entry.postId,
-                                    replies = loaded,
-                                    onPlaced = { nests[entry.postId] = Placed.of(it) },
-                                    onHide = { onToggle(entry.postId) },
-                                ) { reply ->
-                                    val target = all[reply.replyTo]
-                                    Box(spot(reply.postId)) {
-                                        CommentBubble(
-                                            entry = reply,
-                                            name = nameOf(reply.authorId),
-                                            mine = reply.authorId == myId && myId.isNotEmpty(),
-                                            order = order[reply.authorId] ?: 0,
-                                            text = textOf(reply),
-                                            rich = richOf(reply),
-                                            // Ответ на ответ — с цитатой того, кому ответили; ответ на сам комментарий
-                                            // цитаты не несёт: вложение и так говорит, к чему он.
-                                            quote = target?.takeIf { it.postId != entry.postId }
-                                                ?.let { "${nameOf(it.authorId)}: ${textOf(it).take(60)}" },
-                                            onClick = { menuFor = reply },
-                                        )
-                                    }
-                                }
-                            } else {
-                                nests.remove(entry.postId)
-                            }
-                        }
-                    }
-                    if (state.more && !state.gone) {
-                        Chip(
-                            words.comments.showMore,
-                            kind = ChipKind.Quiet,
-                            onClick = onMore,
-                            modifier = Modifier.align(Alignment.CenterHorizontally).testTag("comments:more"),
-                        )
-                    }
-                    // Закрытое обсуждение с уже написанным: старые видны, и это сказано словом.
-                    if (state.closed && state.entries.isNotEmpty()) Tertiary(words.comments.closedButOldStay)
-                }
-                FoldButton({ scroll.value }, viewport, nests, state.open, onToggle)
             }
 
             when {
@@ -344,23 +252,6 @@ fun CommentsScreen(
 
 private enum class CommentAction { Reply, Copy, Delete }
 
-/**
- * Координаты, высота и место на экране: новая высота (ответы подгрузились) или новое место (прокрутили) — новое
- * значение состояния, и кнопка на полосе пересчитывается по раскладке этого кадра, а не прошлого. Иначе после
- * остановки прокрутки она оставалась там, где её застал предпоследний кадр, — поверх плашки «скрыть ответы».
- */
-private data class Placed(val coords: LayoutCoordinates, val height: Int, val y: Float) {
-    companion object {
-        fun of(c: LayoutCoordinates) = Placed(c, c.size.height, if (c.isAttached) c.positionInRoot().y else 0f)
-    }
-}
-
-/** Подсветка комментария, к которому пришли, — как у указателя в переписке. */
-private const val FOCUS_LIT_MS = 1600L
-
-/** Отступ сверху до комментария, к которому прокрутили: видно и то, что над ним. */
-private const val FOCUS_MARGIN_PX = 160f
-
 /** Ширина колонки полосы: полоса посередине, кнопка — по ней. */
 private val LINE_COLUMN = 30.dp
 private val FOLD_SIZE = 30.dp
@@ -384,83 +275,210 @@ private fun repliesFill() = Tima.colors.text.copy(alpha = 0.06f).compositeOver(T
 private fun repliesInk() = Tima.colors.text.copy(alpha = 0.7f)
 
 /**
- * Вложение: слева полоса до конца, отступ маленький — полоса и сразу ответ. Внизу — плашка «скрыть
- * ответы» на полосе; круглую, едущую внизу экрана, рисует [FoldButton].
+ * Строка ленты комментариев: комментарий верхнего уровня, «↳ N ответов», ответ во вложении, «загрузка», «скрыть
+ * ответы», «Показать ещё», приписка «обсуждение закрыто». Вложение — строками той же ленты, а не колонкой внутри:
+ * список общий ([FeedList]), и прокрутка, переход и «вниз» у комментариев те же, что у ленты.
+ */
+internal sealed interface CommentRow {
+    val key: String
+
+    data class Top(val entry: CommentEntry) : CommentRow { override val key = "c:${entry.postId}" }
+    data class Toggle(val entry: CommentEntry, val count: Int, val open: Boolean) : CommentRow { override val key = "t:${entry.postId}" }
+    data class Reply(val entry: CommentEntry, val thread: Long, val quote: CommentEntry?) : CommentRow { override val key = "c:${entry.postId}" }
+    data class Loading(val thread: Long) : CommentRow { override val key = "l:$thread" }
+    data class Hide(val thread: Long) : CommentRow { override val key = "h:$thread" }
+    data object More : CommentRow { override val key = "more" }
+    data object ClosedNote : CommentRow { override val key = "closed" }
+}
+
+/** Строки ленты из состояния — сверху вниз. */
+internal fun commentRows(state: CommentsState): List<CommentRow> {
+    val all = (state.entries + state.replies.values.flatten()).associateBy { it.postId }
+    val out = mutableListOf<CommentRow>()
+    for (entry in state.entries) {
+        out += CommentRow.Top(entry)
+        val loaded = state.replies[entry.postId]
+        val open = entry.postId in state.open
+        val count = loaded?.size ?: entry.replies
+        if (count > 0 || open) out += CommentRow.Toggle(entry, count, open)
+        if (open) {
+            if (loaded == null) out += CommentRow.Loading(entry.postId)
+            else loaded.forEach { r ->
+                // Ответ на ответ — с цитатой того, кому ответили; ответ на сам комментарий цитаты не несёт.
+                out += CommentRow.Reply(r, entry.postId, all[r.replyTo]?.takeIf { it.postId != entry.postId })
+            }
+            out += CommentRow.Hide(entry.postId)
+        }
+    }
+    if (state.more && !state.gone) out += CommentRow.More
+    if (state.closed && state.entries.isNotEmpty()) out += CommentRow.ClosedNote
+    return out
+}
+
+/**
+ * Лента комментариев на общем списке ([FeedList], ПЛАН-(КВ) 30): с чего открыть (2а а — с первого нового, первый раз —
+ * сверху, нового нет — внизу), к своему после отправки, к комментарию «как по указателю» (из «Ответов»), «вниз»; поверх —
+ * шар «скрыть ответы», пока вложение уходит за нижний край.
  */
 @Composable
-private fun Nest(
-    thread: Long,
-    replies: List<CommentEntry>?,
-    onPlaced: (LayoutCoordinates) -> Unit,
-    onHide: () -> Unit,
-    item: @Composable (CommentEntry) -> Unit,
+private fun CommentsFeed(
+    state: CommentsState,
+    nameOf: (String) -> String,
+    myId: String,
+    order: Map<String, Int>,
+    all: Map<Long, CommentEntry>,
+    textOf: (CommentEntry) -> String,
+    richOf: (CommentEntry) -> io.tima.domain.chat.RichContent?,
+    onMenu: (CommentEntry) -> Unit,
+    onToggle: (Long) -> Unit,
+    onMore: () -> Unit,
+    seenUpTo: Long,
+    focus: Long?,
+    focusThread: Long,
 ) {
+    val words = Tima.words
     val colors = Tima.colors
-    val line = colors.text.copy(alpha = 0.35f)
-    Column(
-        Modifier.fillMaxWidth().offset(y = (-6).dp).onGloballyPositioned(onPlaced)
-            .drawBehind {
-                val x = (LINE_COLUMN / 2 - PAIR_SHIFT).toPx()
-                drawLine(line, Offset(x, 0f), Offset(x, size.height - 20.dp.toPx()), strokeWidth = 2.dp.toPx())
+    val rows = remember(state.entries, state.replies, state.open, state.more, state.closed, state.gone) { commentRows(state) }
+    val keys = remember(rows) { rows.map { it.key } }
+    // С первого нового: страницы верхнего уровня дочитываются до него (или до конца — тогда внизу).
+    val wantNew = seenUpTo > 0 && focus == null
+    val firstNew = if (wantNew) state.entries.firstOrNull { it.postId > seenUpTo } else null
+    LaunchedEffect(state.entries.size, state.more, state.loadingMore, wantNew) {
+        if (wantNew && firstNew == null && state.more && !state.loadingMore) onMore()
+    }
+    // К комментарию из «Ответов»: вложение раскрывается один раз.
+    var asked by remember(focus) { mutableStateOf(false) }
+    LaunchedEffect(focus, state.loaded) {
+        if (focus == null || asked || !state.loaded) return@LaunchedEffect
+        asked = true
+        if (focusThread > 0 && focusThread != focus && focusThread !in state.open) onToggle(focusThread)
+    }
+    FeedList(
+        keys = keys,
+        modifier = Modifier.fillMaxSize().testTag("comments:list"),
+        ready = seenUpTo >= 0 && state.loaded && (!wantNew || firstNew != null || !state.more),
+        openAt = firstNew?.let { "c:${it.postId}" },
+        openAtBottom = wantNew && firstNew == null,
+        newBefore = firstNew?.let { "c:${it.postId}" },
+        newLabel = words.comments.newComments,
+        focus = focus?.let { "c:$it" },
+        follow = state.sentId.takeIf { it != 0L }?.let { "c:$it" },
+        followSeq = state.sentSeq,
+        padding = PaddingValues(horizontal = TimaSpacing.about4, vertical = 14.dp),
+        overlay = { list -> FoldOverlay(list, rows, onToggle) },
+    ) { i, lit ->
+        val litBg = Modifier.background(if (lit) colors.text.copy(alpha = 0.06f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(12.dp))
+        when (val row = rows[i]) {
+            is CommentRow.Top -> Box(litBg.padding(bottom = 10.dp)) {
+                CommentBubble(
+                    entry = row.entry, name = nameOf(row.entry.authorId),
+                    mine = row.entry.authorId == myId && myId.isNotEmpty(), order = order[row.entry.authorId] ?: 0,
+                    text = textOf(row.entry), rich = richOf(row.entry), quote = null, onClick = { onMenu(row.entry) },
+                )
             }
-            .testTag("comments:nest.$thread"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.padding(start = LINE_COLUMN, top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (replies == null) {
-                Tertiary(Tima.words.comments.loading)
-            } else {
-                replies.forEach { item(it) }
+            is CommentRow.Toggle -> Box(Modifier.padding(bottom = 10.dp)) {
+                Box(
+                    Modifier.offset(y = (-6).dp).clip(RoundedCornerShape(50))
+                        .background(if (row.open) repliesFill() else colors.surface)
+                        .clickable { onToggle(row.entry.postId) }
+                        .padding(horizontal = 11.dp, vertical = 4.dp)
+                        .testTag("comments:replies.${row.entry.postId}"),
+                ) {
+                    Caption(
+                        words.comments.replies(row.count) + if (row.open) " ▴" else " ▾",
+                        fontSize = TimaType.sz6, weight = FontWeight.Bold, color = repliesInk(),
+                    )
+                }
             }
-        }
-        Row(
-            Modifier.offset(x = -PAIR_SHIFT).height(FOLD_SIZE).clip(RoundedCornerShape(50)).background(repliesFill())
-                .clickable(onClick = onHide).padding(start = 10.dp, end = 14.dp).testTag("comments:hide.$thread"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Caption("▴", fontSize = TimaType.sz5, weight = FontWeight.Bold, color = repliesInk())
-            Caption(Tima.words.comments.hideReplies, fontSize = TimaType.sz5, weight = FontWeight.Bold, color = repliesInk())
+            is CommentRow.Reply -> NestLine(row.thread) {
+                Box(litBg.padding(vertical = 6.dp)) {
+                    CommentBubble(
+                        entry = row.entry, name = nameOf(row.entry.authorId),
+                        mine = row.entry.authorId == myId && myId.isNotEmpty(), order = order[row.entry.authorId] ?: 0,
+                        text = textOf(row.entry), rich = richOf(row.entry),
+                        quote = row.quote?.let { "${nameOf(it.authorId)}: ${textOf(it).take(60)}" },
+                        onClick = { onMenu(row.entry) },
+                    )
+                }
+            }
+            is CommentRow.Loading -> NestLine(row.thread) {
+                Box(Modifier.padding(vertical = 8.dp)) { Tertiary(words.comments.loading) }
+            }
+            is CommentRow.Hide -> Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp).testTag("comments:nest.end.${row.thread}")) {
+                // Полоса доходит до плашки «скрыть ответы».
+                val line = colors.text.copy(alpha = 0.35f)
+                Box(
+                    Modifier.matchParentSize().drawBehind {
+                        val x = (LINE_COLUMN / 2 - PAIR_SHIFT).toPx()
+                        drawLine(line, Offset(x, 0f), Offset(x, 10.dp.toPx()), strokeWidth = 2.dp.toPx())
+                    },
+                )
+                Row(
+                    Modifier.offset(x = -PAIR_SHIFT).height(FOLD_SIZE).clip(RoundedCornerShape(50)).background(repliesFill())
+                        .clickable { onToggle(row.thread) }.padding(start = 10.dp, end = 14.dp).testTag("comments:hide.${row.thread}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Caption("▴", fontSize = TimaType.sz5, weight = FontWeight.Bold, color = repliesInk())
+                    Caption(words.comments.hideReplies, fontSize = TimaType.sz5, weight = FontWeight.Bold, color = repliesInk())
+                }
+            }
+            CommentRow.More -> Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Chip(words.comments.showMore, kind = ChipKind.Quiet, onClick = onMore, modifier = Modifier.testTag("comments:more"))
+            }
+            // Закрытое обсуждение с уже написанным: старые видны, и это сказано словом.
+            CommentRow.ClosedNote -> Box(Modifier.padding(vertical = 8.dp)) { Tertiary(words.comments.closedButOldStay) }
         }
     }
 }
 
+/** Строка вложения: слева полоса через всю строку — строки вложения встают одной полосой, ответ — правее неё. */
+@Composable
+private fun NestLine(thread: Long, content: @Composable () -> Unit) {
+    val line = Tima.colors.text.copy(alpha = 0.35f)
+    Box(
+        Modifier.fillMaxWidth().drawBehind {
+            val x = (LINE_COLUMN / 2 - PAIR_SHIFT).toPx()
+            drawLine(line, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+        }.testTag("comments:nest.$thread"),
+    ) {
+        Box(Modifier.padding(start = LINE_COLUMN)) { content() }
+    }
+}
+
 /**
- * Круглая «скрыть ответы» на полосе: видна, пока вложение уходит за нижний край экрана, и стоит
- * внизу экрана — едет за ответами. Когда конец вложения на экране, её нет: там своя плашка с текстом.
+ * Круглая «скрыть ответы» на полосе: видна, пока строки раскрытого вложения на экране, а его плашка «скрыть ответы» — ниже
+ * края; стоит внизу экрана. По строкам общего списка, а не по координатам колонки.
  */
 @Composable
-private fun FoldButton(
-    scrolled: () -> Int,
-    viewport: Placed?,
-    nests: Map<Long, Placed>,
-    open: Set<Long>,
+private fun androidx.compose.foundation.layout.BoxScope.FoldOverlay(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    rows: List<CommentRow>,
     onToggle: (Long) -> Unit,
 ) {
-    if (scrolled() < 0) return // прокрутку читаем здесь: перерисовывается только кнопка
-    val view = viewport?.coords?.takeIf { it.isAttached } ?: return
-    val density = LocalDensity.current
+    val thread by remember(rows) {
+        derivedStateOf {
+            val visible = list.layoutInfo.visibleItemsInfo.map { it.index }.toSet()
+            val lastVisible = visible.maxOrNull() ?: return@derivedStateOf null
+            rows.withIndex().firstOrNull { (i, row) ->
+                row is CommentRow.Reply && i in visible &&
+                    rows.indexOfFirst { it is CommentRow.Hide && it.thread == row.thread }.let { h -> h > lastVisible }
+            }?.let { (_, row) -> (row as CommentRow.Reply).thread }
+        }
+    }
     val colors = Tima.colors
-    val height = view.size.height.toFloat()
-    val size = with(density) { FOLD_SIZE.toPx() }
-    val margin = with(density) { FOLD_MARGIN.toPx() }
-    val edge = height - margin - size
-    val crossing = nests.entries.firstOrNull { (id, placed) ->
-        val c = placed.coords
-        if (id !in open || !c.isAttached) return@firstOrNull false
-        val top = view.localPositionOf(c, Offset.Zero).y
-        val rest = top + c.size.height - size
-        top < edge && rest > edge
-    } ?: return
-    val left = with(density) { (TimaSpacing.about4 + LINE_COLUMN / 2 - FOLD_SIZE / 2 - PAIR_SHIFT).roundToPx() }
-    Box(
-        Modifier.offset { IntOffset(left, edge.toInt()) }.size(FOLD_SIZE).clip(CircleShape).background(repliesFill())
-            // Рамка — как у пузыря: светлый шар поверх светлого пузыря иначе теряется.
-            .border(1.dp, colors.border, CircleShape)
-            .clickable { onToggle(crossing.key) }.testTag("comments:fold"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Caption("▴", fontSize = TimaType.sz4, weight = FontWeight.Bold, color = repliesInk())
+    thread?.let { t ->
+        Box(
+            Modifier.align(Alignment.BottomStart)
+                .padding(start = TimaSpacing.about4 + LINE_COLUMN / 2 - FOLD_SIZE / 2 - PAIR_SHIFT, bottom = FOLD_MARGIN)
+                .size(FOLD_SIZE).clip(CircleShape).background(repliesFill())
+                // Рамка — как у пузыря: светлый шар поверх светлого пузыря иначе теряется.
+                .border(1.dp, colors.border, CircleShape)
+                .clickable { onToggle(t) }.testTag("comments:fold"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Caption("▴", fontSize = TimaType.sz4, weight = FontWeight.Bold, color = repliesInk())
+        }
     }
 }
 

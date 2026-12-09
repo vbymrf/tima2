@@ -172,7 +172,7 @@ class CommentsStore(
                 is CommentStep.Refused ->
                     _state.value.copy(sending = false, trouble = words().trouble.refused(outcome.reason))
             }
-            if (outcome is CommentStep.Written) afterWritten(target)
+            if (outcome is CommentStep.Written) afterWritten(target, outcome.postId)
         }
     }
 
@@ -191,7 +191,7 @@ class CommentsStore(
             is CommentStep.Refused -> _state.value.copy(trouble = words().trouble.refused(outcome.reason))
             else -> _state.value
         }
-        if (outcome is CommentStep.Written) afterWritten(target)
+        if (outcome is CommentStep.Written) afterWritten(target, outcome.postId)
         return outcome is CommentStep.Written
     }
 
@@ -201,14 +201,35 @@ class CommentsStore(
     }
 
     /** Записано: комментарий к записи — перечитать верхний уровень; ответ — раскрыть и перечитать его вложение. */
-    private suspend fun afterWritten(target: CommentEntry?) {
+    /**
+     * Своё записано — показать его (заказчик 2026-12-09: «если отправить комментарий — не прокручиваем до низа»): ответ —
+     * во вложении, которое раскрывается; комментарий верхнего уровня — дочитать страницы после последней загруженной
+     * (прежде перечитывалась первая, и при 30+ комментариях своего не было видно вовсе). Номер — ленте: она прокрутит
+     * к нему ([CommentsState.sentId], [CommentsState.sentSeq]).
+     */
+    private suspend fun afterWritten(target: CommentEntry?, postId: Long) {
         if (target == null) {
-            refresh()
+            catchUp()
+        } else {
+            val thread = target.threadCommentId.takeIf { it != 0L } ?: target.postId
+            _state.value = _state.value.copy(open = _state.value.open + thread)
+            loadReplies(thread)
+        }
+        _state.value = _state.value.copy(sentId = postId, sentSeq = _state.value.sentSeq + 1)
+    }
+
+    /** Новые страницы верхнего уровня после последней загруженной — до конца; ничего не загружено — первая. */
+    private suspend fun catchUp() {
+        if (_state.value.entries.isEmpty()) {
+            _state.value = applyTop(read.top(channelId, rootId), append = false)
             return
         }
-        val thread = target.threadCommentId.takeIf { it != 0L } ?: target.postId
-        _state.value = _state.value.copy(open = _state.value.open + thread)
-        loadReplies(thread)
+        repeat(CATCH_UP_PAGES) {
+            val last = _state.value.entries.lastOrNull() ?: return
+            val before = _state.value.entries.size
+            _state.value = applyTop(read.top(channelId, rootId, after = last.postId), append = true)
+            if (_state.value.entries.size == before || !_state.value.more) return
+        }
     }
 
     /** Убрать свой комментарий (владелец и модератор канала — любой у себя; решает сервер). */
@@ -244,6 +265,9 @@ data class CommentsState(
     val replies: Map<Long, List<CommentEntry>> = emptyMap(),
     /** Раскрытые вложения. */
     val open: Set<Long> = emptySet(),
+    /** Своё только что записанное (2026-12-09): номер и счёт отправок — лента прокручивает к нему. */
+    val sentId: Long = 0,
+    val sentSeq: Int = 0,
     val loadingReplies: Set<Long> = emptySet(),
     /** Есть ли следующая страница верхнего уровня. */
     val more: Boolean = false,
@@ -266,3 +290,6 @@ data class CommentsState(
     val sending: Boolean = false,
     val trouble: String? = null,
 )
+
+/** Сколько страниц верхнего уровня дочитывать после своей отправки — предел, а не обход всего обсуждения. */
+private const val CATCH_UP_PAGES = 10

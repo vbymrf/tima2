@@ -41,7 +41,44 @@ class EntityLinkCardTest {
                 Bubble(walks.copy(inside = true, actionLabel = "Открыть"), "")
             }
             assertTrue(guest.difference(mine) > 0.0, "$theme: кнопка своему и чужому одинаковая")
+            // Лента канала — вне пузыря, серой полосой-стрелкой (вариант 1).
+            val strip = capture("карточка-сущности-полоса-$theme", 340, 300, dark = dark) {
+                CompositionLocalProvider(LocalEntityCard provides Port(walks), LocalEntityCardStyle provides EntityCardStyle.Strip) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Column {
+                            Caption("Друзья, рекомендуем соседей.")
+                            EntityLinkCard("https://tim-a.ru/e/Xk3f9QaB") { Caption("—") }
+                        }
+                    }
+                }
+            }
+            assertTrue(strip.difference(guest) > 0.0, "$theme: полоса как пузырь")
         }
+    }
+
+    @Test
+    fun подписи_кнопки_и_текста_слово_отправителя_не_теряется() {
+        val info = EntityCardInfo(kind = "channel", id = "c1", typeLabel = "Публичный канал", title = "trupiki")
+        kotlin.test.assertEquals("Публичный канал · trupiki", entityButtonLabel(info, ""))
+        kotlin.test.assertEquals("Заходите · trupiki", entityButtonLabel(info, "Заходите"))
+        kotlin.test.assertEquals("Публичный канал trupiki", entityTextLabel(info, ""))
+        kotlin.test.assertEquals("Наш канал", entityTextLabel(info, "Наш канал"))
+        val secret = info.copy(typeLabel = "Секретная группа", title = "")
+        kotlin.test.assertEquals("Секретная группа", entityButtonLabel(secret, ""))
+    }
+
+    @Test
+    fun строки_комментариев_вложение_строками_общей_ленты() {
+        val top = io.tima.domain.chat.CommentEntry(postId = 1, authorId = "a", text = "первый", atMs = 1, parentPostId = 10, replies = 2)
+        val r1 = io.tima.domain.chat.CommentEntry(postId = 2, authorId = "b", text = "ответ", atMs = 2, parentPostId = 10, replyTo = 1, threadCommentId = 1)
+        val r2 = io.tima.domain.chat.CommentEntry(postId = 3, authorId = "a", text = "на ответ", atMs = 3, parentPostId = 10, replyTo = 2, threadCommentId = 1)
+        val closed = commentRows(CommentsState(entries = listOf(top)))
+        kotlin.test.assertEquals(listOf("c:1", "t:1"), closed.map { it.key })
+        val open = commentRows(CommentsState(entries = listOf(top), open = setOf(1L), replies = mapOf(1L to listOf(r1, r2)), more = true))
+        kotlin.test.assertEquals(listOf("c:1", "t:1", "c:2", "c:3", "h:1", "more"), open.map { it.key })
+        // Ответ на ответ — с цитатой того, кому ответили; ответ на сам комментарий — без.
+        kotlin.test.assertEquals(null, (open[2] as CommentRow.Reply).quote)
+        kotlin.test.assertEquals(2L, (open[3] as CommentRow.Reply).quote?.postId)
     }
 
     @androidx.compose.runtime.Composable
