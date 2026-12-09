@@ -43,8 +43,8 @@
 <script>
   // Скачать — страница установки сайта-визитки (заказчик 2026-12-09).
   var INSTALL = "https://timadd.ru/install.html";
-  // Сущность — /e/<код>: 8 знаков латиницы и цифр, как выдаёт сервер. Приглашение — /i/<номер> (с 297).
-  var e = location.pathname.match(/\/e\/([0-9A-Za-z]{8})\/?$/);
+  // Сущность — /e/<код или имя>: код — 8 знаков, имя — 15–32 (латиница, цифры, «_»). Приглашение — /i/<номер>.
+  var e = location.pathname.match(/\/e\/([0-9A-Za-z_]{1,64})\/?$/);
   var i = location.pathname.match(/\/i\/([0-9A-Za-z-]{1,64})\/?$/);
   var host = e ? "e" : (i ? "i" : null);
   var value = e ? e[1] : (i ? i[1] : null);
@@ -63,7 +63,7 @@
     } else {
       open.href = "tima://" + host + "/" + value;
     }
-    if (e) document.getElementById("code").textContent = "Код ссылки: " + value;
+    if (e) document.getElementById("code").textContent = "tim-a.ru/e/" + value;
   }
 </script>
 </body>

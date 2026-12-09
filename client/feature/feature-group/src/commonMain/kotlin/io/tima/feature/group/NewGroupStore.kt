@@ -66,6 +66,8 @@ class NewGroupStore(
     private val words: () -> Words = { CurrentWords.value },
     /** «Секретная» (ПЛАН-(СЦ) СЦ2) — ставится сразу после рождения; `null` — галочки нет. */
     private val secrecy: io.tima.domain.chat.EntitySecrecy? = null,
+    /** Имя для ссылки (ПЛАН-(СЦ) §1.21) — проверяется до создания, занимается сразу после; `null` — поля нет. */
+    private val names: io.tima.domain.chat.EntityNames? = null,
 ) {
 
     private val _state = MutableStateFlow(NewGroupState())
@@ -135,6 +137,37 @@ class NewGroupStore(
 
     /** Есть ли галочка «Секретная»: без порта поставить признак нечем. */
     val secretAllowed: Boolean get() = secrecy != null
+
+    /** Есть ли поле «Имя для ссылки». */
+    val namesAllowed: Boolean get() = names != null
+
+    fun changedLinkName(text: String) {
+        _state.value = _state.value.copy(linkName = text.trim(), trouble = null)
+    }
+
+    /**
+     * Имя для ссылки до создания: годится ли и свободно ли. Беда — словами, создание не начинается: занятое имя
+     * обнаруженное после, оставило бы сущность без имени, которое человек уже выбрал. `true` — можно создавать.
+     */
+    private suspend fun linkNameOk(current: NewGroupState): Boolean {
+        val name = current.linkName
+        if (name.isEmpty() || names == null) return true
+        val socium = words().socium
+        if (!io.tima.domain.chat.EntityInvites.validName(name)) {
+            _state.value = current.copyWithTrouble(socium.linkNameBad)
+            return false
+        }
+        return when (names.free(name)) {
+            true -> true
+            false -> { _state.value = current.copyWithTrouble(socium.linkNameTaken); false }
+            null -> { _state.value = current.copyWithTrouble(socium.linkNameUnchecked); false }
+        }
+    }
+
+    /** Занять имя за созданным; провал создание не отменяет (имя проверено свободным за миг до того). */
+    private suspend fun nameIfAsked(current: NewGroupState, kind: io.tima.domain.chat.EntityKind, id: String) {
+        if (current.linkName.isNotEmpty()) runCatching { names?.claim(kind, id, current.linkName) }
+    }
 
     /** Поставить «секретная» созданному; провал создание не отменяет — признак ставится и потом. */
     private suspend fun hideIfAsked(current: NewGroupState, kind: io.tima.domain.chat.EntityKind, id: String) {
@@ -307,6 +340,7 @@ class NewGroupStore(
         }
 
         scope.launch {
+            if (!linkNameOk(current)) return@launch
             val outcome = creation.create(
                 title = current.title,
                 number = current.numbers,
@@ -316,6 +350,7 @@ class NewGroupStore(
             _state.value = when (outcome) {
                 is CreateGroupStep.Created -> {
                     hideIfAsked(current, io.tima.domain.chat.EntityKind.Group, outcome.groupId)
+                    nameIfAsked(current, io.tima.domain.chat.EntityKind.Group, outcome.groupId)
                     // Раздел — сразу после рождения, до показа: иначе группа мелькнёт в
                     // «Общем» и перепрыгнет. Провал переноса группу не отменяет.
                     if (current.shelfId.isNotEmpty()) {
@@ -341,6 +376,7 @@ class NewGroupStore(
     private fun createChannel(current: NewGroupState) {
         val case = channels ?: return
         scope.launch {
+            if (!linkNameOk(current)) return@launch
             val outcome = case.create(
                 title = current.title,
                 description = current.description,
@@ -350,6 +386,7 @@ class NewGroupStore(
             _state.value = when (outcome) {
                 is ChannelStep.Created -> {
                     hideIfAsked(current, io.tima.domain.chat.EntityKind.Channel, outcome.channelId)
+                    nameIfAsked(current, io.tima.domain.chat.EntityKind.Channel, outcome.channelId)
                     current.copy(expect = false, created = outcome.channelId)
                 }
                 is ChannelStep.BadTitle -> current.copyWithTrouble(outcome.reason)
@@ -362,6 +399,7 @@ class NewGroupStore(
     private fun createCommunity(current: NewGroupState) {
         val case = communities ?: return
         scope.launch {
+            if (!linkNameOk(current)) return@launch
             val outcome = case.create(
                 title = current.title,
                 description = current.description,
@@ -370,6 +408,7 @@ class NewGroupStore(
             _state.value = when (outcome) {
                 is CommunityStep.Created -> current.also {
                     hideIfAsked(current, io.tima.domain.chat.EntityKind.Community, outcome.communityId)
+                    nameIfAsked(current, io.tima.domain.chat.EntityKind.Community, outcome.communityId)
                 }.copy(
                     expect = false,
                     created = outcome.communityId,
@@ -399,6 +438,8 @@ data class NewGroupState(
     val joining: Joining = Joining.Closed,
     val title: String = "",
     val description: String = "",
+    /** Имя для ссылки (ПЛАН-(СЦ) §1.21): пусто — без имени, ссылка по коду. */
+    val linkName: String = "",
     /** Раздел набора сообществ, куда положить созданное. Пусто — «Общий». */
     val shelfId: String = "",
     /** Заведённые разделы набора сообществ — для выбора на шаге. */

@@ -106,12 +106,24 @@ class NewGroupScreenTest {
         )
     }
 
+    @Test
+    fun имя_для_ссылки_на_шаге_названия() {
+        // ПЛАН-(СЦ) §1.21, 2026-12-09: поле «Имя для ссылки»; неверное — подсказка красным сразу.
+        val good = capture("мастер-имя-ссылки", WIDTH, HEIGHT, dark = false) {
+            screen(NewGroupState(step = Step.Naming, section = Section.Channel, title = "Прогулки", linkName = "gorodskie_progulki"), onLinkName = {})
+        }
+        val bad = capture("мастер-имя-ссылки-неверное", WIDTH, HEIGHT, dark = false) {
+            screen(NewGroupState(step = Step.Naming, section = Section.Channel, title = "Прогулки", linkName = "progulki"), onLinkName = {})
+        }
+        assertTrue(good.difference(bad) > 0.0, "неверное имя выглядит как верное")
+    }
+
     private companion object {
         const val WIDTH = 380
         const val HEIGHT = 700
 
         @androidx.compose.runtime.Composable
-        fun screen(state: NewGroupState) = NewGroupScreen(
+        fun screen(state: NewGroupState, onLinkName: ((String) -> Unit)? = null) = NewGroupScreen(
             state = state,
             onSection = {},
             onKind = {},
@@ -126,6 +138,7 @@ class NewGroupScreenTest {
             onRemoveNumber = {},
             onCreate = {},
             onBack = {},
+            onLinkName = onLinkName,
         )
     }
 }

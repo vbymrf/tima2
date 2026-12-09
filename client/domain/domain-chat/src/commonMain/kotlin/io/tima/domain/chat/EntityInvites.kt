@@ -39,6 +39,15 @@ sealed interface InviteStep {
     data class Refused(val reason: String) : InviteStep
 }
 
+/** Имя сущности для ссылки (ПЛАН-(СЦ) §1.21, 2026-12-09): задаётся владельцем один раз, при создании. */
+interface EntityNames {
+    /** Свободно ли имя: `true` — да, `false` — занято, `null` — не узнали (нет связи). */
+    suspend fun free(name: String): Boolean?
+
+    /** Занять имя за сущностью; `true` — занято за ней. */
+    suspend fun claim(kind: EntityKind, id: String, name: String): Boolean
+}
+
 /**
  * Приглашения (СЦ2). Сервер держит состояние и по нему пускает; карточку человеку шлёт клиент пригласившего —
  * сообщением-ссылкой [inviteLink] в их личной переписке.
@@ -67,12 +76,12 @@ interface EntityInvites {
         }
 
         /** Своя ссылка: открывается внутри TIMA, без окна перехода. */
-        fun isOwn(url: String): Boolean = url.startsWith("tima://") || linkCodeOf(url) != null || inviteIdOf(url) != null
+        fun isOwn(url: String): Boolean = url.startsWith("tima://") || linkKeyOf(url) != null || inviteIdOf(url) != null
 
-        /** Прежняя ссылка на сущность (§1.6, 2): нажатие открывает её страницу; с 296 — запасная, когда кода нет. */
-        fun entityLink(kind: EntityKind, id: String): String = "$ENTITY_SCHEME${kind.wire}/$id"
-
-        /** Вид и номер сущности из ссылки; не наша — `null`. */
+        /**
+         * Вид и номер сущности из прежней ссылки `tima://entity/…` — только чтобы открывались уже отправленные. Новых таких
+         * ссылок приложение не даёт (заказчик 2026-12-09: «старые ссылки поделиться убираем, они не нужны»).
+         */
         fun entityOf(url: String): Pair<EntityKind, String>? {
             if (!url.startsWith(ENTITY_SCHEME)) return null
             val parts = url.removePrefix(ENTITY_SCHEME).split('/')
@@ -88,30 +97,46 @@ interface EntityInvites {
         fun webLink(code: String): String = "$WEB_LINK$code"
 
         /**
-         * Код из ссылки на сущность: `https://tim-a.ru/e/<код>` (и `http`, и `www.`), `tima://e/<код>` — кнопка
-         * «Открыть в ТИМЕ» на странице сайта. Код — 8 знаков латиницы и цифр; иное — `null`.
+         * Что стоит в ссылке на сущность после `/e/`: адрес TIMA ([LINK_HOSTS], `http` и `https`) или `tima://e/` —
+         * кнопка «Открыть в TIMA» страницы сайта. Своя ссылка — значит открывается в приложении, а не в браузере
+         * (заказчик 2026-12-09: «если сайт TIMA и есть префикс — выдаём сущность, если нет такой — сообщение ошибку»):
+         * отдаётся что угодно непустое, годится ли оно — [validLinkKey]. Не наша ссылка или пусто — `null`.
          */
-        fun linkCodeOf(url: String): String? {
+        fun linkKeyOf(url: String): String? {
             val rest = url.trim().let { u ->
                 LINK_PREFIXES.firstOrNull { u.startsWith(it, ignoreCase = true) }?.let { u.substring(it.length) }
             } ?: return null
-            val code = rest.substringBefore('?').substringBefore('#').trimEnd('/')
-            return code.takeIf { it.length == LINK_CODE_LENGTH && it.all { c -> c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z' } }
+            return rest.substringBefore('?').substringBefore('#').trimEnd('/').takeIf { it.isNotEmpty() }
         }
+
+        /** Годится ли ключ ссылки: код (8 знаков латиницы и цифр) или имя сущности ([validName]). */
+        fun validLinkKey(key: String): Boolean =
+            (key.length == LINK_CODE_LENGTH && key.all { c -> c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z' }) || validName(key)
+
+        /**
+         * Имя сущности для ссылки (заказчик 2026-12-09: «имя от 15 символов как ник»): как ник человека — латиница,
+         * цифры, подчёркивание; короче 15 — в резерве; не длиннее 32. Занятость — без учёта регистра, решает сервер.
+         */
+        fun validName(name: String): Boolean =
+            name.length in NAME_MIN..NAME_MAX && name.all { c -> c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z' || c == '_' }
 
         const val INVITE_SCHEME: String = "tima://invite/"
         const val ENTITY_SCHEME: String = "tima://entity/"
 
         /** Домен ссылок — постоянный, отдельно от адреса сервера (заказчик 2026-12-09: «tim-a.ru — это верный адрес»). */
         const val LINK_HOST: String = "tim-a.ru"
+
+        /**
+         * Адреса TIMA, ссылки которых приложение открывает само (заказчик 2026-12-09: «он должен знать адреса тимы»).
+         * Тот же список — в фильтре ссылок `AndroidManifest.xml`; новый адрес дописывается в оба места.
+         */
+        val LINK_HOSTS: List<String> = listOf(LINK_HOST, "www.$LINK_HOST")
+        const val NAME_MIN: Int = 15
+        const val NAME_MAX: Int = 32
         const val WEB_LINK: String = "https://$LINK_HOST/e/"
         const val WEB_INVITE: String = "https://$LINK_HOST/i/"
         const val LINK_CODE_LENGTH: Int = 8
-        private val LINK_PREFIXES = listOf(
-            WEB_LINK, "http://$LINK_HOST/e/", "https://www.$LINK_HOST/e/", "http://www.$LINK_HOST/e/", "tima://e/",
-        )
-        private val INVITE_PREFIXES = listOf(
-            WEB_INVITE, "http://$LINK_HOST/i/", "https://www.$LINK_HOST/i/", "http://www.$LINK_HOST/i/", "tima://i/", INVITE_SCHEME,
-        )
+        private val LINK_PREFIXES = LINK_HOSTS.flatMap { h -> listOf("https://$h/e/", "http://$h/e/") } + "tima://e/"
+        private val INVITE_PREFIXES = LINK_HOSTS.flatMap { h -> listOf("https://$h/i/", "http://$h/i/") } + "tima://i/" + INVITE_SCHEME
     }
 }

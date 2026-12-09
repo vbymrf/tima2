@@ -28,7 +28,7 @@ class InvitesOverHttp(
     private val route: ServerRoute,
     private val client: HttpClient,
     private val token: () -> String,
-) : EntityInvites, EntitySecrecy {
+) : EntityInvites, EntitySecrecy, io.tima.domain.chat.EntityNames {
 
     private fun path(kind: EntityKind, id: String): String = when (kind) {
         EntityKind.Group -> "/api/v1/groups/$id"
@@ -369,10 +369,10 @@ class InvitesOverHttp(
     }
 
     /**
-     * Код ссылки на сущность (ПЛАН-(СЦ) §1.21): выданный раньше или новый. `null` — нет связи или сервер кодов ещё не
-     * знает (до выкатки 0097): тогда «Поделиться» даёт прежнюю ссылку `tima://entity/…`.
+     * Ключ ссылки на сущность (ПЛАН-(СЦ) §1.21): имя, если задано, иначе код (выданный раньше или новый). `null` — нет
+     * связи: «Поделиться» говорит об этом, прежних ссылок `tima://entity/…` больше нет (2026-12-09).
      */
-    suspend fun linkCode(kind: EntityKind, id: String): String? = try {
+    suspend fun linkKey(kind: EntityKind, id: String): String? = try {
         val r = client.post(route.api("/api/v1/links")) {
             header("Authorization", "Bearer ${token()}")
             contentType(ContentType.Application.Json)
@@ -381,21 +381,50 @@ class InvitesOverHttp(
                 put("id", JsonPrimitive(id))
             }.toString())
         }
-        if (r.status == HttpStatusCode.OK) (r.jsonBody()?.get("code") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } else null
+        if (r.status != HttpStatusCode.OK) null else r.jsonBody()?.let { o ->
+            (o["name"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                ?: (o["code"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        }
     } catch (_: Throwable) {
         null
     }
 
-    /** Сущность по коду ссылки: вид и номер; `null` — кода нет, сущность удалена или нет связи. */
-    suspend fun entityByCode(code: String): Pair<EntityKind, String>? = try {
-        val r = client.get(route.api("/api/v1/links/$code")) { header("Authorization", "Bearer ${token()}") }
-        if (r.status != HttpStatusCode.OK) null else r.jsonBody()?.let { o ->
-            val kind = (o["kind"] as? JsonPrimitive)?.content?.let { EntityKind.fromWire(it) }
-            val id = (o["entity_id"] as? JsonPrimitive)?.content
-            if (kind != null && !id.isNullOrBlank()) kind to id else null
+    /** Сущность по ключу ссылки (код или имя): нашлась, такой нет или нет связи. */
+    suspend fun entityByKey(key: String): LinkLookup = try {
+        val r = client.get(route.api("/api/v1/links/$key")) { header("Authorization", "Bearer ${token()}") }
+        when (r.status) {
+            HttpStatusCode.OK -> r.jsonBody()?.let { o ->
+                val kind = (o["kind"] as? JsonPrimitive)?.content?.let { EntityKind.fromWire(it) }
+                val id = (o["entity_id"] as? JsonPrimitive)?.content
+                if (kind != null && !id.isNullOrBlank()) LinkLookup.Found(kind, id) else null
+            } ?: LinkLookup.Missing
+            HttpStatusCode.NotFound -> LinkLookup.Missing
+            else -> LinkLookup.Offline
         }
     } catch (_: Throwable) {
-        null
+        LinkLookup.Offline
+    }
+
+    /** Свободно ли имя для ссылки: тот же запрос — 404 значит свободно. */
+    override suspend fun free(name: String): Boolean? = when (entityByKey(name)) {
+        LinkLookup.Missing -> true
+        is LinkLookup.Found -> false
+        LinkLookup.Offline -> null
+    }
+
+    /** Занять имя за сущностью (владелец, один раз). */
+    override suspend fun claim(kind: EntityKind, id: String, name: String): Boolean = try {
+        client.put(route.api("/api/v1/links/name")) {
+            header("Authorization", "Bearer ${token()}")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("kind", JsonPrimitive(kind.wire))
+                put("id", JsonPrimitive(id))
+                put("name", JsonPrimitive(name))
+            }.toString())
+        }.status == HttpStatusCode.OK
+    } catch (_: Throwable) {
+        false
     }
 
     /** Описания сущностей вида (ПЛАН-(ВС) 10–11): номер → описание; у кого описания нет и без связи — пусто. */
@@ -510,3 +539,10 @@ data class ChannelSubscribers(
     val banned: List<String> = emptyList(),
     val team: Boolean = true,
 )
+
+/** Что за ключом ссылки (ПЛАН-(СЦ) §1.21): сущность, «такой нет» или нет связи — окно ошибки различает два последних. */
+sealed interface LinkLookup {
+    data class Found(val kind: EntityKind, val id: String) : LinkLookup
+    data object Missing : LinkLookup
+    data object Offline : LinkLookup
+}

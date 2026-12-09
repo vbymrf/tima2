@@ -112,6 +112,20 @@ interface SociumWords {
 
     /** Последняя ячейка панели «Описания» (2026-12-09): лист остальных действий страницы. */
     val pageMore: String
+
+    /** Имя сущности для ссылки (ПЛАН-(СЦ) §1.21, 2026-12-09): поле мастера создания и его подсказки. */
+    val linkNameHint: String
+    val linkNameAbout: String
+    val linkNameBad: String
+    val linkNameTaken: String
+    val linkNameUnchecked: String
+
+    /** Ссылка TIMA, за которой ничего нет (2026-12-09), и «Поделиться» без связи. */
+    val linkMissingTitle: String
+    val linkMissing: String
+    val linkMissingAbout: String
+    val linkOffline: String
+    val shareOffline: String
     val threadPhoto: String
     val threadFile: String
     val threadEditor: String
@@ -408,6 +422,16 @@ object RussianSociumWords : SociumWords {
     override val settingsTitle = "Настройки"
     override val channelMore = "Ещё"
     override val pageMore = "Ещё"
+    override val linkNameHint = "Имя для ссылки — необязательно"
+    override val linkNameAbout = "Ссылка будет tim-a.ru/e/имя. От 15 до 32 знаков: латиница, цифры, «_». Задаётся один раз."
+    override val linkNameBad = "Имя для ссылки: от 15 до 32 знаков — латиница, цифры, «_»"
+    override val linkNameTaken = "Это имя для ссылки уже занято"
+    override val linkNameUnchecked = "Нет связи — не проверить, свободно ли имя для ссылки"
+    override val linkMissingTitle = "Ссылка"
+    override val linkMissing = "Такой ссылки в TIMA нет"
+    override val linkMissingAbout = "Проверьте адрес: после tim-a.ru/e/ стоит имя или код группы, канала или сообщества."
+    override val linkOffline = "Нет связи — ссылку не проверить"
+    override val shareOffline = "Нет связи — ссылку получить не удалось"
     override val threadPhoto = "Фото"
     override val threadFile = "Файл"
     override val threadEditor = "Редактор"
@@ -704,6 +728,16 @@ object EnglishSociumWords : SociumWords {
     override val settingsTitle = "Settings"
     override val channelMore = "More"
     override val pageMore = "More"
+    override val linkNameHint = "Link name — optional"
+    override val linkNameAbout = "The link will be tim-a.ru/e/name. 15 to 32 characters: Latin letters, digits, “_”. Set once."
+    override val linkNameBad = "Link name: 15 to 32 characters — Latin letters, digits, “_”"
+    override val linkNameTaken = "This link name is already taken"
+    override val linkNameUnchecked = "No connection — can't check whether the link name is free"
+    override val linkMissingTitle = "Link"
+    override val linkMissing = "There is no such link in TIMA"
+    override val linkMissingAbout = "Check the address: after tim-a.ru/e/ comes the name or code of a group, channel or community."
+    override val linkOffline = "No connection — can't check the link"
+    override val shareOffline = "No connection — couldn't get the link"
     override val threadPhoto = "Photo"
     override val threadFile = "File"
     override val threadEditor = "Editor"
@@ -996,6 +1030,16 @@ object SpanishSociumWords : SociumWords {
     override val settingsTitle = "Ajustes"
     override val channelMore = "Más"
     override val pageMore = "Más"
+    override val linkNameHint = "Nombre del enlace — opcional"
+    override val linkNameAbout = "El enlace será tim-a.ru/e/nombre. De 15 a 32 caracteres: letras latinas, cifras, «_». Se fija una vez."
+    override val linkNameBad = "Nombre del enlace: de 15 a 32 caracteres — letras latinas, cifras, «_»"
+    override val linkNameTaken = "Este nombre de enlace ya está ocupado"
+    override val linkNameUnchecked = "Sin conexión — no se puede comprobar si el nombre está libre"
+    override val linkMissingTitle = "Enlace"
+    override val linkMissing = "No existe ese enlace en TIMA"
+    override val linkMissingAbout = "Revise la dirección: tras tim-a.ru/e/ va el nombre o el código de un grupo, canal o comunidad."
+    override val linkOffline = "Sin conexión — no se puede comprobar el enlace"
+    override val shareOffline = "Sin conexión — no se pudo obtener el enlace"
     override val threadPhoto = "Foto"
     override val threadFile = "Archivo"
     override val threadEditor = "Editor"

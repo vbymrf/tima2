@@ -142,6 +142,8 @@ object PageTags {
     /** «Ещё» панели и лист под ней: «Написать», «Найти» (2026-12-09). */
     const val MORE = "page:more"
     const val MORE_LIST = "page:more-list"
+    /** Строка под панелью: «Поделиться» без связи (2026-12-09). */
+    const val NOTE = "page:note"
 }
 
 /**
@@ -190,6 +192,8 @@ fun EntityAboutTop(
     about: String? = null,
     /** Поле окна по бокам: полоса состояния выходит на него до краёв экрана. */
     bleed: Dp = TimaSpacing.about4,
+    /** Строка под панелью — что не вышло («Поделиться» без связи); `null` — строки нет. */
+    note: String? = null,
 ) {
     val w = Tima.words.socium
     val colors = Tima.colors
@@ -252,6 +256,7 @@ fun EntityAboutTop(
         )
         ProvidePlace(TextPlace.HEADERS) { ActionPanel(cells) }
         if (moreOpen) MoreList(rest) { moreOpen = false }
+        note?.let { io.tima.core.ui.Trouble(it, Modifier.testTag(PageTags.NOTE)) }
         if (showLevels != null) {
             Row(
                 Modifier.fillMaxWidth().clickable { onShowLevels(!showLevels) }.testTag(PageTags.LEVELS),

@@ -24,24 +24,38 @@ class EntityInvitesTest {
 
     @Test
     fun ссылка_на_сущность_туда_и_обратно() {
-        val url = EntityInvites.entityLink(EntityKind.Community, "c-7")
-        assertEquals("tima://entity/community/c-7", url)
+        // Новых таких ссылок нет (2026-12-09), но уже отправленные открываются.
+        val url = "tima://entity/community/c-7"
         assertEquals(EntityKind.Community to "c-7", EntityInvites.entityOf(url))
         assertNull(EntityInvites.entityOf("tima://entity/planet/x"), "неизвестный вид")
         assertNull(EntityInvites.entityOf("tima://entity/group/"), "без номера")
     }
 
     @Test
-    fun веб_ссылка_с_кодом_туда_и_обратно() {
+    fun веб_ссылка_с_кодом_или_именем() {
         val url = EntityInvites.webLink("Xk3f9QaB")
         assertEquals("https://tim-a.ru/e/Xk3f9QaB", url)
-        assertEquals("Xk3f9QaB", EntityInvites.linkCodeOf(url))
-        assertEquals("Xk3f9QaB", EntityInvites.linkCodeOf("http://www.tim-a.ru/e/Xk3f9QaB/?from=tg"), "www, http, хвост")
-        assertEquals("Xk3f9QaB", EntityInvites.linkCodeOf("tima://e/Xk3f9QaB"), "кнопка «Открыть в ТИМЕ» сайта")
-        assertNull(EntityInvites.linkCodeOf("https://tim-a.ru/e/short"), "короче восьми")
-        assertNull(EntityInvites.linkCodeOf("https://tim-a.ru/e/Xk3f9Qa!"), "не латиница и цифры")
-        assertNull(EntityInvites.linkCodeOf("https://tima-a.ru/e/Xk3f9QaB"), "чужой домен")
-        assertNull(EntityInvites.linkCodeOf("https://tim-a.ru/download"), "страница портала — не ссылка на сущность")
+        assertEquals("Xk3f9QaB", EntityInvites.linkKeyOf(url))
+        assertEquals("Xk3f9QaB", EntityInvites.linkKeyOf("http://www.tim-a.ru/e/Xk3f9QaB/?from=tg"), "www, http, хвост")
+        assertEquals("Xk3f9QaB", EntityInvites.linkKeyOf("tima://e/Xk3f9QaB"), "кнопка «Открыть в TIMA» сайта")
+        assertEquals("gorodskie_progulki", EntityInvites.linkKeyOf("https://tim-a.ru/e/gorodskie_progulki"), "имя")
+        // Своя ссылка с чем угодно после /e/ — открывается в приложении, а годится ли ключ — отдельно.
+        assertEquals("short", EntityInvites.linkKeyOf("https://tim-a.ru/e/short"))
+        assertEquals(false, EntityInvites.validLinkKey("short"), "не код и не имя — «такой ссылки нет»")
+        assertEquals(true, EntityInvites.validLinkKey("Xk3f9QaB"))
+        assertEquals(true, EntityInvites.validLinkKey("gorodskie_progulki"))
+        assertNull(EntityInvites.linkKeyOf("https://tim-a.ru/e/"), "пусто")
+        assertNull(EntityInvites.linkKeyOf("https://tima-a.ru/e/Xk3f9QaB"), "чужой домен")
+        assertNull(EntityInvites.linkKeyOf("https://tim-a.ru/download"), "страница портала — не ссылка на сущность")
+    }
+
+    @Test
+    fun имя_сущности_как_ник_от_15_до_32() {
+        assertEquals(true, EntityInvites.validName("gorodskie_progulki"))
+        assertEquals(false, EntityInvites.validName("progulki"), "короче 15 — в резерве")
+        assertEquals(false, EntityInvites.validName("gorodskie-progulki"), "дефис — нет")
+        assertEquals(false, EntityInvites.validName("городские_прогулки"), "кириллица — нет")
+        assertEquals(false, EntityInvites.validName("a".repeat(33)), "длиннее 32")
     }
 
     @Test

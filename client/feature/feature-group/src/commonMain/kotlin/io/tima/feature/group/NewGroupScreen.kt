@@ -97,6 +97,8 @@ fun NewGroupScreen(
     onComments: (Boolean) -> Unit = {},
     /** «Секретная» (ПЛАН-(СЦ) СЦ2); `null` — галочки нет. */
     onSecret: ((Boolean) -> Unit)? = null,
+    /** Имя для ссылки (ПЛАН-(СЦ) §1.21); `null` — поля нет. */
+    onLinkName: ((String) -> Unit)? = null,
     /** Сообщество: отметить или снять элемент на шаге «что вносим». */
     onItem: (CommunityItem) -> Unit = {},
 ) {
@@ -130,6 +132,7 @@ fun NewGroupScreen(
                         NamingStep(
                             state, onTitle, onDescription, onNumber, onCountryCode, onAddNumber, onRemoveNumber,
                             onShelf = onShelf, onNewShelf = onNewShelf, onCreateShelf = onCreateShelf,
+                            onLinkName = onLinkName,
                         )
                         if (onSecret != null) SecretLine(state.secret, onSecret)
                     }
@@ -396,11 +399,21 @@ private fun NamingStep(
     onShelf: ((String) -> Unit)? = null,
     onNewShelf: (String) -> Unit = {},
     onCreateShelf: () -> Unit = {},
+    onLinkName: ((String) -> Unit)? = null,
 ) {
     val words = Tima.words.wizard
     Caption(words.naming, fontSize = TimaType.sz2, weight = FontWeight.ExtraBold)
     Field(value = state.title, onChange = onTitle, modifier = Modifier.testTag(WizardTags.TITLE), hint = words.groupName, sentences = true)
     Field(value = state.description, onChange = onDescription, modifier = Modifier.testTag(WizardTags.DESCRIPTION), hint = words.descriptionAbout, sentences = true)
+    // Имя для ссылки (ПЛАН-(СЦ) §1.21, заказчик 2026-12-09: «имя от 15 символов как ник при создании сущности»):
+    // необязательно; tim-a.ru/e/имя. Неверное — подсказка красным сразу, занятое — при «Создать».
+    onLinkName?.let { change ->
+        val socium = Tima.words.socium
+        Field(value = state.linkName, onChange = change, modifier = Modifier.testTag(WizardTags.LINK_NAME), hint = socium.linkNameHint)
+        val bad = state.linkName.isNotEmpty() && !io.tima.domain.chat.EntityInvites.validName(state.linkName)
+        // Пока набирают — строкой, а не блоком беды: «Не получилось» посреди набора читалось бы как отказ.
+        if (bad) Caption(socium.linkNameBad, fontSize = TimaType.sz5, color = Tima.colors.alarm) else Secondary(socium.linkNameAbout)
+    }
 
     // Раздел — здесь же, на шаге имени (Р5): человек называет вещь и говорит, куда её
     // положить, одним движением. «Общий» первым; заведённые разделы; поле для нового.
@@ -615,6 +628,8 @@ object WizardTags {
     const val BRING = "wizard:bring"
     const val TITLE = "wizard:title"
     const val DESCRIPTION = "wizard:description"
+    /** Имя для ссылки (2026-12-09). */
+    const val LINK_NAME = "wizard:link-name"
     const val NUMBER = "wizard:number"
     const val ADD_NUMBER = "wizard:add-number"
 

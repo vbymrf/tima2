@@ -40,7 +40,7 @@ object LinkTaps {
 
     /** Ссылка на сущность с кодом и приглашение на tim-a.ru — наши; остальное платформа сюда не отдаёт. */
     fun accepts(url: String): Boolean =
-        io.tima.domain.chat.EntityInvites.linkCodeOf(url) != null || io.tima.domain.chat.EntityInvites.inviteIdOf(url) != null
+        io.tima.domain.chat.EntityInvites.linkKeyOf(url) != null || io.tima.domain.chat.EntityInvites.inviteIdOf(url) != null
 }
 
 /**

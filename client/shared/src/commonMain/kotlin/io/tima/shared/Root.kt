@@ -3607,19 +3607,36 @@ private fun App(
     val timaLink: (String) -> Boolean = { url ->
         val invite = io.tima.domain.chat.EntityInvites.inviteIdOf(url)
         val entity = io.tima.domain.chat.EntityInvites.entityOf(url)
-        // Ссылка с кодом `https://tim-a.ru/e/<код>` (ПЛАН-(СЦ) §1.21): что за кодом — спрашиваем сервер, дальше тем же путём.
-        val code = io.tima.domain.chat.EntityInvites.linkCodeOf(url)
+        // Ссылка TIMA `…/e/<код или имя>` (ПЛАН-(СЦ) §1.21): своя — в браузер не уходит. Что за ключом — спрашиваем сервер;
+        // нет такого (или ключ не код и не имя) — окно «Такой ссылки нет», нет связи — оно же со словами про связь.
+        val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
         when {
             invite != null -> { where = Where.Invite(invite); true }
             entity != null -> {
                 openEntity(entity.first, entity.second)
                 true
             }
-            code != null -> {
+            key != null && !io.tima.domain.chat.EntityInvites.validLinkKey(key) -> {
+                Journal.note(LogCode.NAV, "ссылка на сущность", "итог" to "не код и не имя")
+                where = Where.LinkMissing(url, offline = false)
+                true
+            }
+            key != null -> {
                 scope.launch {
-                    val found = network.invites.entityByCode(code)
-                    Journal.note(LogCode.NAV, "ссылка на сущность с кодом", "итог" to (found?.first?.wire ?: "не найдена"))
-                    found?.let { (kind, id) -> openEntity(kind, id) }
+                    when (val found = network.invites.entityByKey(key)) {
+                        is io.tima.core.network.LinkLookup.Found -> {
+                            Journal.note(LogCode.NAV, "ссылка на сущность", "итог" to found.kind.wire)
+                            openEntity(found.kind, found.id)
+                        }
+                        io.tima.core.network.LinkLookup.Missing -> {
+                            Journal.note(LogCode.NAV, "ссылка на сущность", "итог" to "не найдена")
+                            where = Where.LinkMissing(url, offline = false)
+                        }
+                        io.tima.core.network.LinkLookup.Offline -> {
+                            Journal.note(LogCode.NAV, "ссылка на сущность", "итог" to "нет связи")
+                            where = Where.LinkMissing(url, offline = true)
+                        }
+                    }
                 }
                 true
             }
@@ -5261,6 +5278,12 @@ private fun App(
                 }
             }
 
+            is Where.LinkMissing -> {
+                {
+                    io.tima.feature.group.LinkMissingScreen(current.link, current.offline, onBack = { where = Where.Nothing })
+                }
+            }
+
             is Where.Community -> {
                 {
                     val store = remember(current) {
@@ -5451,6 +5474,9 @@ private fun App(
                                 network.invites.abouts(k, listOf(id))[id]?.let { pageAbout = it }
                             }
                             val muted = "$kind:$id" in mutedAll
+                            // «Поделиться» без связи — строка под панелью (2026-12-09).
+                            var shareTrouble by remember(kind, id) { mutableStateOf<String?>(null) }
+                            val shareOfflineText = Tima.words.socium.shareOffline
                             // Переписка с сущностью (СЦ16): заблокирована мной — пузырь говорит об этом.
                             var threadBlocked by remember(kind, id) { mutableStateOf(false) }
                             LaunchedEffect(kind, id) {
@@ -5499,9 +5525,9 @@ private fun App(
                                 },
                                 // «Написать» — любой, кто видит страницу (§1.9, 3); у элемента сообщества — лента сообщества.
                                 onWrite = { where = Where.Thread(kind, id, shownTitle) },
-                                // «Поделиться» — у публичных несекретных (§1.6, 2; §1.8, 3): ссылка на сущность. С 296 —
-                                // https://tim-a.ru/e/<код> (ПЛАН-(СЦ) §1.21): код с сервера; сервер его ещё не знает или нет
-                                // связи — прежняя tima://entity/…, чтобы кнопка не молчала.
+                                // «Поделиться» — у публичных несекретных (§1.6, 2; §1.8, 3): ссылка на сущность
+                                // https://tim-a.ru/e/<имя или код> (ПЛАН-(СЦ) §1.21). Прежних tima://entity/… нет (заказчик
+                                // 2026-12-09: «они не нужны»): нет связи — так и сказано под панелью.
                                 // Закрытым и секретным — тем, кто внутри или в команде (заказчик 2026-12-09: «Поделиться
                                 // показывать, если подписан / владелец закрытым и секретным»).
                                 onShare = typeOf(kind, id).takeIf {
@@ -5509,16 +5535,16 @@ private fun App(
                                 }?.let { t ->
                                     {
                                         scope.launch {
-                                            val code = network.invites.linkCode(t.kind, id)
-                                            Journal.note(LogCode.NAV, "поделиться сущностью", "вид" to kind, "ссылка" to if (code != null) "код" else "прежняя")
-                                            val link = code?.let { io.tima.domain.chat.EntityInvites.webLink(it) }
-                                                ?: io.tima.domain.chat.EntityInvites.entityLink(t.kind, id)
-                                            invite.share(shownTitle + "\n" + link)
+                                            val key = network.invites.linkKey(t.kind, id)
+                                            Journal.note(LogCode.NAV, "поделиться сущностью", "вид" to kind, "ссылка" to if (key != null) "есть" else "нет связи")
+                                            shareTrouble = if (key == null) shareOfflineText else null
+                                            key?.let { invite.share(shownTitle + "\n" + io.tima.domain.chat.EntityInvites.webLink(it)) }
                                         }
                                     }
                                 },
                                 count = pageCount?.let { n -> if (kind == "group") Tima.words.socium.membersCount(n) else Tima.words.socium.subscribersCount(n) },
                                 about = pageAbout,
+                                note = shareTrouble,
                                 extra = if (kind == "community" && voice != null) {
                                     {
                                         var rooms by remember(id) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>>(emptyList()) }

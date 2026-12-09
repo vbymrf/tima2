@@ -1635,6 +1635,8 @@ internal fun NewGroup(
             linkable = { social.communities.linkable() },
             // «Секретная» — сразу после рождения (ПЛАН-(СЦ) СЦ2).
             secrecy = social.invites,
+            // Имя для ссылки — проверяется до, занимается сразу после рождения (ПЛАН-(СЦ) §1.21).
+            names = social.invites,
         )
     }
     val state by store.state.collectAsState()
@@ -1681,6 +1683,7 @@ internal fun NewGroup(
         onCatalogue = store::choseCatalogue,
         onComments = store::choseComments,
         onSecret = store::choseSecret,
+        onLinkName = if (store.namesAllowed) store::changedLinkName else null,
         onItem = store::choseItem,
         // «Назад» с первого шага закрывает мастер, с остальных — шаг назад: человек,
         // ошибшийся на третьем шаге, не должен начинать заново.

@@ -193,6 +193,62 @@ class NewGroupStoreTest {
         assertNotNull(secret.state.value.created, "группа создана")
     }
 
+    @Test
+    fun имя_для_ссылки_проверяется_до_создания_и_занимается_после() = runTest {
+        // ПЛАН-(СЦ) §1.21, заказчик 2026-12-09: «имя от 15 символов как ник при создании сущности».
+        val claimed = mutableListOf<String>()
+        var free: Boolean? = false
+        val names = object : io.tima.domain.chat.EntityNames {
+            override suspend fun free(name: String) = free
+            override suspend fun claim(kind: io.tima.domain.chat.EntityKind, id: String, name: String): Boolean {
+                claimed += "${kind.wire}:$id:$name"
+                return true
+            }
+        }
+        val groups = FakeGroups()
+        val store = NewGroupStore(CreateGroupChat(groups, Directory, EntryMemorable()), scope = this, names = names)
+        assertTrue(store.namesAllowed)
+        store.changedTitle("Прогулки")
+
+        store.changedLinkName("progulki")
+        store.create()
+        runCurrent()
+        assertEquals(0, groups.creations, "короче 15 — не создаём")
+        assertNotNull(store.state.value.trouble)
+
+        store.changedLinkName("gorodskie_progulki")
+        store.create()
+        runCurrent()
+        assertEquals(0, groups.creations, "занято — не создаём")
+        assertNotNull(store.state.value.trouble)
+
+        free = null
+        store.create()
+        runCurrent()
+        assertEquals(0, groups.creations, "не узнали, свободно ли, — не создаём")
+
+        free = true
+        store.create()
+        runCurrent()
+        assertEquals(1, groups.creations)
+        assertEquals(listOf("group:gggggggg-0000-0000-0000-000000000001:gorodskie_progulki"), claimed)
+    }
+
+    @Test
+    fun без_имени_создаётся_как_прежде() = runTest {
+        val claimed = mutableListOf<String>()
+        val names = object : io.tima.domain.chat.EntityNames {
+            override suspend fun free(name: String): Boolean? = error("без имени не спрашиваем")
+            override suspend fun claim(kind: io.tima.domain.chat.EntityKind, id: String, name: String): Boolean { claimed += name; return true }
+        }
+        val store = NewGroupStore(CreateGroupChat(FakeGroups(), Directory, EntryMemorable()), scope = this, names = names)
+        store.changedTitle("Поход")
+        store.create()
+        runCurrent()
+        assertNotNull(store.state.value.created)
+        assertTrue(claimed.isEmpty())
+    }
+
     private fun store(scope: TestScope, network: FakeGroups = FakeGroups()) =
         NewGroupStore(CreateGroupChat(network, Directory, EntryMemorable()), scope = scope)
 

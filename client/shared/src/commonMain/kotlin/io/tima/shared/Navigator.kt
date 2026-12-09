@@ -265,7 +265,7 @@ internal val Where.jump: Long?
  */
 internal val Where.transient: Boolean
     get() = this == Where.New || this == Where.NewGroup || this == Where.NewVirtual ||
-        this is Where.Link || this is Where.Certify || this is Where.Transfer
+        this is Where.Link || this is Where.Certify || this is Where.Transfer || this is Where.LinkMissing
 
 /**
  * Свайп между окнами внутри сущности (ПЛАН-(МП) М21, заказчик 2026-11-20): из открытой переписки, страницы, сообщества
@@ -383,6 +383,9 @@ internal sealed interface Where {
 
     /** Приглашение в сущность (ПЛАН-(СЦ) СЦ2): карточка в личной переписке → «Принять / Отказаться». */
     data class Invite(val inviteId: String) : Where
+
+    /** Ссылка TIMA, за которой ничего нет, или не узнали — нет связи (ПЛАН-(СЦ) §1.21, 2026-12-09). Не хранится. */
+    data class LinkMissing(val link: String, val offline: Boolean) : Where
 
     /** Передача владения сущностью (ПЛАН-(СЦ) §6.4, СЦ11): владельцу — «Передать», принимающему — «Принять». */
     data class Ownership(val kind: String, val id: String, val title: String) : Where
@@ -504,6 +507,7 @@ internal fun whereCode(where: Where): String = when (where) {
     is Where.Comments -> "comments"
     is Where.Community -> "community"
     is Where.Invite -> "invite"
+    is Where.LinkMissing -> "link.missing"
     is Where.Ownership -> "ownership"
     is Where.Manage -> "manage"
     is Where.ManageMain -> "manage.main"
