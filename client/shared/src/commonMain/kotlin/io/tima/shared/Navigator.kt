@@ -248,13 +248,14 @@ internal fun Where.sameAs(other: Where): Boolean = when (this) {
 }
 
 /**
- * К какому сообщению открыто окно — переписка или лента канала; `null` — без перехода. Возврат к родителю с ним
+ * К какому сообщению открыто окно — переписка, лента канала или «Описание»; `null` — без перехода. Возврат к родителю с ним
  * заменяет родителя: иначе прежнее звено открылось бы там, где было, а не на сообщении.
  */
 internal val Where.jump: Long?
     get() = when (this) {
         is Where.Chat -> jumpTo
         is Where.ChannelFeed -> jumpTo
+        is Where.Showcase -> jumpTo
         else -> null
     }
 
@@ -414,7 +415,7 @@ internal sealed interface Where {
      * Окно «Описание» — сообщения уровня 0 группы, канала, сообщества (ПЛАН-(ЗО) ЗО4). Открывается
      * аватаром в разделах и текстом шапки; забирается при каждом открытии и нигде не хранится.
      */
-    data class Showcase(val kind: String, val id: String, val title: String) : Where
+    data class Showcase(val kind: String, val id: String, val title: String, val jumpTo: Long? = null) : Where
 
     /**
      * Разговор под записью (ADR-0024).

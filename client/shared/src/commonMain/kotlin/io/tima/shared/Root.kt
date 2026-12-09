@@ -5366,6 +5366,27 @@ private fun App(
                             where = Where.Comments(current.id, line.serverId, kind = current.kind, fromShowcase = true)
                         },
                         tabs = { pageTabBar(current.kind, current.id, shownTitle, io.tima.feature.group.PageTab.About) },
+                        jumpTo = current.jumpTo,
+                        // Шапка — туда же, куда строка сущности в «Социуме» (заказчик 2026-12-09: «из описания попасть туда
+                        // нельзя никак»): группа — переписка, канал — лента, сообщество — его страница. Группа — только
+                        // участнику, закрытый канал — подписчику: остальным там ничего не покажут. Под «Описанием» уже
+                        // есть это место — навигатор возвращает к нему, цепочка не растёт.
+                        onHeader = when (current.kind) {
+                            "group" -> if (insideOf("group", current.id)) ({
+                                Journal.note(LogCode.NAV, "описание: шапка", "к" to "переписке")
+                                where = Where.Chat(current.id, shownTitle)
+                            }) else null
+                            "channel" -> if (insideOf("channel", current.id) ||
+                                typeOf("channel", current.id).reach == io.tima.domain.chat.EntityReach.Public
+                            ) ({
+                                Journal.note(LogCode.NAV, "описание: шапка", "к" to "ленте")
+                                where = Where.ChannelFeed(current.id, shownTitle)
+                            }) else null
+                            else -> ({
+                                Journal.note(LogCode.NAV, "описание: шапка", "к" to "сообществу")
+                                where = Where.Community(current.id)
+                            })
+                        },
                         top = {
                             val kind = current.kind
                             val id = current.id
@@ -5773,7 +5794,7 @@ private fun App(
                             val toFeed = current.kind == "channel" && !current.fromShowcase
                             Journal.note(LogCode.NAV, "комментарии: шапка", "к" to if (toFeed) "ленте" else "описанию")
                             where = if (toFeed) Where.ChannelFeed(current.channelId, name, jumpTo = current.postId)
-                            else Where.Showcase(current.kind, current.channelId, name)
+                            else Where.Showcase(current.kind, current.channelId, name, jumpTo = current.postId)
                         },
                         avatarPicture = entityAvatars["${current.kind}:${current.channelId}"]?.let { "tima-media://$it" },
                         myId = session.userId,

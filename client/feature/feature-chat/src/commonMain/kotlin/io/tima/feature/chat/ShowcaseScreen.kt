@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,10 +85,49 @@ fun ShowcaseScreen(
      * «Комментарии к описанию»; `null` — нажатие открывает сообщение одно, как прежде.
      */
     onComments: ((ShowcaseLine) -> Unit)? = null,
+    /**
+     * Открыто к сообщению (заказчик 2026-12-09: шапка комментариев → «Описание» на нём): прокрутка к нему и короткая
+     * подсветка; среди показанных его нет (суперсообщение стоит одно) — сообщение одно. `null` — с начала.
+     */
+    jumpTo: Long? = null,
+    /** Нажатие на шапку — в переписку сущности, к её сообщениям (заказчик 2026-12-09); `null` — шапка не нажимается. */
+    onHeader: (() -> Unit)? = null,
 ) {
     val w = Tima.words.showcase
     var single by remember { mutableStateOf<Long?>(null) }
     val page = state.page
+    val scroll = rememberScrollState()
+    // Где каждое сообщение в прокрутке — по номеру; подсвеченное — то, к которому пришли.
+    val spots = remember { mutableStateMapOf<Long, Int>() }
+    var arrived by remember(jumpTo) { mutableStateOf(jumpTo == null) }
+    var lit by remember(jumpTo) { mutableStateOf<Long?>(null) }
+    val margin = with(LocalDensity.current) { TimaSpacing.about3.roundToPx() }
+    LaunchedEffect(jumpTo, page, jumpTo?.let { spots[it] }) {
+        val target = jumpTo
+        if (arrived || target == null || page == null) return@LaunchedEffect
+        val shown = when (val view = page.view()) {
+            is ShowcaseView.Super -> listOf(view.line)
+            is ShowcaseView.Feed -> view.lines
+            is ShowcaseView.List -> view.lines
+            ShowcaseView.Empty -> emptyList()
+        }
+        if (shown.none { it.serverId == target }) {
+            arrived = true
+            if (page.line(target) != null) single = target
+            return@LaunchedEffect
+        }
+        val y = spots[target] ?: return@LaunchedEffect
+        arrived = true
+        lit = target
+        scroll.animateScrollTo((y - margin).coerceAtLeast(0))
+        kotlinx.coroutines.delay(LIT_MS)
+        lit = null
+    }
+    val litColor = Tima.colors.text.copy(alpha = 0.06f)
+    val spot: (ShowcaseLine) -> Modifier = { line ->
+        Modifier.onGloballyPositioned { spots[line.serverId] = it.positionInParent().y.toInt() }
+            .then(if (lit == line.serverId) Modifier.background(litColor, RoundedCornerShape(8.dp)) else Modifier)
+    }
     // Подкладка и переход внутри описания — по его же сообщениям: «Продолжить чтение» открывает
     // сообщение одно, без ленты.
     val quoteLook: (String, String, Long) -> QuoteLook = { _, _, number ->
@@ -100,6 +145,7 @@ fun ShowcaseScreen(
             onBack = { if (single != null) single = null else onBack() },
             avatar = title.take(2).uppercase(),
             avatarPicture = avatarPicture,
+            onPerson = onHeader,
         )
         if (single == null) tabs?.invoke()
         // «Описание целиком» (§1.18, 11): подкладки суперсообщения — без обрезки по строкам.
@@ -111,7 +157,7 @@ fun ShowcaseScreen(
             LocalRefWhole provides whole,
         ) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(TimaSpacing.about4),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(TimaSpacing.about4),
                 verticalArrangement = Arrangement.spacedBy(TimaSpacing.about4),
             ) {
                 val shown = single?.let { page?.line(it) }
@@ -124,17 +170,17 @@ fun ShowcaseScreen(
                         // Сообщений уровня 0 нет — под чертой пусто: «Описания пока нет» спорило с описанием сущности
                         // над пузырями (заказчик 2026-11-24: «убери надпись совсем»).
                         ShowcaseView.Empty -> Unit
-                        is ShowcaseView.Super -> Box(if (onComments != null) Modifier.clickable { onComments(view.line) } else Modifier) { Whole(view.line) }
+                        is ShowcaseView.Super -> Box(spot(view.line).then(if (onComments != null) Modifier.clickable { onComments(view.line) } else Modifier)) { Whole(view.line) }
                         // Между сообщениями уровня 0 — разделитель (СЦ28, §1.13, 8).
                         is ShowcaseView.Feed -> view.lines.forEachIndexed { i, it ->
                             if (i > 0) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Tima.colors.line))
-                            Box(if (onComments != null) Modifier.clickable { onComments(it) } else Modifier) { Whole(it) }
+                            Box(spot(it).then(if (onComments != null) Modifier.clickable { onComments(it) } else Modifier)) { Whole(it) }
                         }
                         // Больше трёх — списком (§1.18, 11): целиком или обрезкой; обрезка — с полным оформлением (выделение,
                         // заголовки, картинки), а не простым текстом; нажатие — сообщение целиком или его комментарии.
                         is ShowcaseView.List -> view.lines.forEachIndexed { i, line ->
                             if (i > 0) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(1.dp).background(Tima.colors.line))
-                            Box(Modifier.fillMaxWidth().clickable { tap(line) }) {
+                            Box(spot(line).fillMaxWidth().clickable { tap(line) }) {
                                 if (whole) Whole(line) else Clipped(line)
                             }
                         }
@@ -170,6 +216,9 @@ private fun Clipped(line: ShowcaseLine) {
         )
     }
 }
+
+/** Сколько держится подсветка сообщения, к которому пришли. */
+private const val LIT_MS = 1600L
 
 /** Высота сообщения обрезкой — около трёх строк текста. */
 private val CLIPPED_HEIGHT = 84.dp

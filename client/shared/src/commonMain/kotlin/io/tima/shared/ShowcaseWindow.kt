@@ -47,6 +47,10 @@ internal fun ShowcaseWindow(
     top: (@Composable () -> Unit)? = null,
     /** Комментарии и оценка сообщения «Описания» (ПЛАН-(СЦ) §1.18, 11) — когда у сущности они включены. */
     onComments: ((io.tima.domain.chat.ShowcaseLine, io.tima.domain.chat.ShowcaseExtra?) -> Unit)? = null,
+    /** Открыто к сообщению — прокрутка к нему (заказчик 2026-12-09); `null` — с начала. */
+    jumpTo: Long? = null,
+    /** Шапка — в переписку сущности; `null` — не нажимается. */
+    onHeader: (() -> Unit)? = null,
 ) {
     var state by remember(of) { mutableStateOf(ShowcaseState()) }
     var reload by remember(of) { mutableIntStateOf(0) }
@@ -106,5 +110,7 @@ internal fun ShowcaseWindow(
         // Суперсообщение и уровень 0 пишутся из «Управление → Сообщения» (ПЛАН-(СЦ) СЦ18, §1.10, 6): здесь — только показ.
         onSuper = null,
         onComments = if (page?.settings?.comments == true && onComments != null) ({ line -> onComments(line, page.extras[line.serverId]) }) else null,
+        jumpTo = jumpTo,
+        onHeader = onHeader,
     )
 }

@@ -97,6 +97,26 @@ class NavigatorTest {
     }
 
     @Test
+    fun шапка_комментариев_описания_возвращает_в_описание_на_сообщение() {
+        // Заказчик 2026-12-09: «Сделай переход к сообщению в Описании». Описание под окном — возврат к нему, на сообщение.
+        val nav = Navigator(mutableStateOf(Window.Social))
+        nav.open(Where.Showcase("group", "g", "gruppa"))
+        nav.open(Where.Comments("g", 127, kind = "group", fromShowcase = true))
+        nav.open(Where.Showcase("group", "g", "gruppa", jumpTo = 127))
+        assertEquals(listOf<Where>(Where.Showcase("group", "g", "gruppa", jumpTo = 127)), nav.chain())
+    }
+
+    @Test
+    fun шапка_описания_ведёт_в_переписку_а_круг_срезается() {
+        // Заказчик 2026-12-09: шапка «Описания» — в переписку сущности. Переписка → аватар → «Описание» → шапка: возврат.
+        val nav = Navigator(mutableStateOf(Window.Social))
+        nav.open(Where.Chat("g", "gruppa"))
+        nav.open(Where.Showcase("group", "g", "gruppa"))
+        nav.open(Where.Chat("g", "gruppa"))
+        assertEquals(listOf<Where>(Where.Chat("g", "gruppa")), nav.chain())
+    }
+
+    @Test
     fun шапка_ветки_группы_ведёт_на_корень_в_той_же_переписке() {
         val nav = Navigator(mutableStateOf(Window.Social))
         nav.open(Where.Chat("g", "gruppa"))
