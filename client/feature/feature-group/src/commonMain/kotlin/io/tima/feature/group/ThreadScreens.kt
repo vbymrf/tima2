@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +56,9 @@ object ThreadTags {
     const val ROW = "answers:row"
     /** Строка «Ответ на ваш комментарий» (ПЛАН-(КВ)). */
     const val REPLY = "answers:reply"
+    /** Значки «к чему строка» (2026-12-09): комментарии и переписка. */
+    const val BADGE_COMMENTS = "answers:badge.comments"
+    const val BADGE_THREAD = "answers:badge.thread"
     const val INPUT = "thread:input"
     const val SEND = "thread:send"
     const val APPEAL = "appeals:row"
@@ -72,17 +76,16 @@ enum class AnswersSection(val tag: String) {
     Threads("answers:section:threads"),
 }
 
-/** Ответы под одним сообщением сущности — одной строкой (1а): последний ответ, сколько всего, сколько новых. */
+/** Ответы в одной сущности — одной строкой (2026-12-09): последний ответ, сколько всего, сколько новых. */
 data class ReplyGroup(val last: io.tima.domain.chat.CommentReplyRow, val count: Int, val fresh: Int)
 
 /**
- * Свести ответы по сообщению сущности (заказчик 2026-12-09: «если пришло от сущности от одного сообщения с
- * комментариями — старое убираем вместо нового, ставим цифру»): строка на сообщение, наверху — где ответили позже
- * всех. Новые — пришедшие позже [seenMs] («Ответы просмотрены до», хранится на устройстве); считает телефон, сервер
- * отдаёт те же ответы, что и прежде.
+ * Свести ответы по сущности (заказчик 2026-12-09: «нужно иметь одну запись на сущность в списке Общение Ответы для
+ * комментариев, но при нажатии отобразить всё, что есть»; прежде — строка на сообщение): наверху — где ответили позже
+ * всех. Новые — пришедшие позже [seenMs] («Ответы просмотрены до», хранится на устройстве); считает телефон.
  */
 fun groupReplies(replies: List<io.tima.domain.chat.CommentReplyRow>, seenMs: Long): List<ReplyGroup> =
-    replies.groupBy { Triple(it.kind, it.entityId, it.messageId) }.values
+    replies.groupBy { it.kind to it.entityId }.values
         .map { list -> ReplyGroup(list.maxBy { it.atMs }, list.size, list.count { it.atMs > seenMs }) }
         .sortedByDescending { it.last.atMs }
 
@@ -160,7 +163,7 @@ fun AnswersList(
         LazyColumn(Modifier.fillMaxSize()) {
             items(items, key = { item ->
                 when (item) {
-                    is AnswerItem.Reply -> item.group.last.let { "reply:" + it.kind + ":" + it.entityId + ":" + it.messageId }
+                    is AnswerItem.Reply -> item.group.last.let { "reply:" + it.kind + ":" + it.entityId }
                     is AnswerItem.Thread -> "thread:" + item.row.kind.wire + ":" + item.row.entityId
                 }
             }) { item ->
@@ -180,6 +183,8 @@ fun AnswersList(
                             look = RowLook(about = about, atMs = r.atMs, time = time(r.atMs), fresh = g.fresh),
                             onClick = { onReply(r) },
                             modifier = Modifier.testTag(ThreadTags.REPLY),
+                            // К чему строка (2026-12-09): комментарии — значком на подложке, чтобы не слиться со значком вида.
+                            lead = { SourceBadge(GLYPH_COMMENTS, ThreadTags.BADGE_COMMENTS) },
                             avatar = {
                                 val title = replyTitle(r)
                                 AnswerAvatar(title, picture(r.kind, r.entityId), onPage?.let { open -> { open(r.kind, r.entityId, title) } })
@@ -188,8 +193,10 @@ fun AnswersList(
                     }
                     is AnswerItem.Thread -> {
                         val row = item.row
-                        // Подпись переписки (2026-12-09): «Переписка · последнее сообщение» — отличить от ответов.
-                        val about = w.answersThread + row.preview.trim().let { if (it.isEmpty()) "" else " · $it" }
+                        // Подпись переписки (2026-12-09): «Переписка: последнее сообщение»; последнее моё — не текст, а
+                        // «наше сообщение».
+                        val last = if (row.lastMine) w.answersOurs else row.preview.trim()
+                        val about = w.answersThread + if (last.isEmpty()) "" else ": $last"
                         EntityRow(
                             title = row.title,
                             type = type(row.kind.wire, row.entityId) ?: EntityType(row.kind, EntityReach.Public),
@@ -198,6 +205,8 @@ fun AnswersList(
                                 fresh = row.unread, muted = row.state != io.tima.domain.chat.ThreadState.On),
                             onClick = { onOpen(row) },
                             modifier = Modifier.testTag(ThreadTags.ROW),
+                            // Переписка — человечком, как окно «Страница» в панели перехода.
+                            lead = { SourceBadge(GLYPH_THREAD, ThreadTags.BADGE_THREAD) },
                             avatar = {
                                 AnswerAvatar(row.title, picture(row.kind.wire, row.entityId), onPage?.let { open -> { open(row.kind.wire, row.entityId, row.title) } })
                             },
@@ -238,6 +247,18 @@ private fun AnswersSections(current: AnswersSection, counts: Map<AnswersSection,
         }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Tima.colors.line))
+}
+
+private const val GLYPH_COMMENTS = "💬"
+private const val GLYPH_THREAD = "👤"
+
+/** Значок «к чему строка» в «Ответах»: на салатовой подложке — иначе сливался бы со значком вида сущности. */
+@Composable
+private fun SourceBadge(glyph: String, tag: String) {
+    Box(
+        Modifier.size(24.dp).background(Tima.colors.softAccent, RoundedCornerShape(7.dp)).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Caption(glyph, fontSize = TimaType.sz6) }
 }
 
 /** Аватар строки «Ответов» — как в «Социуме»: картинка сущности, нажатие — её страница (метка та же). */

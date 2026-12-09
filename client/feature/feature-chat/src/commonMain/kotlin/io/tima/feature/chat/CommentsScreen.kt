@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -115,6 +116,13 @@ fun CommentsScreen(
     onCloseTrouble: () -> Unit = {},
     /** Плашка с оценками основного сообщения — под шапкой. */
     top: (@Composable () -> Unit)? = null,
+    /**
+     * К этому комментарию (заказчик 2026-12-09: «переход точно такой же, как по указателю… если он вложен — раскрываем
+     * ответы и так же подсвечивается»): [focusThread] — комментарий верхнего уровня, чьё вложение раскрыть; 0 — не нужно
+     * или неизвестно. `null` — без перехода.
+     */
+    focus: Long? = null,
+    focusThread: Long = 0,
 ) {
     val colors = Tima.colors
     val words = Tima.words
@@ -159,6 +167,31 @@ fun CommentsScreen(
                 // состояния не меняет, и кнопка на полосе не перерисовалась бы, пока не прокрутят.
                 var viewport by remember { mutableStateOf<Placed?>(null) }
                 val nests = remember { mutableStateMapOf<Long, Placed>() }
+                // К комментарию: где он на экране (по корню), раскрыто ли вложение, подсветка на миг — как у указателя.
+                val spots = remember { mutableStateMapOf<Long, Float>() }
+                var asked by remember(focus) { mutableStateOf(false) }
+                var arrived by remember(focus) { mutableStateOf(false) }
+                var lit by remember(focus) { mutableStateOf<Long?>(null) }
+                LaunchedEffect(focus, state.loaded) {
+                    if (focus == null || asked || !state.loaded) return@LaunchedEffect
+                    asked = true
+                    if (focusThread > 0 && focusThread != focus && focusThread !in state.open) onToggle(focusThread)
+                }
+                LaunchedEffect(focus, spots[focus], viewport) {
+                    val target = focus ?: return@LaunchedEffect
+                    val y = spots[target] ?: return@LaunchedEffect
+                    val top = viewport?.y ?: return@LaunchedEffect
+                    if (arrived) return@LaunchedEffect
+                    arrived = true
+                    scroll.animateScrollTo((scroll.value + y - top - FOCUS_MARGIN_PX).toInt().coerceAtLeast(0))
+                    lit = target
+                    kotlinx.coroutines.delay(FOCUS_LIT_MS)
+                    lit = null
+                }
+                val spot: (Long) -> Modifier = { id ->
+                    Modifier.onGloballyPositioned { if (it.isAttached) spots[id] = it.positionInRoot().y }
+                        .background(if (lit == id) colors.text.copy(alpha = 0.06f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(12.dp))
+                }
                 Column(
                     Modifier.fillMaxSize().onGloballyPositioned { viewport = Placed.of(it) }.verticalScroll(scroll)
                         .padding(horizontal = TimaSpacing.about4, vertical = 14.dp).testTag("comments:list"),
@@ -170,16 +203,18 @@ fun CommentsScreen(
                         state.entries.isEmpty() && state.loaded -> EmptyArea(title = words.comments.nobodyWroteYet)
                         state.entries.isEmpty() -> EmptyArea(title = words.comments.loading)
                         else -> state.entries.forEach { entry ->
-                            CommentBubble(
-                                entry = entry,
-                                name = nameOf(entry.authorId),
-                                mine = entry.authorId == myId && myId.isNotEmpty(),
-                                order = order[entry.authorId] ?: 0,
-                                text = textOf(entry),
-                                rich = richOf(entry),
-                                quote = null,
-                                onClick = { menuFor = entry },
-                            )
+                            Box(spot(entry.postId)) {
+                                CommentBubble(
+                                    entry = entry,
+                                    name = nameOf(entry.authorId),
+                                    mine = entry.authorId == myId && myId.isNotEmpty(),
+                                    order = order[entry.authorId] ?: 0,
+                                    text = textOf(entry),
+                                    rich = richOf(entry),
+                                    quote = null,
+                                    onClick = { menuFor = entry },
+                                )
+                            }
                             val loaded = state.replies[entry.postId]
                             val replies = loaded?.size ?: entry.replies
                             val open = entry.postId in state.open
@@ -205,19 +240,21 @@ fun CommentsScreen(
                                     onHide = { onToggle(entry.postId) },
                                 ) { reply ->
                                     val target = all[reply.replyTo]
-                                    CommentBubble(
-                                        entry = reply,
-                                        name = nameOf(reply.authorId),
-                                        mine = reply.authorId == myId && myId.isNotEmpty(),
-                                        order = order[reply.authorId] ?: 0,
-                                        text = textOf(reply),
-                                        rich = richOf(reply),
-                                        // Ответ на ответ — с цитатой того, кому ответили; ответ на сам комментарий
-                                        // цитаты не несёт: вложение и так говорит, к чему он.
-                                        quote = target?.takeIf { it.postId != entry.postId }
-                                            ?.let { "${nameOf(it.authorId)}: ${textOf(it).take(60)}" },
-                                        onClick = { menuFor = reply },
-                                    )
+                                    Box(spot(reply.postId)) {
+                                        CommentBubble(
+                                            entry = reply,
+                                            name = nameOf(reply.authorId),
+                                            mine = reply.authorId == myId && myId.isNotEmpty(),
+                                            order = order[reply.authorId] ?: 0,
+                                            text = textOf(reply),
+                                            rich = richOf(reply),
+                                            // Ответ на ответ — с цитатой того, кому ответили; ответ на сам комментарий
+                                            // цитаты не несёт: вложение и так говорит, к чему он.
+                                            quote = target?.takeIf { it.postId != entry.postId }
+                                                ?.let { "${nameOf(it.authorId)}: ${textOf(it).take(60)}" },
+                                            onClick = { menuFor = reply },
+                                        )
+                                    }
                                 }
                             } else {
                                 nests.remove(entry.postId)
@@ -317,6 +354,12 @@ private data class Placed(val coords: LayoutCoordinates, val height: Int, val y:
         fun of(c: LayoutCoordinates) = Placed(c, c.size.height, if (c.isAttached) c.positionInRoot().y else 0f)
     }
 }
+
+/** Подсветка комментария, к которому пришли, — как у указателя в переписке. */
+private const val FOCUS_LIT_MS = 1600L
+
+/** Отступ сверху до комментария, к которому прокрутили: видно и то, что над ним. */
+private const val FOCUS_MARGIN_PX = 160f
 
 /** Ширина колонки полосы: полоса посередине, кнопка — по ней. */
 private val LINE_COLUMN = 30.dp

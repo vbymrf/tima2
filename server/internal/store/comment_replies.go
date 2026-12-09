@@ -16,6 +16,9 @@ type CommentReply struct {
 	ReplyTo         int64 // мой комментарий, на который ответили
 	AuthorID        string
 	CreatedAtUnixMs int64
+	// Text — начало ответа для строки списка (2026-12-09): у канала и сообщества — открытый текст, у группы — пусто
+	// (тело сообщения группы сервер не читает).
+	Text string
 }
 
 // CommentRepliesTo — последние ответы на комментарии человека, новые сверху.
@@ -26,21 +29,21 @@ func CommentRepliesTo(ctx context.Context, s *Store, userID string, limit int) (
 	rows, err := s.pool.Query(ctx, `
 		SELECT * FROM (
 		    SELECT 'channel', r.channel_id::text, r.parent_post_id, r.post_id, COALESCE(r.thread_comment_id, 0),
-		           r.reply_to_post_id, r.author_id::text, r.created_at_unix_ms
+		           r.reply_to_post_id, r.author_id::text, r.created_at_unix_ms, left(r.text, 200)
 		      FROM channel_posts r
 		      JOIN channel_posts t ON t.channel_id = r.channel_id AND t.post_id = r.reply_to_post_id
 		     WHERE r.reply_to_post_id IS NOT NULL AND t.author_id::text = $1 AND r.author_id::text <> $1
 		       AND NOT r.deleted
 		    UNION ALL
 		    SELECT 'community', r.community_id::text, r.parent_message_id, r.message_id, COALESCE(r.thread_comment_id, 0),
-		           r.reply_to_message_id, r.author_id::text, r.created_at_unix_ms
+		           r.reply_to_message_id, r.author_id::text, r.created_at_unix_ms, left(array_to_string(r.nodes, ' '), 200)
 		      FROM community_messages r
 		      JOIN community_messages t ON t.community_id = r.community_id AND t.message_id = r.reply_to_message_id
 		     WHERE r.reply_to_message_id IS NOT NULL AND t.author_id::text = $1 AND r.author_id::text <> $1
 		       AND NOT r.deleted
 		    UNION ALL
 		    SELECT 'group', r.group_id::text, r.thread_root, r.message_id, 0,
-		           r.reply_to, r.sender_id::text, r.created_at_unix_ms
+		           r.reply_to, r.sender_id::text, r.created_at_unix_ms, ''
 		      FROM group_messages r
 		      JOIN group_messages t ON t.group_id = r.group_id AND t.message_id = r.reply_to
 		     WHERE r.thread_root IS NOT NULL AND r.level = 0 AND r.reply_to IS NOT NULL
@@ -56,7 +59,7 @@ func CommentRepliesTo(ctx context.Context, s *Store, userID string, limit int) (
 	for rows.Next() {
 		var c CommentReply
 		if err := rows.Scan(&c.Kind, &c.EntityID, &c.MessageID, &c.CommentID, &c.ThreadCommentID, &c.ReplyTo,
-			&c.AuthorID, &c.CreatedAtUnixMs); err != nil {
+			&c.AuthorID, &c.CreatedAtUnixMs, &c.Text); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

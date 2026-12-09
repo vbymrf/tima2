@@ -255,4 +255,6 @@ data class CommentReplyRow(
     val replyTo: Long,
     val authorId: String,
     val atMs: Long,
+    /** Что вместилось из ответа (2026-12-09): у канала и сообщества — текст; у группы — пусто (шифр). */
+    val text: String = "",
 )

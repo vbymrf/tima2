@@ -546,9 +546,22 @@ func myThreads(d threadDeps) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
+		// Чья последняя реплика (поле добавлено 2026-12-09): своё последнее «Ответы» показывают «нашим сообщением».
+		ids := make([]string, 0, len(list))
+		for _, t := range list {
+			ids = append(ids, t.ThreadID)
+		}
+		sides, err := d.th.LastSides(r.Context(), ids)
+		if err != nil {
+			log.Printf("myThreads: последние: %v", err)
+		}
 		out := make([]map[string]any, 0, len(list))
 		for _, t := range list {
-			out = append(out, threadJSON(t))
+			item := threadJSON(t)
+			if side, ok := sides[t.ThreadID]; ok {
+				item["last_side"] = side
+			}
+			out = append(out, item)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"threads": out})

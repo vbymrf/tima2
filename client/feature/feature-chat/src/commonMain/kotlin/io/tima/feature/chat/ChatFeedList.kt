@@ -318,6 +318,8 @@ internal fun PointerFeed(
     androidx.compose.runtime.CompositionLocalProvider(
         LocalBubbleOpen provides onOpen,
         LocalChatSelection provides ChatSelection(chosen, onToggle),
+        // Ссылки на сущности в пузырях — карточками (2026-12-09); лента канала и комментарии — кнопками.
+        LocalEntityCards provides true,
     ) {
         Feed(
             lines = lines,

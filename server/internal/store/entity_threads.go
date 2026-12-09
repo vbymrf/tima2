@@ -183,6 +183,30 @@ func (t Threads) ForUser(ctx context.Context, userID string) ([]Thread, error) {
 		threadJoin+` WHERE t.user_id = $1 ORDER BY t.last_at DESC LIMIT 200`, userID)
 }
 
+// LastSides — чья последняя реплика в лентах: номер ленты → user | entity (2026-12-09: в «Ответах» своё последнее —
+// «наше сообщение», а не текст). Лент без сообщений в ответе нет.
+func (t Threads) LastSides(ctx context.Context, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := t.s.pool.Query(ctx, `
+		SELECT DISTINCT ON (thread_id) thread_id::text, side FROM entity_thread_messages
+		 WHERE thread_id::text = ANY($1) ORDER BY thread_id, message_id DESC`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, side string
+		if err := rows.Scan(&id, &side); err != nil {
+			return nil, err
+		}
+		out[id] = side
+	}
+	return out, rows.Err()
+}
+
 // ForEntity — ленты сущности; непрочитанное — сообщения людей после общей отметки команды.
 func (t Threads) ForEntity(ctx context.Context, kind, id string) ([]Thread, error) {
 	return t.list(ctx, threadSelect+`,

@@ -19,7 +19,7 @@ class AnswersMergeTest {
         ThreadRow(EntityKind.Group, entity, "me", entity, "привет", at, unread, ThreadState.On, false)
 
     @Test
-    fun ответы_под_одним_сообщением_сводятся_в_строку_с_последним_наверху() {
+    fun ответы_в_одной_сущности_сводятся_в_строку_с_последним_наверху() {
         val groups = groupReplies(
             listOf(
                 reply("c1", 10, 1, at = 100, author = "Оля"),
@@ -29,11 +29,12 @@ class AnswersMergeTest {
             ),
             seenMs = 0,
         )
-        assertEquals(3, groups.size, "строка на сообщение сущности")
+        // 2026-12-09: строка на сущность, а не на сообщение — c1 под двумя сообщениями сводится в одну.
+        assertEquals(2, groups.size, "строка на сущность")
         assertEquals(2L, groups.first().last.commentId, "наверху — где ответили позже всех, последним ответом")
         assertEquals("Олег", groups.first().last.authorId)
-        assertEquals(2, groups.first().count, "ответили 2")
-        assertEquals(listOf(300L, 200L, 150L), groups.map { it.last.atMs })
+        assertEquals(3, groups.first().count, "ответили 3")
+        assertEquals(listOf(300L, 150L), groups.map { it.last.atMs })
     }
 
     @Test

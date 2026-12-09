@@ -628,9 +628,19 @@ internal fun LinksUnder(urls: List<String>) {
     if (urls.isEmpty()) return
     val open = rememberLinkOpen()
     val w = Tima.words.chat
-    FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (url in urls.distinct()) {
-            LinkPill(entityLinkLabel(url, linkLabel(w.linkGo, url)), Modifier.testTag(LinkTags.GO)) { open(url) }
+    // Ссылка на сущность в пузыре переписки — карточкой (заказчик 2026-12-09, стиль «в пузыре»); остальные — кнопками.
+    val cards = LocalEntityCards.current
+    val (entity, plain) = urls.distinct().partition { cards && io.tima.domain.chat.EntityInvites.linkKeyOf(it) != null }
+    if (plain.isNotEmpty()) {
+        FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (url in plain) {
+                LinkPill(entityLinkLabel(url, linkLabel(w.linkGo, url)), Modifier.testTag(LinkTags.GO)) { open(url) }
+            }
+        }
+    }
+    for (url in entity) {
+        EntityLinkCard(url) {
+            LinkPill(entityLinkLabel(url, linkLabel(w.linkGo, url)), Modifier.padding(top = 2.dp).testTag(LinkTags.GO)) { open(url) }
         }
     }
 }

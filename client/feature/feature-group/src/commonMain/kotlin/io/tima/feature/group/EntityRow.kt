@@ -86,6 +86,8 @@ fun EntityRow(
     avatar: @Composable () -> Unit = { Avatar(letters = title.take(2).uppercase(), size = io.tima.core.ui.LocalListLook.current.avatar) },
     /** Цвет названия у своей роли; `null` — цвет темы `confirmed` (зелёный, по умолчанию). */
     ownColor: Color? = null,
+    /** Перед значком вида — к чему строка («Общение → Ответы»: комментарии или переписка); `null` — ничего. */
+    lead: (@Composable () -> Unit)? = null,
 ) {
     val colors = Tima.colors
     val words = Tima.words.socium
@@ -115,6 +117,7 @@ fun EntityRow(
             val own = role == GroupRole.Owner || role == GroupRole.Admin || role == GroupRole.Moderator
             val about = look.about?.trim()?.takeIf { it.isNotEmpty() }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                lead?.invoke()
                 TypeIcon(type, 18.dp, markBeside = true)
                 Caption(
                     title,

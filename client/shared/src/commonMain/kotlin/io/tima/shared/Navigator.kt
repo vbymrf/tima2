@@ -430,7 +430,18 @@ internal sealed interface Where {
      * Комментарии записи канала; [kind] `group` или `community` — комментарии к сообщению уровня 0 («Описание», ПЛАН-(СЦ)
      * §1.18, 11): тогда [channelId] — номер сущности, [postId] — номер сообщения, а сверху — само сообщение и оценка.
      */
-    data class Comments(val channelId: String, val postId: Long, val kind: String = "channel", val fromShowcase: Boolean = false) : Where
+    data class Comments(
+        val channelId: String,
+        val postId: Long,
+        val kind: String = "channel",
+        val fromShowcase: Boolean = false,
+        /** К этому комментарию (2026-12-09, «как по указателю»): раскрыть вложение [focusThread], прокрутить, подсветить. */
+        val focus: Long? = null,
+        val focusThread: Long = 0,
+    ) : Where
+
+    /** Ответы на мои комментарии в одной сущности (2026-12-09): из «Общение → Ответы», строка на сущность. */
+    data class EntityReplies(val kind: String, val id: String, val title: String) : Where
 
     /**
      * Подтверждение привязки нового устройства.
@@ -508,6 +519,7 @@ internal fun whereCode(where: Where): String = when (where) {
     is Where.Community -> "community"
     is Where.Invite -> "invite"
     is Where.LinkMissing -> "link.missing"
+    is Where.EntityReplies -> "answers.entity"
     is Where.Ownership -> "ownership"
     is Where.Manage -> "manage"
     is Where.ManageMain -> "manage.main"

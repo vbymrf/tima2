@@ -55,6 +55,8 @@ data class ThreadRow(
     val unread: Int,
     val state: ThreadState,
     val blocked: Boolean,
+    /** Последнее в переписке — моё (2026-12-09): в «Ответах» вместо текста — «наше сообщение». */
+    val lastMine: Boolean = false,
 )
 
 /** Сообщение ленты; [authorId] — только у команды. */

@@ -71,9 +71,12 @@ func TestЛентаСущностиОднаНаПаруАвторСкрыт(t *t
 			EntityID string `json:"entity_id"`
 			Preview  string `json:"preview"`
 			Unread   int    `json:"unread"`
+			LastSide string `json:"last_side"`
 		} `json:"threads"`
 	}
-	if code := getAuthed(t, ts, person.token, "/api/v1/users/me/threads", &list); code != 200 || len(list.Threads) != 1 || list.Threads[0].Unread != 2 {
+	// Последней писала сторона сущности — «Ответы» покажут её текст, а не «наше сообщение» (2026-12-09).
+	if code := getAuthed(t, ts, person.token, "/api/v1/users/me/threads", &list); code != 200 || len(list.Threads) != 1 || list.Threads[0].Unread != 2 ||
+		list.Threads[0].LastSide != "entity" {
 		t.Fatalf("мои ленты: %d %+v", code, list)
 	}
 }

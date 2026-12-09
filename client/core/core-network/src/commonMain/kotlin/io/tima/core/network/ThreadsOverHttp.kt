@@ -68,6 +68,8 @@ class ThreadsOverHttp(
         unread = o["unread"]?.jsonPrimitive?.intOrNull ?: 0,
         state = ThreadState.fromWire(o.str("state").orEmpty()),
         blocked = o.bool("blocked") ?: false,
+        // Поле с 2026-12-09 (сервер 0099+); прежний сервер его не шлёт — «не моё».
+        lastMine = o.str("last_side") == "user",
     )
 
     private fun pageOf(o: JsonObject, kind: EntityKind, id: String): ThreadPage {
@@ -125,6 +127,7 @@ class ThreadsOverHttp(
                 replyTo = o.long("reply_to") ?: 0,
                 authorId = o.str("author_id").orEmpty(),
                 atMs = o.long("created_at_unix_ms") ?: 0,
+                text = o.str("text").orEmpty(),
             )
         }
 

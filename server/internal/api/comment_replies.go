@@ -27,7 +27,7 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 			out = append(out, map[string]any{
 				"kind": c.Kind, "entity_id": c.EntityID, "message_id": c.MessageID, "comment_id": c.CommentID,
 				"thread_comment_id": c.ThreadCommentID, "reply_to": c.ReplyTo, "author_id": c.AuthorID,
-				"created_at_unix_ms": c.CreatedAtUnixMs,
+				"created_at_unix_ms": c.CreatedAtUnixMs, "text": c.Text,
 			})
 		}
 		w.Header().Set("Content-Type", "application/json")

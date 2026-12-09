@@ -3654,6 +3654,72 @@ private fun App(
         )
         io.tima.feature.group.entityLinkTitle(type, found.title, sociumWordsNow).also { linkLabels[url] = it }
     }
+    // Карточка сущности в пузыре переписки (заказчик 2026-12-09): вид, название, описание, число, кнопка по положению.
+    // Аватар — «Описание»; карточка — сама сущность; кнопка — открыть или подписаться / вступить.
+    val entityCard = remember(socialState, entityAvatars) {
+        object : io.tima.feature.chat.EntityCardPort {
+            override suspend fun info(url: String): io.tima.feature.chat.EntityCardInfo? {
+                val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
+                    ?.takeIf { io.tima.domain.chat.EntityInvites.validLinkKey(it) } ?: return null
+                val found = network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found ?: return null
+                val kind = found.kind
+                val type = io.tima.domain.chat.EntityType(
+                    kind,
+                    if (found.public) io.tima.domain.chat.EntityReach.Public else io.tima.domain.chat.EntityReach.Personal,
+                    found.secret,
+                )
+                val about = if (found.secret) "" else runCatching { network.invites.abouts(kind, listOf(found.id))[found.id] }.getOrNull().orEmpty()
+                val n = runCatching { network.invites.counts(kind, listOf(found.id))[found.id] }.getOrNull()
+                val inside = insideOf(kind.wire, found.id) || roleOf(kind.wire, found.id) != null
+                return io.tima.feature.chat.EntityCardInfo(
+                    kind = kind.wire, id = found.id,
+                    typeLabel = io.tima.feature.group.entityLinkTitle(type, "", sociumWordsNow),
+                    title = found.title,
+                    about = about,
+                    count = n?.let { if (kind == io.tima.domain.chat.EntityKind.Group) sociumWordsNow.membersCount(it) else sociumWordsNow.subscribersCount(it) }.orEmpty(),
+                    inside = inside,
+                    actionLabel = when {
+                        inside -> sociumWordsNow.cardOpen
+                        kind == io.tima.domain.chat.EntityKind.Group -> sociumWordsNow.cardJoin
+                        else -> sociumWordsNow.cardSubscribe
+                    },
+                    picture = entityAvatars["${kind.wire}:${found.id}"]?.let { "tima-media://$it" },
+                )
+            }
+
+            override fun page(info: io.tima.feature.chat.EntityCardInfo) {
+                Journal.note(LogCode.NAV, "карточка сущности", "к" to "описанию")
+                where = Where.Showcase(info.kind, info.id, info.title)
+            }
+
+            override fun open(info: io.tima.feature.chat.EntityCardInfo) {
+                Journal.note(LogCode.NAV, "карточка сущности", "к" to "сущности")
+                where = when (info.kind) {
+                    "community" -> Where.Community(info.id)
+                    "group" -> if (insideOf("group", info.id)) Where.Chat(info.id, info.title) else Where.Showcase("group", info.id, info.title)
+                    else -> if (info.inside || typeOf("channel", info.id).reach == io.tima.domain.chat.EntityReach.Public) {
+                        Where.ChannelFeed(info.id, info.title)
+                    } else {
+                        Where.Showcase("channel", info.id, info.title)
+                    }
+                }
+            }
+
+            override fun act(info: io.tima.feature.chat.EntityCardInfo) {
+                if (info.inside) return open(info)
+                Journal.note(LogCode.NAV, "карточка сущности", "действие" to info.kind)
+                when (info.kind) {
+                    "group" -> social.ask(info.id)
+                    "community" -> scope.launch { network.communities.subscribe(info.id, true); social.refresh() }
+                    else -> scope.launch {
+                        val ok = network.channels.subscribe(info.id, true)
+                        Journal.note(LogCode.NAV, "подписаться на канал", "итог" to ok.toString())
+                        social.refresh()
+                    }
+                }
+            }
+        }
+    }
     // Ссылка снаружи (ПЛАН-(СЦ) §1.21): система отдала `https://tim-a.ru/e/<код>` — открываем, когда цепочки
     // восстановлены и замок снят, как нажатие уведомления.
     val linkTap by LinkTaps.pending.collectAsState()
@@ -3667,6 +3733,7 @@ private fun App(
     CompositionLocalProvider(
         io.tima.feature.chat.LocalTimaLink provides timaLink,
         io.tima.feature.chat.LocalEntityLinkLabel provides entityLinkLabel,
+        io.tima.feature.chat.LocalEntityCard provides entityCard,
         LocalLooking provides looking,
         LocalActiveCall provides activeCall.takeIf { callHost.active && window != Window.Call },
         // Панель перехода (ПЛАН-(ВО) ВО2): показана по умолчанию (Р2); скрыта настройкой — пузыри в шапке (ВО3).
@@ -4435,14 +4502,10 @@ private fun App(
                             picture = { k, id -> entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
                             // Вид сущности — как в «Социуме»: замок у секретной (живьём 297: у всех стоял шар).
                             type = typeOf,
+                            // Строка — одна на сущность (2026-12-09); нажатие — все её ответы, последний сверху.
                             onReply = { r ->
-                                Journal.note(LogCode.NAV, "ответы: ответ на комментарий", "вид" to r.kind)
-                                commentsTop = CommentsTop(
-                                    kind = r.kind, entityId = r.entityId, postId = r.messageId,
-                                    title = names[r.entityId].orEmpty(), reactions = io.tima.domain.chat.Reactions(),
-                                    vote = null, count = 0, closed = false, known = false,
-                                )
-                                where = Where.Comments(r.entityId, r.messageId, kind = r.kind, fromShowcase = r.kind != "channel")
+                                Journal.note(LogCode.NAV, "ответы: ответы в сущности", "вид" to r.kind)
+                                where = Where.EntityReplies(r.kind, r.entityId, names[r.entityId].orEmpty())
                             },
                         )
                     },
@@ -5346,6 +5409,39 @@ private fun App(
                 }
             }
 
+            is Where.EntityReplies -> {
+                {
+                    // Ответы на мои комментарии в одной сущности (2026-12-09): тот же запрос, что у «Ответов», — свои строки.
+                    var list by remember(current) { mutableStateOf<List<io.tima.domain.chat.CommentReplyRow>?>(null) }
+                    LaunchedEffect(current) {
+                        list = network.threads.commentReplies()
+                            ?.filter { it.kind == current.kind && it.entityId == current.id }
+                            ?.sortedByDescending { it.atMs }
+                            ?: emptyList()
+                    }
+                    io.tima.feature.group.EntityRepliesScreen(
+                        title = current.title,
+                        replies = list,
+                        name = { uid -> bookState.all.firstOrNull { it.userId == uid }?.name ?: uid.take(8) },
+                        time = { ms -> if (ms > 0) sociumTime(ms) else "" },
+                        // Как по указателю: к комментарию — вложение раскрывается, комментарий подсвечивается.
+                        onOpen = { r ->
+                            Journal.note(LogCode.NAV, "ответы: к комментарию", "вид" to r.kind, "вложен" to (r.threadCommentId > 0))
+                            commentsTop = CommentsTop(
+                                kind = r.kind, entityId = r.entityId, postId = r.messageId,
+                                title = current.title, reactions = io.tima.domain.chat.Reactions(),
+                                vote = null, count = 0, closed = false, known = false,
+                            )
+                            where = Where.Comments(
+                                r.entityId, r.messageId, kind = r.kind, fromShowcase = r.kind != "channel",
+                                focus = r.commentId, focusThread = r.threadCommentId,
+                            )
+                        },
+                        onBack = { where = Where.Nothing },
+                    )
+                }
+            }
+
             is Where.LinkMissing -> {
                 {
                     io.tima.feature.group.LinkMissingScreen(current.link, current.offline, onBack = { where = Where.Nothing })
@@ -5527,6 +5623,14 @@ private fun App(
                                 "group" -> socialState.mine.any { it.groupId == id }
                                 "community" -> socialState.communities.any { it.communityId == id }
                                 else -> socialState.channels.any { it.channelId == id }
+                            }
+                            // Сущности нет в списках «Социума» (только что создана, открыта ссылкой сразу после) — списки
+                            // заново: иначе владелец видел «Не подписан» и «Подписаться» (живьём 300, 2026-12-09).
+                            LaunchedEffect(kind, id) {
+                                if (!inside && role == null) {
+                                    Journal.note(LogCode.NAV, "описание: списки заново", "вид" to kind)
+                                    social.refresh()
+                                }
                             }
                             // Вступил или вышел — число заново (2026-11-25: после «Подписаться» оставалось прежним).
                             var pageCount by remember(kind, id) { mutableStateOf<Int?>(null) }
@@ -5942,6 +6046,8 @@ private fun App(
                             else Where.Showcase(current.kind, current.channelId, name, jumpTo = current.postId)
                         },
                         avatarPicture = entityAvatars["${current.kind}:${current.channelId}"]?.let { "tima-media://$it" },
+                        focus = current.focus,
+                        focusThread = current.focusThread,
                         myId = session.userId,
                         // У комментария «Описания» группы текста нет — он в теле сообщения.
                         textOf = { e ->

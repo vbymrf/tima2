@@ -39,6 +39,7 @@ type repliesToMe struct {
 		ThreadCommentID int64  `json:"thread_comment_id"`
 		ReplyTo         int64  `json:"reply_to"`
 		AuthorID        string `json:"author_id"`
+		Text            string `json:"text"`
 	} `json:"replies"`
 }
 
@@ -104,7 +105,8 @@ func TestОтветНаКомментарийКаналаЛожитсяВоВл�
 	var toAnna, toOleg repliesToMe
 	if code := getAuthed(t, ts, anna.token, "/api/v1/comments/replies", &toAnna); code != 200 || len(toAnna.Replies) != 1 ||
 		toAnna.Replies[0].CommentID != int64(r1.PostID) || toAnna.Replies[0].Kind != "channel" ||
-		toAnna.Replies[0].MessageID != int64(root) || toAnna.Replies[0].AuthorID != oleg.userID {
+		toAnna.Replies[0].MessageID != int64(root) || toAnna.Replies[0].AuthorID != oleg.userID ||
+		toAnna.Replies[0].Text != "ровный" {
 		t.Fatalf("ответы Ане: %d %+v", code, toAnna)
 	}
 	if code := getAuthed(t, ts, oleg.token, "/api/v1/comments/replies", &toOleg); code != 200 || len(toOleg.Replies) != 1 ||

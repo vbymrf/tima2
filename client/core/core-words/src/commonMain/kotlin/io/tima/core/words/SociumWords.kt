@@ -211,6 +211,17 @@ interface SociumWords {
     /** Подпись строки переписки с сущностью в «Ответах» — перед последним сообщением. */
     val answersThread: String
 
+    /** Последнее в переписке — моё: вместо текста (2026-12-09). */
+    val answersOurs: String
+
+    /** Подпись шапки окна ответов в одной сущности (2026-12-09). */
+    val entityRepliesCaption: String
+
+    /** Кнопка карточки сущности в переписке (2026-12-09). */
+    val cardOpen: String
+    val cardJoin: String
+    val cardSubscribe: String
+
     /** Сколько раз ответили под одним сообщением сущности — началом строки «Ответов» (1а): «Ответили 2 · имя». */
     fun answeredTimes(n: Int): String
     val notAccepting: String
@@ -510,6 +521,11 @@ object RussianSociumWords : SociumWords {
     override val answersReplies = "Ответы"
     override val answersThreads = "Переписки"
     override val answersThread = "Переписка"
+    override val answersOurs = "наше сообщение"
+    override val entityRepliesCaption = "Ответы на ваши комментарии"
+    override val cardOpen = "Открыть"
+    override val cardJoin = "Вступить"
+    override val cardSubscribe = "Подписаться"
     override fun answeredTimes(n: Int) = "Ответили $n"
     override val notAccepting = "Сущность не принимает сообщения"
     override val threadBlocked = "Сообщения заблокированы"
@@ -826,6 +842,11 @@ object EnglishSociumWords : SociumWords {
     override val answersReplies = "Replies"
     override val answersThreads = "Conversations"
     override val answersThread = "Conversation"
+    override val answersOurs = "our message"
+    override val entityRepliesCaption = "Replies to your comments"
+    override val cardOpen = "Open"
+    override val cardJoin = "Join"
+    override val cardSubscribe = "Subscribe"
     override fun answeredTimes(n: Int) = "$n replies"
     override val notAccepting = "It does not accept messages"
     override val threadBlocked = "Messages are blocked"
@@ -1138,6 +1159,11 @@ object SpanishSociumWords : SociumWords {
     override val answersReplies = "Respuestas"
     override val answersThreads = "Conversaciones"
     override val answersThread = "Conversación"
+    override val answersOurs = "nuestro mensaje"
+    override val entityRepliesCaption = "Respuestas a sus comentarios"
+    override val cardOpen = "Abrir"
+    override val cardJoin = "Unirse"
+    override val cardSubscribe = "Suscribirse"
     override fun answeredTimes(n: Int) = "$n respuestas"
     override val notAccepting = "No acepta mensajes"
     override val threadBlocked = "Mensajes bloqueados"
