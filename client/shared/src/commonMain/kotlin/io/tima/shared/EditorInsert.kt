@@ -109,7 +109,8 @@ internal fun rememberEditorInsert(
         // «Свойства» видео, аудио или меток → «Редактировать метки» (заказчик 2026-10-24): нет меток — одна пустая строка.
         model.onEditMarks = { bind -> marks.value = bind to 1 }
         model.onLink = { url ->
-            scope.launch {
+            // Ссылка на сущность TIMA (2026-12-09) — карточку соберёт получатель из данных сервера; на сайт не ходим.
+            if (io.tima.domain.chat.EntityInvites.linkKeyOf(url) == null) scope.launch {
                 val card = linkCards.card(url) ?: return@launch
                 val image = card.image?.let { bytes -> uploadInline(uploads, bytes) }
                 model.replaceLink(url, ComposedWidget.Link(url, card.title, "card", card.description, image))

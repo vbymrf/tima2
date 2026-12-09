@@ -263,7 +263,10 @@ class EditorModel(initial: ComposedDoc, val source: TypedSource = PlainTyped) {
                 code.none { it.start <= r.last && r.first < it.end }
         } ?: return
         val url = t.text.substring(r)
-        val widget = io.tima.domain.chat.ComposedWidget.Link(io.tima.domain.chat.TextLinks.openable(url), mode = "button")
+        val open = io.tima.domain.chat.TextLinks.openable(url)
+        // Вид не выбран — ссылка на сущность TIMA карточкой (заказчик 2026-12-09: «по умолчанию — карточкой»), чужая — кнопкой.
+        val mode = if (io.tima.domain.chat.EntityInvites.linkKeyOf(open) != null) "card" else "button"
+        val widget = io.tima.domain.chat.ComposedWidget.Link(open, mode = mode)
         // Пробел за адресом уходит вместе с ним.
         val end = if (t.text.getOrNull(r.last + 1) == ' ') r.last + 2 else r.last + 1
         val line = t.lineAt(r.first)

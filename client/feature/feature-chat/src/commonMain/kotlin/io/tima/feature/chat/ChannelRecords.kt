@@ -254,7 +254,8 @@ internal fun RecordBody(line: ChatLine) {
     val rich = line.rich
     androidx.compose.runtime.CompositionLocalProvider(LocalMediaBleed provides TimaSpacing.about4) {
         if (rich != null) RichBody(rich, Modifier.fillMaxWidth())
-        else Caption(line.text.orEmpty(), fontSize = TimaType.sz4)
+        // Простой текст — как в переписке: адреса кнопками под текстом, ссылка на сущность — карточкой (302).
+        else PlainWithLinks(line.text.orEmpty())
     }
 }
 

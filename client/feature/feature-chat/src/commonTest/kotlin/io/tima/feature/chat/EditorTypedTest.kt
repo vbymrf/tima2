@@ -242,6 +242,11 @@ class EditorTypedTest {
         val code = model("")
         code.typeHere("`tima.ru` ")
         assertTrue(code.doc.items.single() is ComposedItem.Text, "в коде адрес — текст")
+
+        // Ссылка на сущность TIMA, вид не выбран — карточкой (заказчик 2026-12-09); чужая осталась кнопкой.
+        val entity = model("")
+        entity.typeHere("https://tim-a.ru/e/Xk3f9QaB ")
+        assertEquals(ComposedWidget.Link("https://tim-a.ru/e/Xk3f9QaB", mode = "card"), entity.doc.items.filterIsInstance<ComposedItem.Widget>().single().widget)
     }
 
     /** Enter в заголовке — кнопкой действия клавиатуры (2026-10-20): второй пункт, курсор в нём. */

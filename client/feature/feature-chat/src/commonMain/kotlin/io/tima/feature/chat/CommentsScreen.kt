@@ -518,7 +518,8 @@ private fun CommentBubble(
                 }
                 // Оформленное тело — тем же рисованием, что сообщение группы: фото, файл, голосовое (решение 1).
                 if (rich != null) ProvidePlace(TextPlace.MESSAGES) { RichBody(rich, Modifier.widthIn(max = 260.dp)) }
-                else Caption(text)
+                // Простой текст — как в переписке: адрес уходит под текст кнопкой, ссылка на сущность — карточкой (302, 2б а).
+                else PlainWithLinks(text)
             }
         }
     }
