@@ -4308,6 +4308,9 @@ private fun App(
                             replies = replies,
                             replyTitle = { r -> names[r.entityId] ?: r.entityId.take(8) },
                             replyAuthor = { r -> bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
+                            // Аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09).
+                            onPage = { k, id, t -> where = Where.Showcase(k, id, t) },
+                            picture = { k, id -> entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
                             onReply = { r ->
                                 Journal.note(LogCode.NAV, "ответы: ответ на комментарий", "вид" to r.kind)
                                 commentsTop = CommentsTop(
@@ -5758,6 +5761,20 @@ private fun App(
                         onCloseTrouble = comments::closeTrouble,
                         count = top?.count,
                         avatar = top?.title?.let { lettersOf(it) },
+                        // Шапка — в сущность к сообщению (заказчик 2026-12-09): запись канала — лента на ней; «Описание»
+                        // (сообщение уровня 0 группы, сообщества или канала) — окно «Описание». Под окном уже есть это
+                        // место — навигатор возвращает к нему, а не наращивает цепочку (Navigator.open).
+                        onHeader = {
+                            val name = top?.title?.takeIf { it.isNotBlank() }
+                                ?: socialState.channels.firstOrNull { it.channelId == current.channelId }?.title
+                                ?: socialState.mine.firstOrNull { it.groupId == current.channelId }?.title
+                                ?: socialState.communities.firstOrNull { it.communityId == current.channelId }?.title
+                                ?: ""
+                            val toFeed = current.kind == "channel" && !current.fromShowcase
+                            Journal.note(LogCode.NAV, "комментарии: шапка", "к" to if (toFeed) "ленте" else "описанию")
+                            where = if (toFeed) Where.ChannelFeed(current.channelId, name, jumpTo = current.postId)
+                            else Where.Showcase(current.kind, current.channelId, name)
+                        },
                         avatarPicture = entityAvatars["${current.kind}:${current.channelId}"]?.let { "tima-media://$it" },
                         myId = session.userId,
                         // У комментария «Описания» группы текста нет — он в теле сообщения.
@@ -6098,6 +6115,11 @@ private fun App(
                         // Вид группы — из строки переписки (сверка групп пишет его в базу): сначала вид, потом ключ.
                         groupKind = listState.chats.firstOrNull { it.chatId == current.chatId }?.groupKind,
                         // Буфер переходов — сообщества, если группа в нём; иначе своей переписки (ПЛАН-(БП)).
+                        // Шапка ветки — к её корню в этой же переписке: звено заменяется, цепочка не растёт.
+                        onThreadRoot = { root ->
+                            Journal.note(LogCode.NAV, "комментарии: шапка", "к" to "переписке")
+                            where = Where.Chat(current.chatId, current.name, jumpTo = root)
+                        },
                         jumpPlace = jumpBuffers?.let { buffers ->
                             val mineGroup = socialState.mine.firstOrNull { it.groupId == current.chatId }
                             val isGroup = mineGroup != null || listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group

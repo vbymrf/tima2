@@ -424,6 +424,8 @@ internal fun Chat(
     finder: io.tima.domain.chat.MessageFinder? = null,
     /** Буфер переходов переписки (ПЛАН-(БП)); `null` — только в памяти. */
     jumpPlace: io.tima.feature.chat.JumpPlace? = null,
+    /** Шапка ветки нажата — в эту переписку к корню ветки (заказчик 2026-12-09); `null` — шапка не нажимается. */
+    onThreadRoot: ((rootId: Long) -> Unit)? = null,
     /** Вид группы из базы устройства; `null` — личная или ещё не сверялась. */
     groupKind: GroupKind? = null,
     /** Открыть другую переписку — из сообщения, показанного одним. */
@@ -578,6 +580,8 @@ internal fun Chat(
             onToggle = { id -> threadOpen = if (id in threadOpen) threadOpen - id else threadOpen + id },
             myId = myUserId,
             title = Tima.words.comments.comments,
+            // Шапка — к сообщению, под которым ветка: ветка закрывается, переписка встаёт на корень.
+            onHeader = onThreadRoot?.let { go -> { store.threadClosed(); go(open.rootId) } },
             // Сообщение ветки с фото, файлом, голосовым — оформленным, как в переписке.
             richOf = { e -> open.replies.firstOrNull { it.serverId == e.postId }?.rich },
         )

@@ -102,6 +102,11 @@ fun CommentsScreen(
     onAttach: ((AttachItem) -> Unit)? = null,
     /** Кнопка редактора в строке ввода (заказчик 2026-11-30: «Добавь редактор для комментариев»); `null` — нет. */
     onEditor: (() -> Unit)? = null,
+    /**
+     * Нажатие на шапку (аватар, «Комментарии», число) — в сущность к сообщению, под которым комментарии (заказчик
+     * 2026-12-09); `null` — шапка не нажимается.
+     */
+    onHeader: (() -> Unit)? = null,
     attachItems: List<AttachItem> = AttachItem.entries,
     onToggle: (Long) -> Unit = {},
     onMore: () -> Unit = {},
@@ -134,6 +139,7 @@ fun CommentsScreen(
                 caption = if (state.loaded || total > 0) words.comments.count(total) else words.comments.loading,
                 avatar = avatar,
                 avatarPicture = avatarPicture,
+                onPerson = onHeader,
             )
             top?.invoke()
             state.trouble?.let {

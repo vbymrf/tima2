@@ -60,4 +60,47 @@ class NavigatorTest {
         nav.back()
         assertEquals(Where.Nothing, nav.where, "«Назад» из переписки — туда, откуда в неё вошли, а не по кругу")
     }
+
+    @Test
+    fun шапка_комментариев_возвращает_в_ленту_на_запись_без_нового_звена() {
+        // Заказчик 2026-12-09: шапка «Комментарии · N» ведёт к сообщению. Лента под окном — возврат к ней, на запись.
+        val nav = Navigator(mutableStateOf(Window.Social))
+        nav.open(Where.ChannelFeed("ch", "канал"))
+        nav.open(Where.Comments("ch", 5))
+        nav.open(Where.ChannelFeed("ch", "канал", jumpTo = 5))
+        assertEquals(listOf<Where>(Where.ChannelFeed("ch", "канал", jumpTo = 5)), nav.chain())
+    }
+
+    @Test
+    fun возврат_к_родителю_без_сообщения_держит_прежнее_звено() {
+        val nav = Navigator(mutableStateOf(Window.Social))
+        nav.open(Where.ChannelFeed("ch", "канал", jumpTo = 7))
+        nav.open(Where.Comments("ch", 5))
+        nav.open(Where.ChannelFeed("ch", "канал"))
+        assertEquals(listOf<Where>(Where.ChannelFeed("ch", "канал", jumpTo = 7)), nav.chain(), "«назад», назвавший родителя, его не меняет")
+    }
+
+    @Test
+    fun круг_ответы_комментарии_лента_комментарии_не_растит_цепочку() {
+        // «Общение → Ответы» → комментарии → шапка → лента → пузырь комментариев той же записи → …: повтор срезается,
+        // «Назад» выходит туда, откуда вошли.
+        val nav = Navigator(mutableStateOf(Window.Activity))
+        repeat(3) {
+            nav.open(Where.Comments("ch", 5))
+            nav.open(Where.ChannelFeed("ch", "канал", jumpTo = 5))
+        }
+        assertEquals(listOf<Where>(Where.Comments("ch", 5), Where.ChannelFeed("ch", "канал", jumpTo = 5)), nav.chain())
+        nav.open(Where.Comments("ch", 5))
+        assertEquals(listOf<Where>(Where.Comments("ch", 5)), nav.chain())
+        nav.back()
+        assertEquals(Where.Nothing, nav.where, "из комментариев «Назад» — в «Ответы»")
+    }
+
+    @Test
+    fun шапка_ветки_группы_ведёт_на_корень_в_той_же_переписке() {
+        val nav = Navigator(mutableStateOf(Window.Social))
+        nav.open(Where.Chat("g", "gruppa"))
+        nav.open(Where.Chat("g", "gruppa", jumpTo = 42))
+        assertEquals(listOf<Where>(Where.Chat("g", "gruppa", jumpTo = 42)), nav.chain(), "та же переписка — звено заменено")
+    }
 }

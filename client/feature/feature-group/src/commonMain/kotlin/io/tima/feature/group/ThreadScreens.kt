@@ -76,6 +76,13 @@ fun AnswersList(
     replyTitle: (io.tima.domain.chat.CommentReplyRow) -> String = { "" },
     replyAuthor: (io.tima.domain.chat.CommentReplyRow) -> String = { "" },
     onReply: (io.tima.domain.chat.CommentReplyRow) -> Unit = {},
+    /**
+     * Нажатие на аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09: «нужна одна логика»); на строку —
+     * лента или комментарии. `null` — аватар не нажимается.
+     */
+    onPage: ((kind: String, id: String, title: String) -> Unit)? = null,
+    /** Картинка аватара сущности (`tima-media://…`) — та же, что в списке; `null` — буквы. */
+    picture: (kind: String, id: String) -> String? = { _, _ -> null },
 ) {
     val w = Tima.words.socium
     if (rows == null) return Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary("…") }
@@ -94,6 +101,10 @@ fun AnswersList(
                 ),
                 onClick = { onReply(r) },
                 modifier = Modifier.testTag(ThreadTags.REPLY),
+                avatar = {
+                    val title = replyTitle(r)
+                    AnswerAvatar(title, picture(r.kind, r.entityId), onPage?.let { open -> { open(r.kind, r.entityId, title) } })
+                },
             )
         }
         items(rows, key = { it.kind.wire + it.entityId }) { row ->
@@ -105,9 +116,23 @@ fun AnswersList(
                     muted = row.state != io.tima.domain.chat.ThreadState.On),
                 onClick = { onOpen(row) },
                 modifier = Modifier.testTag(ThreadTags.ROW),
+                avatar = {
+                    AnswerAvatar(row.title, picture(row.kind.wire, row.entityId), onPage?.let { open -> { open(row.kind.wire, row.entityId, row.title) } })
+                },
             )
         }
     }
+}
+
+/** Аватар строки «Ответов» — как в «Социуме»: картинка сущности, нажатие — её страница (метка та же). */
+@Composable
+private fun AnswerAvatar(title: String, picture: String?, onPage: (() -> Unit)?) {
+    io.tima.core.ui.Avatar(
+        letters = title.take(2).uppercase(),
+        picture = picture,
+        size = io.tima.core.ui.LocalListLook.current.avatar,
+        modifier = if (onPage == null) Modifier else Modifier.clickable(onClick = onPage).testTag(SHOWCASE_AVATAR_TAG),
+    )
 }
 
 /**

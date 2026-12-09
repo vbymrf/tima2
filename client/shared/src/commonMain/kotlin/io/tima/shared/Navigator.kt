@@ -73,7 +73,8 @@ internal class Navigator(
     /**
      * Открыть поверх окна. Правила звеньев:
      * - та же сущность, что наверху, — звено заменяется (М18: подряд нового нет);
-     * - та же, что под верхним, — это возврат: верхнее закрывается («назад» подокна, которое называет родителя);
+     * - та же, что под верхним, — это возврат: верхнее закрывается («назад» подокна, которое называет родителя); открыли
+     *   родителя к сообщению ([jump]: шапка комментариев → лента на записи, заказчик 2026-12-09) — он берёт и сообщение;
      * - наверху черновое подокно (новая переписка, новая группа, привязка) — оно заменяется: в цепочке ему не место;
      * - иначе — новое звено (М20), старые сверх [LIMIT] отбрасываются.
      */
@@ -87,7 +88,8 @@ internal class Navigator(
         val earlier = chain.dropLast(1).indexOfLast { it.sameAs(target) }
         val next = when {
             top != null && top.sameAs(target) -> chain.dropLast(1) + target
-            chain.size >= 2 && chain[chain.size - 2].sameAs(target) -> chain.dropLast(1)
+            chain.size >= 2 && chain[chain.size - 2].sameAs(target) ->
+                if (target.jump != null) chain.dropLast(2) + target else chain.dropLast(1)
             earlier >= 0 -> chain.take(earlier) + target
             top != null && top.transient -> chain.dropLast(1) + target
             else -> (chain + target).takeLast(LIMIT)
@@ -244,6 +246,17 @@ internal fun Where.sameAs(other: Where): Boolean = when (this) {
     is Where.Settings -> other is Where.Settings
     else -> this == other
 }
+
+/**
+ * К какому сообщению открыто окно — переписка или лента канала; `null` — без перехода. Возврат к родителю с ним
+ * заменяет родителя: иначе прежнее звено открылось бы там, где было, а не на сообщении.
+ */
+internal val Where.jump: Long?
+    get() = when (this) {
+        is Where.Chat -> jumpTo
+        is Where.ChannelFeed -> jumpTo
+        else -> null
+    }
 
 /**
  * Черновое подокно — форма, а не место: новая переписка, новая группа, новый виртуальный аккаунт, привязка,
