@@ -1,7 +1,26 @@
 package io.tima.feature.group
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,12 +137,13 @@ object PageTags {
     const val LEVELS = "page:levels"
     const val FIND = "page:find"
     const val ABOUT = "page:about-text"
+    /** Полоса положения и уведомлений (2026-12-09). */
+    const val STATE = "page:state"
+    /** «Ещё» панели и лист под ней: «Написать», «Найти» (2026-12-09). */
+    const val MORE = "page:more"
+    const val MORE_LIST = "page:more-list"
 }
 
-/**
- * Верх вкладки «Описание» (СЦ4): аватар, название, тип словами; пузыри подписки и уведомлений; кнопки; галочка
- * «Показывать уровень сообщений» — у участника (§1.7, 2). Суперсообщение и уровень 0 — ниже, своим окном.
- */
 /**
  * Слово плашки членства в «Описании». Команда видит свою роль, а не «Подписан» / «Участник» (заказчик 2026-11-30:
  * «владелец — Подписан… нужно писать модератор и т. д.»); участник и подписчик — как прежде.
@@ -136,6 +156,11 @@ internal fun membershipWord(role: GroupRole?, inside: Boolean, group: Boolean, w
         else -> if (group) (if (inside) w.member else w.notMember) else (if (inside) w.subscribed else w.notSubscribed)
     }
 
+/**
+ * Верх вкладки «Описание» (СЦ4): аватар, название, тип словами; описание; полоса положения и уведомлений; панель
+ * кнопок (2026-12-09, вариант А); галочка «Показывать уровень сообщений» — у участника (§1.7, 2). Суперсообщение и
+ * уровень 0 — ниже, своим окном.
+ */
 @Composable
 fun EntityAboutTop(
     title: String,
@@ -163,6 +188,8 @@ fun EntityAboutTop(
     onFind: (() -> Unit)? = null,
     /** Описание сущности из «Управление → Основное»; пусто или `null` — строки нет. */
     about: String? = null,
+    /** Поле окна по бокам: полоса состояния выходит на него до краёв экрана. */
+    bleed: Dp = TimaSpacing.about4,
 ) {
     val w = Tima.words.socium
     val colors = Tima.colors
@@ -185,9 +212,12 @@ fun EntityAboutTop(
         about?.takeIf { it.isNotBlank() }?.let {
             Caption(it, Modifier.fillMaxWidth().testTag(PageTags.ABOUT), fontSize = TimaType.sz4)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val staff = role == GroupRole.Owner || role == GroupRole.Admin || role == GroupRole.Moderator
-            Pill(membershipWord(role, inside, group, w), if (inside || staff) NotifyState.On else NotifyState.Off)
+        // Положение и уведомления — полосой во всю ширину экрана (заказчик 2026-12-09, вариант А макета
+        // `пробы-социум/описание-сущности.html`): серая строка, части через черту, у каждой точка; «Подписан» и
+        // «Уведомления включены» — зелёным, выключено — серым, заблокировано — красным. Не нажимается.
+        val staff = role == GroupRole.Owner || role == GroupRole.Admin || role == GroupRole.Moderator
+        val states = buildList {
+            add(membershipWord(role, inside, group, w) to if (inside || staff) NotifyState.On else NotifyState.Off)
             if (inside) {
                 val state = when (notify) {
                     NotifyState.On -> w.notifyOn
@@ -195,24 +225,31 @@ fun EntityAboutTop(
                     NotifyState.Blocked -> w.notifyBlocked
                 }
                 // Состояние сущности; заблокирована переписка — дописывается (СЦ16, §1.10, 2).
-                Pill(if (threadBlocked) state + " · " + w.messagesBlockedMark else state, notify)
+                add((if (threadBlocked) state + " · " + w.messagesBlockedMark else state) to notify)
             } else if (threadBlocked) {
-                Pill(w.messagesBlockedMark, NotifyState.Blocked)
+                add(w.messagesBlockedMark to NotifyState.Blocked)
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            onJoin?.let { Button(Tima.words.showcase.let { s -> if (group) s.join else s.subscribe }, onClick = it, modifier = Modifier.testTag(PageTags.JOIN)) }
-            onWrite?.let { Button(w.write, onClick = it, kind = if (onJoin != null) ButtonKind.Quiet else ButtonKind.Action, modifier = Modifier.testTag(PageTags.WRITE)) }
+        StateStrip(states, bleed)
+        // Кнопки — одной панелью (вариант А), порядок всегда один (заказчик 2026-12-09): вступить или подписаться
+        // (выйти или отписаться, если уже внутри), «Поделиться», «Настройки», «Ещё» — всё остальное. Вступить и
+        // подписаться — зелёным, остальное — цветом текста темы. Чего у страницы нет — ячейки нет, порядок тот же.
+        var moreOpen by remember { mutableStateOf(false) }
+        val rest = listOfNotNull(
+            onWrite?.let { PageAction(w.write, PageGlyphs.write, PageTags.WRITE, it) },
+            onFind?.let { PageAction(w.findTitle, PageGlyphs.find, PageTags.FIND, it) },
+        )
+        val cells = panelCells(
+            join = onJoin?.let { PageAction(Tima.words.showcase.let { s -> if (group) s.join else s.subscribe }, PageGlyphs.join, PageTags.JOIN, it, main = true) },
+            // Из группы — «Выйти», из канала и сообщества — «Отписаться»: пара к «Подписаться» (2026-12-09).
+            leave = onLeave?.let { PageAction(if (group) w.leave else w.unsubscribe, PageGlyphs.leave, PageTags.LEAVE, it) },
+            share = onShare?.let { PageAction(w.share, PageGlyphs.share, PageTags.SHARE, it) },
             // «Настройки» (§1.14, 2): уведомления, сообщения от сущности, «Показывать уровень сообщений».
-            onNotify?.let { Button(Tima.words.socium.settingsTitle, onClick = it, kind = ButtonKind.Quiet, modifier = Modifier.testTag(PageTags.NOTIFY)) }
-            onFind?.let { Button(w.findTitle, onClick = it, kind = ButtonKind.Quiet, modifier = Modifier.testTag(PageTags.FIND)) }
-            onShare?.let { Button(w.share, onClick = it, kind = ButtonKind.Quiet, modifier = Modifier.testTag(PageTags.SHARE)) }
-            // Из канала подписчик выходит «Отписаться» (2026-11-25), из группы и сообщества — «Выйти».
-            onLeave?.let {
-                val label = if (type.kind == io.tima.domain.chat.EntityKind.Channel) w.unsubscribe else w.leave
-                Button(label, onClick = it, kind = ButtonKind.Quiet, modifier = Modifier.testTag(PageTags.LEAVE))
-            }
-        }
+            settings = onNotify?.let { PageAction(w.settingsTitle, PageGlyphs.settings, PageTags.NOTIFY, it) },
+            more = PageAction(w.pageMore, PageGlyphs.more, PageTags.MORE, { moreOpen = !moreOpen }).takeIf { rest.isNotEmpty() },
+        )
+        ActionPanel(cells)
+        if (moreOpen) MoreList(rest) { moreOpen = false }
         if (showLevels != null) {
             Row(
                 Modifier.fillMaxWidth().clickable { onShowLevels(!showLevels) }.testTag(PageTags.LEVELS),
@@ -229,22 +266,149 @@ fun EntityAboutTop(
     }
 }
 
-/** Пузырь состояния (§1.2, 6): зелёный — да, серый — нет, красный — заблокировано. */
+/** Ячейка панели «Описания» или строка листа «Ещё». [main] — зелёная: вступить, подписаться. */
+internal class PageAction(val label: String, val glyph: PageGlyph, val tag: String, val onClick: () -> Unit, val main: Boolean = false)
+
+/**
+ * Ячейки панели — порядок всегда один (заказчик 2026-12-09): вступить или подписаться, а если уже внутри — выйти
+ * или отписаться; «Поделиться»; «Настройки»; «Ещё». Чего нет — пропускается, остальные не меняются местами.
+ */
+internal fun panelCells(join: PageAction?, leave: PageAction?, share: PageAction?, settings: PageAction?, more: PageAction?): List<PageAction> =
+    listOfNotNull(join ?: leave, share, settings, more)
+
+/** Цвет части полосы: включено — зелёный, выключено — серый, заблокировано — красный. */
 @Composable
-private fun Pill(text: String, tone: NotifyState) {
+private fun stateInk(tone: NotifyState) = when (tone) {
+    NotifyState.On -> Tima.colors.confirmed
+    NotifyState.Off -> Tima.colors.text2
+    NotifyState.Blocked -> Tima.colors.alarm
+}
+
+/** Полоса положения и уведомлений (вариант А): во всю ширину экрана, серым полем, части через черту. */
+@Composable
+private fun StateStrip(parts: List<Pair<String, NotifyState>>, bleed: Dp) {
     val colors = Tima.colors
-    val fill = when (tone) {
-        NotifyState.On -> colors.confirmed
-        NotifyState.Off -> colors.quiet
-        NotifyState.Blocked -> colors.alarm
+    Column(Modifier.bleed(bleed).background(colors.functional).testTag(PageTags.STATE)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            parts.forEachIndexed { i, (text, tone) ->
+                if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.line))
+                val ink = stateInk(tone)
+                Row(
+                    (if (i == parts.lastIndex) Modifier.weight(1f) else Modifier)
+                        .padding(horizontal = TimaSpacing.about4, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(Modifier.size(8.dp).background(if (tone == NotifyState.Off) colors.text3 else ink, CircleShape))
+                    Caption(text, fontSize = TimaType.sz5, weight = FontWeight.Bold, color = ink)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
     }
-    Caption(
-        text,
-        Modifier.background(fill, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
-        fontSize = TimaType.sz6,
-        weight = FontWeight.Bold,
-        color = if (tone == NotifyState.Off) colors.text2 else colors.onAccent,
+}
+
+/** Панель кнопок (вариант А): одна плашка, ячейки поровну, значок над подписью. */
+@Composable
+private fun ActionPanel(cells: List<PageAction>) {
+    if (cells.isEmpty()) return
+    val colors = Tima.colors
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(colors.quiet)) {
+        cells.forEachIndexed { i, cell ->
+            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.line))
+            val ink = if (cell.main) colors.confirmed else colors.text
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clickable(onClick = cell.onClick)
+                    .padding(start = 2.dp, end = 2.dp, top = 9.dp, bottom = 8.dp).testTag(cell.tag),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                LineGlyph(cell.glyph, ink, 22.dp)
+                Caption(
+                    cell.label, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = ink, maxLines = 2,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** Лист «Ещё» под панелью: остальные действия страницы строками; нажатие закрывает лист. */
+@Composable
+internal fun MoreList(items: List<PageAction>, onClose: () -> Unit) {
+    val colors = Tima.colors
+    val shape = RoundedCornerShape(14.dp)
+    ProvidePlace(TextPlace.MENU) {
+        Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, colors.line, shape).background(colors.surface).testTag(PageTags.MORE_LIST)) {
+            items.forEachIndexed { i, item ->
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+                Row(
+                    Modifier.fillMaxWidth().clickable { onClose(); item.onClick() }
+                        .padding(horizontal = TimaSpacing.about4, vertical = 12.dp).testTag(item.tag),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
+                ) {
+                    LineGlyph(item.glyph, colors.text, 20.dp)
+                    Caption(item.label, fontSize = TimaType.sz4)
+                }
+            }
+        }
+    }
+}
+
+/** Шире родителя на [side] с каждой стороны: полоса выходит на поля окна до краёв экрана. */
+private fun Modifier.bleed(side: Dp): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth || side == 0.dp) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val extra = side.roundToPx()
+    val width = constraints.maxWidth + extra * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+}
+
+/** Значок линией — контуры пути (24×24), как в макете (lucide). */
+internal class PageGlyph(vararg val paths: String)
+
+internal object PageGlyphs {
+    val join = PageGlyph("M12 5v14", "M5 12h14")
+    val leave = PageGlyph("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9")
+    val share = PageGlyph("M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8", "m16 6-4-4-4 4", "M12 2v13")
+    val settings = PageGlyph(
+        "M20 7h-9", "M14 17H5",
+        "M17 14a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z",
+        "M7 4a3 3 0 1 0 0 6a3 3 0 1 0 0-6Z",
     )
+    // Три точки кружками: точка линией нулевой длины выходила толщиной линии — меньше двух точек экрана.
+    val more = PageGlyph(
+        "M5 10.7a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6Z",
+        "M12 10.7a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6Z",
+        "M19 10.7a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6Z",
+    )
+    val write = PageGlyph("M4 5h16v11H9l-5 4z")
+    val find = PageGlyph("M10.5 4.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z", "M15 15l5 5")
+}
+
+/** Значок [glyph] линией цветом [color]: вектор строится этим цветом, а не перекрашивается. */
+@Composable
+private fun LineGlyph(glyph: PageGlyph, color: Color, size: Dp) {
+    val vector = remember(glyph, color) {
+        val b = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        for (d in glyph.paths) {
+            b.addPath(
+                pathData = addPathNodes(d),
+                stroke = SolidColor(color),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+        b.build()
+    }
+    Image(painter = rememberVectorPainter(vector), contentDescription = null, modifier = Modifier.size(size))
 }
 
 /** Раздел «Управления» (§3): у каждого — кому он открыт; закрытые не показываются вовсе. */

@@ -1,0 +1,86 @@
+package io.tima.feature.group
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import io.tima.core.ui.TimaSpacing
+import io.tima.domain.chat.EntityKind
+import io.tima.domain.chat.EntityReach
+import io.tima.domain.chat.EntityType
+import io.tima.domain.chat.GroupRole
+import io.tima.testui.capture
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Верх «Описания» (заказчик 2026-12-09, вариант А макета `пробы-социум/описание-сущности.html`): полоса положения и
+ * уведомлений во всю ширину, панель кнопок одной плашкой; порядок ячеек всегда один.
+ */
+class EntityAboutTopTest {
+    private fun act(tag: String, main: Boolean = false) = PageAction(tag, PageGlyphs.more, tag, {}, main)
+
+    @Test
+    fun порядок_ячеек_всегда_подписаться_поделиться_настройки_ещё() {
+        val cells = panelCells(
+            join = act(PageTags.JOIN, main = true), leave = null,
+            share = act(PageTags.SHARE), settings = act(PageTags.NOTIFY), more = act(PageTags.MORE),
+        )
+        assertEquals(listOf(PageTags.JOIN, PageTags.SHARE, PageTags.NOTIFY, PageTags.MORE), cells.map { it.tag })
+    }
+
+    @Test
+    fun внутри_первой_стоит_отписаться_а_чего_нет_то_пропущено() {
+        val inside = panelCells(join = null, leave = act(PageTags.LEAVE), share = null, settings = act(PageTags.NOTIFY), more = act(PageTags.MORE))
+        assertEquals(listOf(PageTags.LEAVE, PageTags.NOTIFY, PageTags.MORE), inside.map { it.tag })
+        // Владелец не уходит — первой ячейки нет, остальные на своих местах.
+        val owner = panelCells(join = null, leave = null, share = act(PageTags.SHARE), settings = act(PageTags.NOTIFY), more = act(PageTags.MORE))
+        assertEquals(listOf(PageTags.SHARE, PageTags.NOTIFY, PageTags.MORE), owner.map { it.tag })
+    }
+
+    @Test
+    fun верх_описания_у_гостя_и_у_подписчика_рисуется_по_разному() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "тёмная" else "светлая"
+            val guest = capture("описание-верх-гость-канала-$theme", 360, 330, dark = dark) {
+                Box(Modifier.padding(TimaSpacing.about4)) {
+                    EntityAboutTop(
+                        title = "Городские прогулки", type = EntityType(EntityKind.Channel, EntityReach.Public), role = null,
+                        inside = false, group = false, notify = NotifyState.Off,
+                        onJoin = {}, onNotify = {}, onLeave = null, onWrite = {}, onShare = {},
+                        showLevels = null, onShowLevels = {}, count = "подписчиков: 318",
+                        about = "Маршруты выходного дня по старому городу.", onFind = {},
+                    )
+                }
+            }
+            val member = capture("описание-верх-подписчик-канала-$theme", 360, 330, dark = dark) {
+                Box(Modifier.padding(TimaSpacing.about4)) {
+                    EntityAboutTop(
+                        title = "Городские прогулки", type = EntityType(EntityKind.Channel, EntityReach.Public), role = GroupRole.Member,
+                        inside = true, group = false, notify = NotifyState.On,
+                        onJoin = null, onNotify = {}, onLeave = {}, onWrite = {}, onShare = {},
+                        showLevels = null, onShowLevels = {}, count = "подписчиков: 318",
+                        about = "Маршруты выходного дня по старому городу.", onFind = {},
+                    )
+                }
+            }
+            capture("описание-верх-владелец-группы-$theme", 360, 330, dark = dark) {
+                Box(Modifier.padding(TimaSpacing.about4)) {
+                    EntityAboutTop(
+                        title = "Садоводы района", type = EntityType(EntityKind.Group, EntityReach.Public), role = GroupRole.Owner,
+                        inside = true, group = true, notify = NotifyState.Off,
+                        onJoin = null, onNotify = {}, onLeave = null, onWrite = {}, onShare = {},
+                        showLevels = null, onShowLevels = {}, count = "участников: 24",
+                        about = "Рассада, семена, обмен урожаем.", onFind = {},
+                    )
+                }
+            }
+            assertTrue(guest.difference(member) > 0.0, "$theme: гость и подписчик выглядят одинаково")
+            capture("описание-лист-ещё-$theme", 360, 140, dark = dark) {
+                Box(Modifier.padding(TimaSpacing.about4)) {
+                    MoreList(listOf(PageAction("Написать", PageGlyphs.write, PageTags.WRITE, {}), PageAction("Найти", PageGlyphs.find, PageTags.FIND, {}))) {}
+                }
+            }
+        }
+    }
+}
