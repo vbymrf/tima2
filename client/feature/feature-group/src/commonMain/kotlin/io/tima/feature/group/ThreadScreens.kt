@@ -137,6 +137,8 @@ fun AnswersList(
     onPage: ((kind: String, id: String, title: String) -> Unit)? = null,
     /** Картинка аватара сущности (`tima-media://…`) — та же, что в списке; `null` — буквы. */
     picture: (kind: String, id: String) -> String? = { _, _ -> null },
+    /** Вид сущности для значка строки (шар у публичной, замок у секретной); по умолчанию — публичная того же рода. */
+    type: (kind: String, id: String) -> EntityType? = { _, _ -> null },
 ) {
     val w = Tima.words.socium
     if (rows == null) return Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary("…") }
@@ -173,7 +175,7 @@ fun AnswersList(
                             replyAuthor(r).let { if (it.isBlank()) "" else " · $it" }
                         EntityRow(
                             title = replyTitle(r),
-                            type = EntityType(kind, EntityReach.Public),
+                            type = type(r.kind, r.entityId) ?: EntityType(kind, EntityReach.Public),
                             role = null,
                             look = RowLook(about = about, atMs = r.atMs, time = time(r.atMs), fresh = g.fresh),
                             onClick = { onReply(r) },
@@ -190,7 +192,7 @@ fun AnswersList(
                         val about = w.answersThread + row.preview.trim().let { if (it.isEmpty()) "" else " · $it" }
                         EntityRow(
                             title = row.title,
-                            type = EntityType(row.kind, EntityReach.Public),
+                            type = type(row.kind.wire, row.entityId) ?: EntityType(row.kind, EntityReach.Public),
                             role = null,
                             look = RowLook(about = about, preview = row.preview, atMs = row.lastAtMs, time = time(row.lastAtMs),
                                 fresh = row.unread, muted = row.state != io.tima.domain.chat.ThreadState.On),

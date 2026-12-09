@@ -4348,6 +4348,8 @@ private fun App(
                             // Аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09).
                             onPage = { k, id, t -> where = Where.Showcase(k, id, t) },
                             picture = { k, id -> entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
+                            // Вид сущности — как в «Социуме»: замок у секретной (живьём 297: у всех стоял шар).
+                            type = typeOf,
                             onReply = { r ->
                                 Journal.note(LogCode.NAV, "ответы: ответ на комментарий", "вид" to r.kind)
                                 commentsTop = CommentsTop(
@@ -5393,7 +5395,8 @@ private fun App(
                                     r == io.tima.domain.chat.GroupRole.Moderator
                             }
                             commentsTop = CommentsTop(
-                                kind = current.kind, entityId = current.id, postId = line.serverId, title = current.title,
+                                // Название — показанное (живьём 297: «Описание», открытое ссылкой, давало шапке комментариев пустое — «+»).
+                                kind = current.kind, entityId = current.id, postId = line.serverId, title = shownTitle,
                                 reactions = extra?.reactions ?: io.tima.domain.chat.Reactions(),
                                 // Пальцы — только у канала и не команде (§1.18, 4а).
                                 vote = if (current.kind == "channel" && !teamHere) extra?.myVote ?: 0 else null,
