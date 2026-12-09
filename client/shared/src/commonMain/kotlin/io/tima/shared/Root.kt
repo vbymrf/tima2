@@ -3596,23 +3596,45 @@ private fun App(
     val looking = windowUp && !(locked && pin != null && lockWho != null && !callHost.active) && window != Window.Call
     // Свои ссылки (ПЛАН-(СЦ) СЦ2): карточка приглашения — подокно «Принять / Отказаться», ссылка на сущность — её
     // страница: группа своя — переписка, чужая — «Описание»; сообщество — его страница.
+    fun openEntity(kind: io.tima.domain.chat.EntityKind, id: String) {
+        where = when (kind) {
+            io.tima.domain.chat.EntityKind.Community -> Where.Community(id)
+            io.tima.domain.chat.EntityKind.Group ->
+                if (socialState.mine.any { it.groupId == id }) Where.Chat(id, null) else Where.Showcase("group", id, "")
+            else -> Where.Showcase(kind.wire, id, "")
+        }
+    }
     val timaLink: (String) -> Boolean = { url ->
         val invite = io.tima.domain.chat.EntityInvites.inviteIdOf(url)
         val entity = io.tima.domain.chat.EntityInvites.entityOf(url)
+        // Ссылка с кодом `https://tim-a.ru/e/<код>` (ПЛАН-(СЦ) §1.21): что за кодом — спрашиваем сервер, дальше тем же путём.
+        val code = io.tima.domain.chat.EntityInvites.linkCodeOf(url)
         when {
             invite != null -> { where = Where.Invite(invite); true }
             entity != null -> {
-                val (kind, id) = entity
-                where = when (kind) {
-                    io.tima.domain.chat.EntityKind.Community -> Where.Community(id)
-                    io.tima.domain.chat.EntityKind.Group ->
-                        if (socialState.mine.any { it.groupId == id }) Where.Chat(id, null) else Where.Showcase("group", id, "")
-                    else -> Where.Showcase(kind.wire, id, "")
+                openEntity(entity.first, entity.second)
+                true
+            }
+            code != null -> {
+                scope.launch {
+                    val found = network.invites.entityByCode(code)
+                    Journal.note(LogCode.NAV, "ссылка на сущность с кодом", "итог" to (found?.first?.wire ?: "не найдена"))
+                    found?.let { (kind, id) -> openEntity(kind, id) }
                 }
                 true
             }
             else -> false
         }
+    }
+    // Ссылка снаружи (ПЛАН-(СЦ) §1.21): система отдала `https://tim-a.ru/e/<код>` — открываем, когда цепочки
+    // восстановлены и замок снят, как нажатие уведомления.
+    val linkTap by LinkTaps.pending.collectAsState()
+    LaunchedEffect(linkTap, navRestored, locked) {
+        val url = linkTap ?: return@LaunchedEffect
+        if (!navRestored || locked) return@LaunchedEffect
+        LinkTaps.pending.value = null
+        Journal.note(LogCode.NAV, "ссылка снаружи")
+        timaLink(url)
     }
     CompositionLocalProvider(
         io.tima.feature.chat.LocalTimaLink provides timaLink,
@@ -4288,6 +4310,20 @@ private fun App(
                         // Ответы на мои комментарии (ПЛАН-(КВ), решение 8) — первыми; перечитываются по событию.
                         var replies by remember { mutableStateOf<List<io.tima.domain.chat.CommentReplyRow>>(emptyList()) }
                         var names by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+                        // «Ответы просмотрены до» (заказчик 2026-12-09, 1а#) — на устройстве, сервер не трогается: что
+                        // пришло позже, новое. На этот заход новое считается по прежней отметке; новая — время последнего
+                        // увиденного ответа (часы сервера, не телефона), пишется при уходе с вкладки.
+                        var seenMs by remember { mutableStateOf(Long.MAX_VALUE) }
+                        LaunchedEffect(Unit) {
+                            seenMs = runCatching { environment.settings.all().first()[ANSWERS_SEEN_KEY]?.toLongOrNull() }.getOrNull() ?: 0L
+                        }
+                        val latestReply by rememberUpdatedState(replies.maxOfOrNull { it.atMs } ?: 0L)
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                val mark = latestReply
+                                if (mark > 0) scope.launch { runCatching { environment.settings.put(ANSWERS_SEEN_KEY, mark.toString()) } }
+                            }
+                        }
                         LaunchedEffect(Unit) { rows = network.threads.mine() ?: emptyList() }
                         LaunchedEffect(commentPing) {
                             val got = network.threads.commentReplies() ?: return@LaunchedEffect
@@ -4306,6 +4342,7 @@ private fun App(
                                 where = Where.Thread(row.kind.wire, row.entityId, row.title)
                             },
                             replies = replies,
+                            seenMs = seenMs,
                             replyTitle = { r -> names[r.entityId] ?: r.entityId.take(8) },
                             replyAuthor = { r -> bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
                             // Аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09).
@@ -5459,11 +5496,18 @@ private fun App(
                                 },
                                 // «Написать» — любой, кто видит страницу (§1.9, 3); у элемента сообщества — лента сообщества.
                                 onWrite = { where = Where.Thread(kind, id, shownTitle) },
-                                // «Поделиться» — у публичных несекретных (§1.6, 2; §1.8, 3): ссылка на сущность.
+                                // «Поделиться» — у публичных несекретных (§1.6, 2; §1.8, 3): ссылка на сущность. С 296 —
+                                // https://tim-a.ru/e/<код> (ПЛАН-(СЦ) §1.21): код с сервера; сервер его ещё не знает или нет
+                                // связи — прежняя tima://entity/…, чтобы кнопка не молчала.
                                 onShare = typeOf(kind, id).takeIf { it.reach == io.tima.domain.chat.EntityReach.Public && !it.secret }?.let { t ->
                                     {
-                                        Journal.note(LogCode.NAV, "поделиться сущностью", "вид" to kind)
-                                        invite.share(shownTitle + "\n" + io.tima.domain.chat.EntityInvites.entityLink(t.kind, id))
+                                        scope.launch {
+                                            val code = network.invites.linkCode(t.kind, id)
+                                            Journal.note(LogCode.NAV, "поделиться сущностью", "вид" to kind, "ссылка" to if (code != null) "код" else "прежняя")
+                                            val link = code?.let { io.tima.domain.chat.EntityInvites.webLink(it) }
+                                                ?: io.tima.domain.chat.EntityInvites.entityLink(t.kind, id)
+                                            invite.share(shownTitle + "\n" + link)
+                                        }
                                     }
                                 },
                                 count = pageCount?.let { n -> if (kind == "group") Tima.words.socium.membersCount(n) else Tima.words.socium.subscribersCount(n) },
@@ -7033,6 +7077,9 @@ internal const val PAGE_LEVELS = "page.levels."
 
 /** Раздел каталога у канала и сообщества (ПЛАН-(ВС) 15): ключ — «вид:номер». */
 internal const val ENTITY_SECTION = "social.section."
+
+/** «Общение → Ответы просмотрены до» (2026-12-09, 1а#): время последнего увиденного ответа, мс по часам сервера. */
+internal const val ANSWERS_SEEN_KEY = "answers.seen"
 
 /**
  * Что предлагает сервер этой платформе.

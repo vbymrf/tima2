@@ -368,6 +368,36 @@ class InvitesOverHttp(
         false
     }
 
+    /**
+     * Код ссылки на сущность (ПЛАН-(СЦ) §1.21): выданный раньше или новый. `null` — нет связи или сервер кодов ещё не
+     * знает (до выкатки 0097): тогда «Поделиться» даёт прежнюю ссылку `tima://entity/…`.
+     */
+    suspend fun linkCode(kind: EntityKind, id: String): String? = try {
+        val r = client.post(route.api("/api/v1/links")) {
+            header("Authorization", "Bearer ${token()}")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("kind", JsonPrimitive(kind.wire))
+                put("id", JsonPrimitive(id))
+            }.toString())
+        }
+        if (r.status == HttpStatusCode.OK) (r.jsonBody()?.get("code") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } else null
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Сущность по коду ссылки: вид и номер; `null` — кода нет, сущность удалена или нет связи. */
+    suspend fun entityByCode(code: String): Pair<EntityKind, String>? = try {
+        val r = client.get(route.api("/api/v1/links/$code")) { header("Authorization", "Bearer ${token()}") }
+        if (r.status != HttpStatusCode.OK) null else r.jsonBody()?.let { o ->
+            val kind = (o["kind"] as? JsonPrimitive)?.content?.let { EntityKind.fromWire(it) }
+            val id = (o["entity_id"] as? JsonPrimitive)?.content
+            if (kind != null && !id.isNullOrBlank()) kind to id else null
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
     /** Описания сущностей вида (ПЛАН-(ВС) 10–11): номер → описание; у кого описания нет и без связи — пусто. */
     suspend fun abouts(kind: EntityKind, ids: List<String>): Map<String, String> = aboutField(kind, ids, "about")
 

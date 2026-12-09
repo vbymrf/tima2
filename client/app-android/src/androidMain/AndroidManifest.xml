@@ -250,6 +250,29 @@
                   только своим сканером из «Устройств».
                 -->
                 <data android:scheme="tima" android:host="certify" />
+
+                <!--
+                  Кнопка «Открыть в ТИМЕ» на странице сайта ссылок, `tima://e/<код>` (ПЛАН-(СЦ) §1.21): страница
+                  открылась в браузере — эта кнопка возвращает человека в приложение.
+                -->
+                <data android:scheme="tima" android:host="e" />
+            </intent-filter>
+
+            <!--
+              Ссылка на сущность `https://tim-a.ru/e/<код>` (ПЛАН-(СЦ) §1.21; заказчик 2026-12-09: «5.1 а, 5.2 а,
+              5.4 а»). Обычный веб-адрес: нажимается в любом мессенджере. `autoVerify` — система открывает ссылку сразу
+              в ТИМЕ, без вопроса «чем открыть», если на tim-a.ru лежит `/.well-known/assetlinks.json` с отпечатком
+              ключа подписи (папка сайта — `site/tim-a.ru/`). Пока файла нет — система спрашивает, чем открыть.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="tim-a.ru" />
+                <data android:host="www.tim-a.ru" />
+                <data android:pathPrefix="/e/" />
             </intent-filter>
         </activity>
 

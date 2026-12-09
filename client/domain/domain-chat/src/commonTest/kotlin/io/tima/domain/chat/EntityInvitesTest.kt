@@ -27,6 +27,19 @@ class EntityInvitesTest {
     }
 
     @Test
+    fun веб_ссылка_с_кодом_туда_и_обратно() {
+        val url = EntityInvites.webLink("Xk3f9QaB")
+        assertEquals("https://tim-a.ru/e/Xk3f9QaB", url)
+        assertEquals("Xk3f9QaB", EntityInvites.linkCodeOf(url))
+        assertEquals("Xk3f9QaB", EntityInvites.linkCodeOf("http://www.tim-a.ru/e/Xk3f9QaB/?from=tg"), "www, http, хвост")
+        assertEquals("Xk3f9QaB", EntityInvites.linkCodeOf("tima://e/Xk3f9QaB"), "кнопка «Открыть в ТИМЕ» сайта")
+        assertNull(EntityInvites.linkCodeOf("https://tim-a.ru/e/short"), "короче восьми")
+        assertNull(EntityInvites.linkCodeOf("https://tim-a.ru/e/Xk3f9Qa!"), "не латиница и цифры")
+        assertNull(EntityInvites.linkCodeOf("https://tima-a.ru/e/Xk3f9QaB"), "чужой домен")
+        assertNull(EntityInvites.linkCodeOf("https://tim-a.ru/download"), "страница портала — не ссылка на сущность")
+    }
+
+    @Test
     fun тип_группы_по_виду_и_признаку() {
         assertEquals(EntityType(EntityKind.Group, EntityReach.Personal, true), EntityType.group(GroupKind.Personal, true))
         assertEquals(EntityType(EntityKind.Group, EntityReach.Public, false), EntityType.group(GroupKind.Public, false))

@@ -27,6 +27,22 @@ object NoticeTaps {
 }
 
 /**
+ * Ссылка на сущность снаружи (ПЛАН-(СЦ) §1.21): система отдала приложению `https://tim-a.ru/e/<код>` или
+ * `tima://e/<код>` — корень открывает её тем же путём, что нажатие ссылки внутри.
+ */
+object LinkTaps {
+    /** Ждущая ссылка; забрал — `null`. */
+    val pending = MutableStateFlow<String?>(null)
+
+    fun open(url: String) {
+        pending.value = url
+    }
+
+    /** Ссылка на сущность с кодом — наша; остальное платформа сюда не отдаёт. */
+    fun accepts(url: String): Boolean = io.tima.domain.chat.EntityInvites.linkCodeOf(url) != null
+}
+
+/**
  * Системная «Назад» (ПЛАН-(МП) М7, МП5): платформа зовёт [handle]; `false` — приложение в начале «Телефона», выходить
  * решает платформа. Ставит корень, пока жив.
  */

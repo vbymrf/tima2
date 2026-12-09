@@ -225,6 +225,7 @@ class MainActivity : ComponentActivity() {
             rebuilt -> "пересоздано системой"
             linkFrom(intent) != null -> "ссылка привязки"
             transferFrom(intent) != null -> "передача аккаунта"
+            entityLinkFrom(intent) != null -> "ссылка на сущность"
             callRequestOf(intent) != null -> "строка звонка"
             intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true -> "значок"
             else -> intent?.action ?: "без повода"
@@ -249,6 +250,8 @@ class MainActivity : ComponentActivity() {
         ChannelService.start(this)
         code.value = linkFrom(intent)
         transfer.value = transferFrom(intent)
+        // Пересозданное окно получает прежнее намерение — ссылку второй раз не открываем.
+        if (savedInstanceState == null) entityLinkFrom(intent)?.let { io.tima.shared.LinkTaps.open(it) }
         takeCallOrder(intent)
         takeNoticeTap(intent)
         setContent {
@@ -355,6 +358,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         linkFrom(intent)?.let { code.value = it }
         transferFrom(intent)?.let { transfer.value = it }
+        entityLinkFrom(intent)?.let { io.tima.shared.LinkTaps.open(it) }
         takeCallOrder(intent)
         takeNoticeTap(intent)
     }
@@ -391,6 +395,13 @@ class MainActivity : ComponentActivity() {
     /** Код передачи аккаунта: та же схема, другой хост, другой экран. */
     private fun transferFrom(intent: Intent?): String? =
         intent?.data?.toString()?.takeIf { it.startsWith("tima://transfer/") }
+
+    /**
+     * Ссылка на сущность (ПЛАН-(СЦ) §1.21): `https://tim-a.ru/e/<код>` из любого мессенджера или браузера и
+     * `tima://e/<код>` — кнопка «Открыть в ТИМЕ» на странице сайта. Открывает её корень — [io.tima.shared.LinkTaps].
+     */
+    private fun entityLinkFrom(intent: Intent?): String? =
+        intent?.data?.toString()?.takeIf { io.tima.shared.LinkTaps.accepts(it) }
 
     private companion object {
         const val DATABASE_NAME = "tima.db"

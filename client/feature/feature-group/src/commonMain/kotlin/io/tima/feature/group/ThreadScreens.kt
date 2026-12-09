@@ -16,8 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -60,8 +65,55 @@ object ThreadTags {
     const val EDITOR = "thread:editor"
 }
 
+/** Разделы «Ответов» (заказчик 2026-12-09, 1а): всё вместе, ответы на мои комментарии, переписки с сущностями. */
+enum class AnswersSection(val tag: String) {
+    All("answers:section:all"),
+    Replies("answers:section:replies"),
+    Threads("answers:section:threads"),
+}
+
+/** Ответы под одним сообщением сущности — одной строкой (1а): последний ответ, сколько всего, сколько новых. */
+data class ReplyGroup(val last: io.tima.domain.chat.CommentReplyRow, val count: Int, val fresh: Int)
+
 /**
- * «Общение → Ответы» (ПЛАН-(СЦ) §1.9, 5): строка — название сущности, две строки — сообщение; строки «от кого» нет.
+ * Свести ответы по сообщению сущности (заказчик 2026-12-09: «если пришло от сущности от одного сообщения с
+ * комментариями — старое убираем вместо нового, ставим цифру»): строка на сообщение, наверху — где ответили позже
+ * всех. Новые — пришедшие позже [seenMs] («Ответы просмотрены до», хранится на устройстве); считает телефон, сервер
+ * отдаёт те же ответы, что и прежде.
+ */
+fun groupReplies(replies: List<io.tima.domain.chat.CommentReplyRow>, seenMs: Long): List<ReplyGroup> =
+    replies.groupBy { Triple(it.kind, it.entityId, it.messageId) }.values
+        .map { list -> ReplyGroup(list.maxBy { it.atMs }, list.size, list.count { it.atMs > seenMs }) }
+        .sortedByDescending { it.last.atMs }
+
+/** Строка «Ответов»: свёрнутые ответы под сообщением или переписка с сущностью. */
+sealed interface AnswerItem {
+    val atMs: Long
+
+    data class Reply(val group: ReplyGroup) : AnswerItem {
+        override val atMs: Long get() = group.last.atMs
+    }
+
+    data class Thread(val row: ThreadRow) : AnswerItem {
+        override val atMs: Long get() = row.lastAtMs
+    }
+}
+
+/** Строки раздела: «Все» — обе вперемешку по времени (прежде ответы стояли всегда сверху), остальные — свои. */
+fun answerItems(section: AnswersSection, groups: List<ReplyGroup>, rows: List<ThreadRow>): List<AnswerItem> {
+    val replies = groups.map { AnswerItem.Reply(it) }
+    val threads = rows.sortedByDescending { it.lastAtMs }.map { AnswerItem.Thread(it) }
+    return when (section) {
+        AnswersSection.All -> (replies + threads).sortedByDescending { it.atMs }
+        AnswersSection.Replies -> replies
+        AnswersSection.Threads -> threads
+    }
+}
+
+/**
+ * «Общение → Ответы» (ПЛАН-(СЦ) §1.9, 5; разделы и объединение — заказчик 2026-12-09, 1а): сверху разделы «Все ·
+ * Ответы · Переписки» с числом новых; строка ответа — одна на сообщение сущности, «ответили N» и число новых; строка
+ * переписки — «Переписка · последнее сообщение» и число непрочитанного.
  */
 @Composable
 fun AnswersList(
@@ -69,10 +121,12 @@ fun AnswersList(
     time: (Long) -> String,
     onOpen: (ThreadRow) -> Unit,
     /**
-     * Ответы на мои комментарии (ПЛАН-(КВ), решение 8): первыми, строкой «Ответ на ваш комментарий · имя».
+     * Ответы на мои комментарии (ПЛАН-(КВ), решение 8): строкой «Ответ на ваш комментарий · имя».
      * [replyTitle] — название сущности, [replyAuthor] — имя ответившего.
      */
     replies: List<io.tima.domain.chat.CommentReplyRow> = emptyList(),
+    /** «Ответы просмотрены до» — что пришло позже, новое (1а); `Long.MAX_VALUE` — новых нет. */
+    seenMs: Long = Long.MAX_VALUE,
     replyTitle: (io.tima.domain.chat.CommentReplyRow) -> String = { "" },
     replyAuthor: (io.tima.domain.chat.CommentReplyRow) -> String = { "" },
     onReply: (io.tima.domain.chat.CommentReplyRow) -> Unit = {},
@@ -86,42 +140,102 @@ fun AnswersList(
 ) {
     val w = Tima.words.socium
     if (rows == null) return Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary("…") }
-    if (rows.isEmpty() && replies.isEmpty()) return Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary(w.answersEmpty) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(replies, key = { "reply:" + it.kind + it.entityId + ":" + it.commentId }) { r ->
-            val kind = EntityKind.entries.firstOrNull { it.wire == r.kind } ?: EntityKind.Channel
-            EntityRow(
-                title = replyTitle(r),
-                type = EntityType(kind, EntityReach.Public),
-                role = null,
-                // Вторая строка строки сущности — `about` (под названием): «Ответ на ваш комментарий · имя».
-                look = RowLook(
-                    about = Tima.words.comments.replyToYou + replyAuthor(r).let { if (it.isBlank()) "" else " · $it" },
-                    atMs = r.atMs, time = time(r.atMs),
-                ),
-                onClick = { onReply(r) },
-                modifier = Modifier.testTag(ThreadTags.REPLY),
-                avatar = {
-                    val title = replyTitle(r)
-                    AnswerAvatar(title, picture(r.kind, r.entityId), onPage?.let { open -> { open(r.kind, r.entityId, title) } })
-                },
-            )
-        }
-        items(rows, key = { it.kind.wire + it.entityId }) { row ->
-            EntityRow(
-                title = row.title,
-                type = EntityType(row.kind, EntityReach.Public),
-                role = null,
-                look = RowLook(preview = row.preview, atMs = row.lastAtMs, time = time(row.lastAtMs), fresh = row.unread,
-                    muted = row.state != io.tima.domain.chat.ThreadState.On),
-                onClick = { onOpen(row) },
-                modifier = Modifier.testTag(ThreadTags.ROW),
-                avatar = {
-                    AnswerAvatar(row.title, picture(row.kind.wire, row.entityId), onPage?.let { open -> { open(row.kind.wire, row.entityId, row.title) } })
-                },
-            )
+    var section by remember { mutableStateOf(AnswersSection.All) }
+    val groups = remember(replies, seenMs) { groupReplies(replies, seenMs) }
+    val items = remember(section, groups, rows) { answerItems(section, groups, rows) }
+    val freshReplies = groups.sumOf { it.fresh }
+    val freshThreads = rows.sumOf { it.unread }
+    Column(Modifier.fillMaxSize()) {
+        AnswersSections(
+            section,
+            counts = mapOf(
+                AnswersSection.All to freshReplies + freshThreads,
+                AnswersSection.Replies to freshReplies,
+                AnswersSection.Threads to freshThreads,
+            ),
+        ) { section = it }
+        if (items.isEmpty()) return@Column Box(Modifier.fillMaxSize().padding(TimaSpacing.about5)) { Secondary(w.answersEmpty) }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(items, key = { item ->
+                when (item) {
+                    is AnswerItem.Reply -> item.group.last.let { "reply:" + it.kind + ":" + it.entityId + ":" + it.messageId }
+                    is AnswerItem.Thread -> "thread:" + item.row.kind.wire + ":" + item.row.entityId
+                }
+            }) { item ->
+                when (item) {
+                    is AnswerItem.Reply -> {
+                        val g = item.group
+                        val r = g.last
+                        val kind = EntityKind.entries.firstOrNull { it.wire == r.kind } ?: EntityKind.Channel
+                        // Один ответ — «Ответ на ваш комментарий · имя»; больше — «Ответили N · имя последнего»: число
+                        // в начале, чтобы его не срезал край строки.
+                        val about = (if (g.count > 1) w.answeredTimes(g.count) else Tima.words.comments.replyToYou) +
+                            replyAuthor(r).let { if (it.isBlank()) "" else " · $it" }
+                        EntityRow(
+                            title = replyTitle(r),
+                            type = EntityType(kind, EntityReach.Public),
+                            role = null,
+                            look = RowLook(about = about, atMs = r.atMs, time = time(r.atMs), fresh = g.fresh),
+                            onClick = { onReply(r) },
+                            modifier = Modifier.testTag(ThreadTags.REPLY),
+                            avatar = {
+                                val title = replyTitle(r)
+                                AnswerAvatar(title, picture(r.kind, r.entityId), onPage?.let { open -> { open(r.kind, r.entityId, title) } })
+                            },
+                        )
+                    }
+                    is AnswerItem.Thread -> {
+                        val row = item.row
+                        // Подпись переписки (2026-12-09): «Переписка · последнее сообщение» — отличить от ответов.
+                        val about = w.answersThread + row.preview.trim().let { if (it.isEmpty()) "" else " · $it" }
+                        EntityRow(
+                            title = row.title,
+                            type = EntityType(row.kind, EntityReach.Public),
+                            role = null,
+                            look = RowLook(about = about, preview = row.preview, atMs = row.lastAtMs, time = time(row.lastAtMs),
+                                fresh = row.unread, muted = row.state != io.tima.domain.chat.ThreadState.On),
+                            onClick = { onOpen(row) },
+                            modifier = Modifier.testTag(ThreadTags.ROW),
+                            avatar = {
+                                AnswerAvatar(row.title, picture(row.kind.wire, row.entityId), onPage?.let { open -> { open(row.kind.wire, row.entityId, row.title) } })
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+/** Полоса разделов «Ответов» — подвкладками, как второй ряд окна; у раздела — число новых янтарём. */
+@Composable
+private fun AnswersSections(current: AnswersSection, counts: Map<AnswersSection, Int>, onPick: (AnswersSection) -> Unit) {
+    val w = Tima.words.socium
+    ProvidePlace(TextPlace.TABS) {
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().background(Tima.colors.functional).padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about2),
+            horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+            verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+        ) {
+            for (s in AnswersSection.entries) {
+                val label = when (s) {
+                    AnswersSection.All -> w.answersAll
+                    AnswersSection.Replies -> w.answersReplies
+                    AnswersSection.Threads -> w.answersThreads
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    io.tima.core.ui.Chip(
+                        label = label,
+                        kind = if (s == current) io.tima.core.ui.ChipKind.Selected else io.tima.core.ui.ChipKind.Neutral,
+                        onClick = { onPick(s) },
+                        modifier = Modifier.testTag(s.tag),
+                    )
+                    Counter(counts[s] ?: 0)
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(Tima.colors.line))
 }
 
 /** Аватар строки «Ответов» — как в «Социуме»: картинка сущности, нажатие — её страница (метка та же). */

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIMA — открыть ссылку</title>
+<meta name="description" content="Ссылка на группу, канал или сообщество в TIMA.">
+<meta property="og:title" content="TIMA">
+<meta property="og:description" content="Ссылка на группу, канал или сообщество в TIMA. Откройте её в приложении.">
+<meta name="robots" content="noindex">
+<style>
+  :root { --ink: #1a1a1a; --ink2: rgba(0,0,0,0.6); --green: #8ac44a; --bg: #f6f6f3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  .card { width: min(420px, 92vw); background: #fff; border-radius: 18px; padding: 28px 24px; text-align: center;
+          box-shadow: 0 6px 24px rgba(0,0,0,0.08); }
+  .mark { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 18px; background: var(--green); color: #fff;
+          font-weight: 800; font-size: 30px; display: flex; align-items: center; justify-content: center; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  p { margin: 0 0 20px; color: var(--ink2); }
+  .btn { display: block; padding: 13px 16px; border-radius: 999px; font-weight: 700; text-decoration: none; }
+  .main { background: var(--green); color: #fff; }
+  .quiet { margin-top: 10px; background: rgba(0,0,0,0.06); color: var(--ink); }
+  .code { margin-top: 18px; font-size: 13px; color: var(--ink2); }
+</style>
+</head>
+<body>
+<!--
+  Страница ссылки на сущность: https://tim-a.ru/e/<код> (doc_mig/ПЛАН-(СЦ)-СОЦИУМА.md §1.21, заказчик 2026-12-09, 5.4 а).
+  Пока сайта страниц нет, это заглушка: у кого TIMA стоит, телефон откроет ссылку сразу в приложении и сюда не
+  приведёт (если на сайте лежит /.well-known/assetlinks.json); сюда попадает тот, у кого TIMA нет, или браузер, открывший
+  ссылку сам. Содержимое сущности (5.3 а) появится, когда будет сайт, который спрашивает данные у сервера.
+-->
+<div class="card">
+  <div class="mark">T</div>
+  <h1>Ссылка в TIMA</h1>
+  <p>Это группа, канал или сообщество в мессенджере TIMA. Откройте ссылку в приложении.</p>
+  <a class="btn main" id="open" href="/">Открыть в TIMA</a>
+  <a class="btn quiet" href="/">Скачать TIMA</a>
+  <div class="code" id="code"></div>
+</div>
+<script>
+  // Код — последний отрезок адреса: /e/Xk3f9QaB. Только 8 знаков латиницы и цифр, как выдаёт сервер.
+  var m = location.pathname.match(/\/e\/([0-9A-Za-z]{8})\/?$/);
+  if (m) {
+    var code = m[1];
+    var open = document.getElementById("open");
+    // Android: намерение с запасным адресом — нет приложения, браузер уходит на главную сайта, а не в пустоту.
+    if (/Android/i.test(navigator.userAgent)) {
+      open.href = "intent://e/" + code + "#Intent;scheme=tima;package=io.tima.app.v2;S.browser_fallback_url=" +
+        encodeURIComponent(location.origin + "/") + ";end";
+    } else {
+      open.href = "tima://e/" + code;
+    }
+    document.getElementById("code").textContent = "Код ссылки: " + code;
+  }
+</script>
+</body>
+</html>

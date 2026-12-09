@@ -55,7 +55,7 @@ interface EntityInvites {
         /** Номер приглашения из ссылки карточки; не наша ссылка — `null`. */
         fun inviteIdOf(url: String): String? = url.removePrefix(INVITE_SCHEME).takeIf { url.startsWith(INVITE_SCHEME) && it.isNotBlank() && '/' !in it }
 
-        /** Ссылка на сущность (§1.6, 2): нажатие открывает её страницу. */
+        /** Прежняя ссылка на сущность (§1.6, 2): нажатие открывает её страницу; с 296 — запасная, когда кода нет. */
         fun entityLink(kind: EntityKind, id: String): String = "$ENTITY_SCHEME${kind.wire}/$id"
 
         /** Вид и номер сущности из ссылки; не наша — `null`. */
@@ -66,7 +66,34 @@ interface EntityInvites {
             return EntityKind.fromWire(parts[0])?.let { it to parts[1] }
         }
 
+        /**
+         * Веб-ссылка на сущность (ПЛАН-(СЦ) §1.21; заказчик 2026-12-09: «5.1 а, 5.2 а»): постоянный домен ссылок и
+         * короткий постоянный код — адреса сервера в ней нет, и переезд сервера её не ломает. Нажимается в любом
+         * мессенджере; у кого ТИМА стоит — открывается в ней, у кого нет — страница на сайте.
+         */
+        fun webLink(code: String): String = "$WEB_LINK$code"
+
+        /**
+         * Код из ссылки на сущность: `https://tim-a.ru/e/<код>` (и `http`, и `www.`), `tima://e/<код>` — кнопка
+         * «Открыть в ТИМЕ» на странице сайта. Код — 8 знаков латиницы и цифр; иное — `null`.
+         */
+        fun linkCodeOf(url: String): String? {
+            val rest = url.trim().let { u ->
+                LINK_PREFIXES.firstOrNull { u.startsWith(it, ignoreCase = true) }?.let { u.substring(it.length) }
+            } ?: return null
+            val code = rest.substringBefore('?').substringBefore('#').trimEnd('/')
+            return code.takeIf { it.length == LINK_CODE_LENGTH && it.all { c -> c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z' } }
+        }
+
         const val INVITE_SCHEME: String = "tima://invite/"
         const val ENTITY_SCHEME: String = "tima://entity/"
+
+        /** Домен ссылок — постоянный, отдельно от адреса сервера (заказчик 2026-12-09: «tim-a.ru — это верный адрес»). */
+        const val LINK_HOST: String = "tim-a.ru"
+        const val WEB_LINK: String = "https://$LINK_HOST/e/"
+        const val LINK_CODE_LENGTH: Int = 8
+        private val LINK_PREFIXES = listOf(
+            WEB_LINK, "http://$LINK_HOST/e/", "https://www.$LINK_HOST/e/", "http://www.$LINK_HOST/e/", "tima://e/",
+        )
     }
 }

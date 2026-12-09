@@ -1,0 +1,112 @@
+// Коды ссылок на сущности (doc_mig/ПЛАН-(СЦ)-СОЦИУМА.md §1.21; заказчик 2026-12-09). Отдельными функциями, а не
+// методами `*Store`: у хранилища бюджет методов (architecture_test).
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"math/big"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// LinkCodeLength — длина кода: 62^8 ≈ 2·10^14 — перебором не находится, в ссылке короткий.
+const LinkCodeLength = 8
+
+const linkAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// ValidLinkCode — код того вида, что выдаём: 8 знаков из латиницы и цифр. Остальное до хранилища не доходит.
+func ValidLinkCode(code string) bool {
+	if len(code) != LinkCodeLength {
+		return false
+	}
+	for _, c := range code {
+		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') {
+			return false
+		}
+	}
+	return true
+}
+
+func newLinkCode() (string, error) {
+	out := make([]byte, LinkCodeLength)
+	max := big.NewInt(int64(len(linkAlphabet)))
+	for i := range out {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		out[i] = linkAlphabet[n.Int64()]
+	}
+	return string(out), nil
+}
+
+// entityAlive — сущность есть и не удалена.
+func entityAlive(ctx context.Context, s *Store, kind, id string) (bool, error) {
+	table, key := entityTable(kind)
+	var alive bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE `+key+`::text = $1 AND deleted_at IS NULL)`, id).Scan(&alive)
+	return alive, err
+}
+
+// EntityLinkCode — код ссылки на сущность: выдан — тот же, нет — новый. Нет сущности — ErrEntityNotFound.
+func EntityLinkCode(ctx context.Context, s *Store, kind, id string) (string, error) {
+	alive, err := entityAlive(ctx, s, kind, id)
+	if err != nil {
+		return "", err
+	}
+	if !alive {
+		return "", ErrEntityNotFound
+	}
+	existing := func() (string, error) {
+		var code string
+		err := s.pool.QueryRow(ctx, `SELECT code FROM entity_links WHERE kind = $1 AND entity_id = $2`, kind, id).Scan(&code)
+		return code, err
+	}
+	if code, err := existing(); err == nil {
+		return code, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	// Совпадение кода или одновременная выдача той же сущности — ON CONFLICT молчит; тогда перечитываем.
+	for range 5 {
+		code, err := newLinkCode()
+		if err != nil {
+			return "", err
+		}
+		tag, err := s.pool.Exec(ctx, `
+			INSERT INTO entity_links (code, kind, entity_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, code, kind, id)
+		if err != nil {
+			return "", err
+		}
+		if tag.RowsAffected() == 1 {
+			return code, nil
+		}
+		if got, err := existing(); err == nil {
+			return got, nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		}
+	}
+	return "", errors.New("код ссылки не выдан за 5 попыток")
+}
+
+// EntityByLinkCode — вид и номер сущности по коду. Кода нет или сущность удалена — ErrEntityNotFound.
+func EntityByLinkCode(ctx context.Context, s *Store, code string) (kind, id string, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT kind, entity_id FROM entity_links WHERE code = $1`, code).Scan(&kind, &id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrEntityNotFound
+	}
+	if err != nil {
+		return "", "", err
+	}
+	alive, err := entityAlive(ctx, s, kind, id)
+	if err != nil {
+		return "", "", err
+	}
+	if !alive {
+		return "", "", ErrEntityNotFound
+	}
+	return kind, id, nil
+}

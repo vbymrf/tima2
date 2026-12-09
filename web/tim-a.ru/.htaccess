@@ -1,0 +1,10 @@
+# Сайт ссылок tim-a.ru (doc_mig/ПЛАН-(СЦ)-СОЦИУМА.md §1.21). Для хостинга на Apache; nginx — в README.md.
+
+# Файл подтверждения домена Android: строго JSON и без переадресаций, иначе система ссылку себе не берёт.
+<Files "assetlinks.json">
+  ForceType application/json
+</Files>
+
+# Ссылка на сущность /e/<код> — одна страница-заглушка на все коды.
+RewriteEngine On
+RewriteRule ^e/[0-9A-Za-z]{8}/?$ /e/index.html [L]

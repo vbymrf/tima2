@@ -122,8 +122,8 @@ val LocalGateBlocked = staticCompositionLocalOf { false }
 val LocalLinkOpen = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /**
- * Свои ссылки приложения — `tima://invite/…`, `tima://entity/…` (ПЛАН-(СЦ) СЦ2): карточка приглашения и ссылка на
- * сущность. Открываются внутри, без окна перехода: домена нет, уйти наружу некуда. `true` — ссылка своя и открыта.
+ * Свои ссылки приложения — `tima://invite/…`, `tima://entity/…` (ПЛАН-(СЦ) СЦ2), с 296 и `https://tim-a.ru/e/<код>`
+ * (§1.21): карточка приглашения и ссылка на сущность. Открываются внутри, без окна перехода. `true` — своя и открыта.
  */
 val LocalTimaLink = staticCompositionLocalOf<((String) -> Boolean)?> { null }
 
@@ -140,7 +140,9 @@ internal fun rememberLinkOpen(): (String) -> Unit {
         old != null -> old
         else -> { url -> runCatching { uri.openUri(url) } }
     }
-    return { url -> if (!(url.startsWith("tima://") && own?.invoke(url) == true && !blocked)) outer(url) }
+    // Своя и ссылка на сущность с кодом `https://tim-a.ru/e/…` (ПЛАН-(СЦ) §1.21): открывается внутри, без окна перехода.
+    val ours: (String) -> Boolean = { url -> url.startsWith("tima://") || io.tima.domain.chat.EntityInvites.linkCodeOf(url) != null }
+    return { url -> if (!(ours(url) && own?.invoke(url) == true && !blocked)) outer(url) }
 }
 
 /**

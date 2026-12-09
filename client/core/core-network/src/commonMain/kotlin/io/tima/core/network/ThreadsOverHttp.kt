@@ -109,9 +109,12 @@ class ThreadsOverHttp(
     override suspend fun mine(): List<ThreadRow>? =
         getJson("/api/v1/users/me/threads")?.get("threads")?.jsonArrayOrNull()?.mapNotNull { it.jsonObjectOrNull()?.let(::rowOf) }
 
-    /** Ответы на мои комментарии, новые сверху (ПЛАН-(КВ), решение 8); `null` — не дозвонились. */
-    suspend fun commentReplies(): List<io.tima.domain.chat.CommentReplyRow>? =
-        getJson("/api/v1/comments/replies")?.get("replies")?.jsonArrayOrNull()?.mapNotNull { el ->
+    /**
+     * Ответы на мои комментарии, новые сверху (ПЛАН-(КВ), решение 8); `null` — не дозвонились. По 200 последних —
+     * предел сервера (2026-12-09, 1а): сводит по сообщениям и считает телефон, и ему нужно больше прежних 50.
+     */
+    suspend fun commentReplies(limit: Int = 200): List<io.tima.domain.chat.CommentReplyRow>? =
+        getJson("/api/v1/comments/replies?limit=$limit")?.get("replies")?.jsonArrayOrNull()?.mapNotNull { el ->
             val o = el.jsonObjectOrNull() ?: return@mapNotNull null
             io.tima.domain.chat.CommentReplyRow(
                 kind = o.str("kind") ?: return@mapNotNull null,

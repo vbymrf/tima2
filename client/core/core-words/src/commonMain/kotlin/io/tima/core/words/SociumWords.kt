@@ -176,6 +176,17 @@ interface SociumWords {
     fun willBeDeleted(date: String): String
     // Переписка «сущность — человек» (СЦ15).
     val answersEmpty: String
+
+    /** Разделы «Общение → Ответы» (заказчик 2026-12-09, 1а): все вместе, ответы на комментарии, переписки. */
+    val answersAll: String
+    val answersReplies: String
+    val answersThreads: String
+
+    /** Подпись строки переписки с сущностью в «Ответах» — перед последним сообщением. */
+    val answersThread: String
+
+    /** Сколько раз ответили под одним сообщением сущности — началом строки «Ответов» (1а): «Ответили 2 · имя». */
+    fun answeredTimes(n: Int): String
     val notAccepting: String
     val threadBlocked: String
     val peopleLimit: String
@@ -449,6 +460,11 @@ object RussianSociumWords : SociumWords {
     override val cancelDeletion = "Отменить удаление"
     override fun willBeDeleted(date: String) = "Будет удалена $date"
     override val answersEmpty = "Вам пока никто не ответил и вы никому не писали"
+    override val answersAll = "Все"
+    override val answersReplies = "Ответы"
+    override val answersThreads = "Переписки"
+    override val answersThread = "Переписка"
+    override fun answeredTimes(n: Int) = "Ответили $n"
     override val notAccepting = "Сущность не принимает сообщения"
     override val threadBlocked = "Сообщения заблокированы"
     override val peopleLimit = "Сегодня уже написали пятерым — больше нельзя до завтра"
@@ -740,6 +756,11 @@ object EnglishSociumWords : SociumWords {
     override val cancelDeletion = "Cancel deletion"
     override fun willBeDeleted(date: String) = "Will be deleted on $date"
     override val answersEmpty = "Nobody has answered you yet and you have written to nobody"
+    override val answersAll = "All"
+    override val answersReplies = "Replies"
+    override val answersThreads = "Conversations"
+    override val answersThread = "Conversation"
+    override fun answeredTimes(n: Int) = "$n replies"
     override val notAccepting = "It does not accept messages"
     override val threadBlocked = "Messages are blocked"
     override val peopleLimit = "Already written to five people today — no more until tomorrow"
@@ -1027,6 +1048,11 @@ object SpanishSociumWords : SociumWords {
     override val cancelDeletion = "Cancelar la eliminación"
     override fun willBeDeleted(date: String) = "Se eliminará el $date"
     override val answersEmpty = "Aún nadie te respondió y no escribiste a nadie"
+    override val answersAll = "Todo"
+    override val answersReplies = "Respuestas"
+    override val answersThreads = "Conversaciones"
+    override val answersThread = "Conversación"
+    override fun answeredTimes(n: Int) = "$n respuestas"
     override val notAccepting = "No acepta mensajes"
     override val threadBlocked = "Mensajes bloqueados"
     override val peopleLimit = "Hoy ya se escribió a cinco personas: no más hasta mañana"
