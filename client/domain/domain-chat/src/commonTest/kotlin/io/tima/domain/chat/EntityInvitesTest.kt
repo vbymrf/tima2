@@ -10,8 +10,13 @@ class EntityInvitesTest {
     @Test
     fun ссылка_приглашения_туда_и_обратно() {
         val url = EntityInvites.inviteLink("i-1")
-        assertEquals("tima://invite/i-1", url)
+        assertEquals("https://tim-a.ru/i/i-1", url, "с 297 — на домене ссылок")
         assertEquals("i-1", EntityInvites.inviteIdOf(url))
+        assertEquals("i-1", EntityInvites.inviteIdOf("tima://invite/i-1"), "прежние карточки открываются")
+        assertEquals("i-1", EntityInvites.inviteIdOf("tima://i/i-1"), "кнопка страницы сайта")
+        assertEquals("i-1", EntityInvites.inviteIdOf("http://www.tim-a.ru/i/i-1/?x=1"))
+        assertEquals(true, EntityInvites.isOwn(url))
+        assertEquals(false, EntityInvites.isOwn("https://tim-a.ru/download"))
         assertNull(EntityInvites.inviteIdOf("https://tima.example/invite/i-1"), "чужая ссылка — не приглашение")
         assertNull(EntityInvites.inviteIdOf("tima://invite/"), "без номера — не приглашение")
         assertNull(EntityInvites.inviteIdOf("tima://invite/a/b"), "лишний путь — не приглашение")

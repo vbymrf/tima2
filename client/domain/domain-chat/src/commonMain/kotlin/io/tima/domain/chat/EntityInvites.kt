@@ -49,11 +49,25 @@ interface EntityInvites {
     suspend fun answer(inviteId: String, accept: Boolean): InviteStep
 
     companion object {
-        /** Ссылка карточки приглашения: нажатие открывает «Принять / Отказаться». */
-        fun inviteLink(inviteId: String): String = "$INVITE_SCHEME$inviteId"
+        /**
+         * Ссылка карточки приглашения: нажатие открывает «Принять / Отказаться». С 297 — на домене ссылок,
+         * `https://tim-a.ru/i/<номер>` (заказчик 2026-12-09: «переводить»): нажимается и вне TIMA.
+         */
+        fun inviteLink(inviteId: String): String = "$WEB_INVITE$inviteId"
 
-        /** Номер приглашения из ссылки карточки; не наша ссылка — `null`. */
-        fun inviteIdOf(url: String): String? = url.removePrefix(INVITE_SCHEME).takeIf { url.startsWith(INVITE_SCHEME) && it.isNotBlank() && '/' !in it }
+        /**
+         * Номер приглашения из ссылки карточки: `https://tim-a.ru/i/<номер>` (и `http`, и `www.`), `tima://i/<номер>` —
+         * кнопка страницы сайта, прежняя `tima://invite/<номер>`. Не наша — `null`.
+         */
+        fun inviteIdOf(url: String): String? {
+            val u = url.trim()
+            val rest = INVITE_PREFIXES.firstOrNull { u.startsWith(it, ignoreCase = true) }?.let { u.substring(it.length) } ?: return null
+            val id = rest.substringBefore('?').substringBefore('#').trimEnd('/')
+            return id.takeIf { it.isNotBlank() && it.all { c -> c in '0'..'9' || c in 'A'..'Z' || c in 'a'..'z' || c == '-' } }
+        }
+
+        /** Своя ссылка: открывается внутри TIMA, без окна перехода. */
+        fun isOwn(url: String): Boolean = url.startsWith("tima://") || linkCodeOf(url) != null || inviteIdOf(url) != null
 
         /** Прежняя ссылка на сущность (§1.6, 2): нажатие открывает её страницу; с 296 — запасная, когда кода нет. */
         fun entityLink(kind: EntityKind, id: String): String = "$ENTITY_SCHEME${kind.wire}/$id"
@@ -91,9 +105,13 @@ interface EntityInvites {
         /** Домен ссылок — постоянный, отдельно от адреса сервера (заказчик 2026-12-09: «tim-a.ru — это верный адрес»). */
         const val LINK_HOST: String = "tim-a.ru"
         const val WEB_LINK: String = "https://$LINK_HOST/e/"
+        const val WEB_INVITE: String = "https://$LINK_HOST/i/"
         const val LINK_CODE_LENGTH: Int = 8
         private val LINK_PREFIXES = listOf(
             WEB_LINK, "http://$LINK_HOST/e/", "https://www.$LINK_HOST/e/", "http://www.$LINK_HOST/e/", "tima://e/",
+        )
+        private val INVITE_PREFIXES = listOf(
+            WEB_INVITE, "http://$LINK_HOST/i/", "https://www.$LINK_HOST/i/", "http://www.$LINK_HOST/i/", "tima://i/", INVITE_SCHEME,
         )
     }
 }

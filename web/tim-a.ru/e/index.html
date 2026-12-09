@@ -34,26 +34,36 @@
 -->
 <div class="card">
   <div class="mark">T</div>
-  <h1>Ссылка в TIMA</h1>
-  <p>Это группа, канал или сообщество в мессенджере TIMA. Откройте ссылку в приложении.</p>
-  <a class="btn main" id="open" href="/">Открыть в TIMA</a>
-  <a class="btn quiet" href="/">Скачать TIMA</a>
+  <h1 id="title">Ссылка в TIMA</h1>
+  <p id="about">Это группа, канал или сообщество в мессенджере TIMA. Откройте ссылку в приложении.</p>
+  <a class="btn main" id="open" href="https://timadd.ru/install.html">Открыть в TIMA</a>
+  <a class="btn quiet" href="https://timadd.ru/install.html">Скачать TIMA</a>
   <div class="code" id="code"></div>
 </div>
 <script>
-  // Код — последний отрезок адреса: /e/Xk3f9QaB. Только 8 знаков латиницы и цифр, как выдаёт сервер.
-  var m = location.pathname.match(/\/e\/([0-9A-Za-z]{8})\/?$/);
-  if (m) {
-    var code = m[1];
+  // Скачать — страница установки сайта-визитки (заказчик 2026-12-09).
+  var INSTALL = "https://timadd.ru/install.html";
+  // Сущность — /e/<код>: 8 знаков латиницы и цифр, как выдаёт сервер. Приглашение — /i/<номер> (с 297).
+  var e = location.pathname.match(/\/e\/([0-9A-Za-z]{8})\/?$/);
+  var i = location.pathname.match(/\/i\/([0-9A-Za-z-]{1,64})\/?$/);
+  var host = e ? "e" : (i ? "i" : null);
+  var value = e ? e[1] : (i ? i[1] : null);
+  if (i) {
+    document.title = "TIMA — приглашение";
+    document.getElementById("title").textContent = "Приглашение в TIMA";
+    document.getElementById("about").textContent =
+      "Вас пригласили в группу мессенджера TIMA. Откройте приглашение в приложении — там можно принять его или отказаться.";
+  }
+  if (host) {
     var open = document.getElementById("open");
-    // Android: намерение с запасным адресом — нет приложения, браузер уходит на главную сайта, а не в пустоту.
+    // Android: намерение с запасным адресом — приложения нет, браузер уходит на страницу установки, а не в пустоту.
     if (/Android/i.test(navigator.userAgent)) {
-      open.href = "intent://e/" + code + "#Intent;scheme=tima;package=io.tima.app.v2;S.browser_fallback_url=" +
-        encodeURIComponent(location.origin + "/") + ";end";
+      open.href = "intent://" + host + "/" + value + "#Intent;scheme=tima;package=io.tima.app.v2;S.browser_fallback_url=" +
+        encodeURIComponent(INSTALL) + ";end";
     } else {
-      open.href = "tima://e/" + code;
+      open.href = "tima://" + host + "/" + value;
     }
-    document.getElementById("code").textContent = "Код ссылки: " + code;
+    if (e) document.getElementById("code").textContent = "Код ссылки: " + value;
   }
 </script>
 </body>

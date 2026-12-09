@@ -256,6 +256,8 @@
                   открылась в браузере — эта кнопка возвращает человека в приложение.
                 -->
                 <data android:scheme="tima" android:host="e" />
+                <!-- И приглашение, `tima://i/<номер>` (заказчик 2026-12-09: «переводить»). -->
+                <data android:scheme="tima" android:host="i" />
             </intent-filter>
 
             <!--
@@ -273,6 +275,8 @@
                 <data android:host="tim-a.ru" />
                 <data android:host="www.tim-a.ru" />
                 <data android:pathPrefix="/e/" />
+                <!-- Карточка приглашения, `https://tim-a.ru/i/<номер>` — с 297. -->
+                <data android:pathPrefix="/i/" />
             </intent-filter>
         </activity>
 

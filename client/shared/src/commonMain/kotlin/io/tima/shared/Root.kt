@@ -5499,7 +5499,11 @@ private fun App(
                                 // «Поделиться» — у публичных несекретных (§1.6, 2; §1.8, 3): ссылка на сущность. С 296 —
                                 // https://tim-a.ru/e/<код> (ПЛАН-(СЦ) §1.21): код с сервера; сервер его ещё не знает или нет
                                 // связи — прежняя tima://entity/…, чтобы кнопка не молчала.
-                                onShare = typeOf(kind, id).takeIf { it.reach == io.tima.domain.chat.EntityReach.Public && !it.secret }?.let { t ->
+                                // Закрытым и секретным — тем, кто внутри или в команде (заказчик 2026-12-09: «Поделиться
+                                // показывать, если подписан / владелец закрытым и секретным»).
+                                onShare = typeOf(kind, id).takeIf {
+                                    (it.reach == io.tima.domain.chat.EntityReach.Public && !it.secret) || inside || role != null
+                                }?.let { t ->
                                     {
                                         scope.launch {
                                             val code = network.invites.linkCode(t.kind, id)

@@ -398,7 +398,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Ссылка на сущность (ПЛАН-(СЦ) §1.21): `https://tim-a.ru/e/<код>` из любого мессенджера или браузера и
-     * `tima://e/<код>` — кнопка «Открыть в ТИМЕ» на странице сайта. Открывает её корень — [io.tima.shared.LinkTaps].
+     * `tima://e/<код>` — кнопка «Открыть в ТИМЕ» на странице сайта; с 297 и приглашение `…/i/<номер>`. Открывает её
+     * корень — [io.tima.shared.LinkTaps].
      */
     private fun entityLinkFrom(intent: Intent?): String? =
         intent?.data?.toString()?.takeIf { io.tima.shared.LinkTaps.accepts(it) }

@@ -230,7 +230,9 @@ fun EntityAboutTop(
                 add(w.messagesBlockedMark to NotifyState.Blocked)
             }
         }
-        StateStrip(states, bleed)
+        // Полоса и панель — размером «Шапок», а не «Списков» (заказчик 2026-12-09: «привязку шрифтов для кнопок и
+        // Подписан… к размерам шапки»).
+        ProvidePlace(TextPlace.HEADERS) { StateStrip(states, bleed) }
         // Кнопки — одной панелью (вариант А), порядок всегда один (заказчик 2026-12-09): вступить или подписаться
         // (выйти или отписаться, если уже внутри), «Поделиться», «Настройки», «Ещё» — всё остальное. Вступить и
         // подписаться — зелёным, остальное — цветом текста темы. Чего у страницы нет — ячейки нет, порядок тот же.
@@ -248,7 +250,7 @@ fun EntityAboutTop(
             settings = onNotify?.let { PageAction(w.settingsTitle, PageGlyphs.settings, PageTags.NOTIFY, it) },
             more = PageAction(w.pageMore, PageGlyphs.more, PageTags.MORE, { moreOpen = !moreOpen }).takeIf { rest.isNotEmpty() },
         )
-        ActionPanel(cells)
+        ProvidePlace(TextPlace.HEADERS) { ActionPanel(cells) }
         if (moreOpen) MoreList(rest) { moreOpen = false }
         if (showLevels != null) {
             Row(
@@ -326,8 +328,9 @@ private fun ActionPanel(cells: List<PageAction>) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 LineGlyph(cell.glyph, ink, 22.dp)
+                // Одной строкой: не поместилось — обрезается многоточием, ячейка не растёт (заказчик 2026-12-09).
                 Caption(
-                    cell.label, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = ink, maxLines = 2,
+                    cell.label, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = ink, lineOne = true,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
@@ -375,7 +378,8 @@ internal class PageGlyph(vararg val paths: String)
 
 internal object PageGlyphs {
     val join = PageGlyph("M12 5v14", "M5 12h14")
-    val leave = PageGlyph("M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9")
+    // Пара к «+»: длинный минус (заказчик 2026-12-09: «если подписаться плюс, значит длинный минус — отписаться»).
+    val leave = PageGlyph("M3 12h18")
     val share = PageGlyph("M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8", "m16 6-4-4-4 4", "M12 2v13")
     val settings = PageGlyph(
         "M20 7h-9", "M14 17H5",

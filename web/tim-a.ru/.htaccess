@@ -5,6 +5,7 @@
   ForceType application/json
 </Files>
 
-# Ссылка на сущность /e/<код> — одна страница-заглушка на все коды.
+# Ссылка на сущность /e/<код> и приглашение /i/<номер> — одна страница-заглушка на все.
 RewriteEngine On
 RewriteRule ^e/[0-9A-Za-z]{8}/?$ /e/index.html [L]
+RewriteRule ^i/[0-9A-Za-z-]{1,64}/?$ /e/index.html [L]

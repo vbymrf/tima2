@@ -140,9 +140,8 @@ internal fun rememberLinkOpen(): (String) -> Unit {
         old != null -> old
         else -> { url -> runCatching { uri.openUri(url) } }
     }
-    // Своя и ссылка на сущность с кодом `https://tim-a.ru/e/…` (ПЛАН-(СЦ) §1.21): открывается внутри, без окна перехода.
-    val ours: (String) -> Boolean = { url -> url.startsWith("tima://") || io.tima.domain.chat.EntityInvites.linkCodeOf(url) != null }
-    return { url -> if (!(ours(url) && own?.invoke(url) == true && !blocked)) outer(url) }
+    // Своя, ссылка на сущность `https://tim-a.ru/e/…` и приглашение `…/i/…` (ПЛАН-(СЦ) §1.21): внутри, без окна перехода.
+    return { url -> if (!(io.tima.domain.chat.EntityInvites.isOwn(url) && own?.invoke(url) == true && !blocked)) outer(url) }
 }
 
 /**
