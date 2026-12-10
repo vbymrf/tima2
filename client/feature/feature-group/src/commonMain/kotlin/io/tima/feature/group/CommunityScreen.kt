@@ -58,10 +58,13 @@ fun CommunityScreen(
     /** Вынуть обратно: элемент снова становится отдельным. */
     onUnlink: ((CommunityItem) -> Unit)? = null,
     /**
-     * «О сообществе» — страница с вкладками (ПЛАН-(СЦ) СЦ4): звуковые чаты, «Управление», роли. Без неё до них из
-     * окна сообщества было не добраться (живой взгляд 2026-11-19 на 259).
+     * «Описание» сообщества — страница с вкладками (ПЛАН-(СЦ) СЦ4): звуковые чаты, «Управление», роли. С 2026-12-10 —
+     * нажатием на шапку, как у любой сущности (заказчик: «в сообществах нужно убрать кнопку из шапки „О сообществе“ —
+     * шапка заменит её»); прежде — кнопкой «О сообществе» справа в шапке.
      */
     onAbout: (() -> Unit)? = null,
+    /** Картинка аватара сообщества в шапке (`tima-media://…`); `null` — буквы. */
+    avatarPicture: String? = null,
     /** Аудиочаты сообщества — внизу списка, после каналов и групп (ПЛАН-(ВС) 14); `null` — их нет. */
     voice: (@Composable () -> Unit)? = null,
     /** «⋮» сообщества — раздел каталога и уведомления (ПЛАН-(ВС) 15); `null` — кнопки нет. */
@@ -72,68 +75,60 @@ fun CommunityScreen(
     val colors = Tima.colors
     val words = Tima.words
     Column(modifier.fillMaxSize().background(colors.surface)) {
+        val title = state.title.ifBlank { words.communities.community }
+        // Шапка — как у любой сущности: аватар и название, нажатие — «Описание» (заказчик 2026-12-10).
         SubwindowHeader(
-            title = state.title.ifBlank { words.communities.community },
+            title = title,
             onBack = onBack,
             caption = caption(state),
-            right = {
-                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    onAbout?.let { about ->
-                        io.tima.core.ui.Button(
-                            words.socium.communityAbout,
-                            onClick = about,
-                            kind = io.tima.core.ui.ButtonKind.Quiet,
-                            modifier = Modifier.testTag("community:about"),
-                        )
-                    }
-                    onMenu?.let { io.tima.core.ui.IconButton(glyph = "⋮", onClick = it, modifier = Modifier.testTag("community:menu")) }
-                }
-            },
+            avatar = title.take(2).uppercase(),
+            avatarPicture = avatarPicture,
+            onPerson = onAbout,
+            right = onMenu?.let { menu -> { io.tima.core.ui.IconButton(glyph = "⋮", onClick = menu, modifier = Modifier.testTag("community:menu")) } },
         )
-
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(TimaSpacing.about4),
-            verticalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
-        ) {
-            state.trouble?.let { Trouble(it) }
-
-            if (!state.loaded) {
-                Secondary(words.communities.opening)
-                return@Column
-            }
-
-            // Описание идёт первым и целиком: это то, ради чего страницу открывают
-            // впервые. Пусто — так и говорим, а не оставляем молчание.
-            if (state.description.isEmpty()) {
-                Tertiary(words.communities.noDescription, lineOne = true)
-            } else {
-                for (line in state.description) Caption(line, fontSize = TimaType.sz4)
-            }
-
-            // Подписка — одно действие на весь контейнер: подписался на сообщество,
-            // читаешь его каналы. Членства в личных группах она не даёт (ADR-0018).
-            if (!state.owner) {
-                Button(
-                    label = if (state.subscribed) words.communities.unsubscribe else words.communities.subscribe,
-                    onClick = { onSubscribe(!state.subscribed) },
-                    kind = if (state.subscribed) ButtonKind.Quiet else ButtonKind.Action,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        if (state.loaded && state.items.isEmpty() && voice == null) {
-            Secondary(
-                words.communities.emptyInside,
-                modifier = Modifier.padding(horizontal = TimaSpacing.about4),
-            )
-            return@Column
-        }
 
         // Внутри сообщества — по типу, а не по времени (ПЛАН-(ВС) 14, заказчик 2026-11-20): каналы, группы, внизу
         // аудиочаты; внутри типа — как отдал сервер.
         val ordered = state.items.sortedBy { if (it.kind == io.tima.domain.chat.CommunityKinds.CHANNEL) 0 else 1 }
-        LazyColumn(Modifier.fillMaxSize()) {
+        // Всё окно — одним списком (заказчик 2026-12-10, «все меню в сущностях — чтобы была прокрутка»): описание и
+        // «Подписаться» стояли над списком без прокрутки, и длинное описание выдавливало состав за край.
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            item(key = "head") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(TimaSpacing.about4),
+                    verticalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
+                ) {
+                    state.trouble?.let { Trouble(it) }
+                    if (!state.loaded) {
+                        Secondary(words.communities.opening)
+                    } else {
+                        // Описание идёт первым и целиком: это то, ради чего страницу открывают
+                        // впервые. Пусто — так и говорим, а не оставляем молчание.
+                        if (state.description.isEmpty()) {
+                            Tertiary(words.communities.noDescription, lineOne = true)
+                        } else {
+                            for (line in state.description) Caption(line, fontSize = TimaType.sz4)
+                        }
+                        // Подписка — одно действие на весь контейнер: подписался на сообщество,
+                        // читаешь его каналы. Членства в личных группах она не даёт (ADR-0018).
+                        if (!state.owner) {
+                            Button(
+                                label = if (state.subscribed) words.communities.unsubscribe else words.communities.subscribe,
+                                onClick = { onSubscribe(!state.subscribed) },
+                                kind = if (state.subscribed) ButtonKind.Quiet else ButtonKind.Action,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+            if (!state.loaded) return@LazyColumn
+            if (state.items.isEmpty() && voice == null) {
+                item(key = "empty") {
+                    Secondary(words.communities.emptyInside, modifier = Modifier.padding(horizontal = TimaSpacing.about4))
+                }
+                return@LazyColumn
+            }
             items(ordered, key = { it.kind + it.id }) { item ->
                 ListLine(
                     onClick = { onOpenItem(item) },

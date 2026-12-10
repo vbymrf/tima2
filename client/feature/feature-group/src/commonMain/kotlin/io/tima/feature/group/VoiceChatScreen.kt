@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,6 +91,9 @@ fun VoiceChatScreen(
     val colors = Tima.colors
     Column(Modifier.fillMaxSize().background(colors.surface)) {
         SubwindowHeader(title = title, onBack = onBack, caption = w.voiceChat, avatar = title.take(2).uppercase())
+        // Участники и кнопки середины — с прокруткой: при многих участниках они выдавливали микрофон и «Выйти» за край
+        // (заказчик 2026-12-10, «все меню в сущностях»). Нижний ряд — на месте.
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
         FlowRow(
             Modifier.fillMaxWidth().padding(TimaSpacing.about4),
             horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
@@ -105,9 +110,10 @@ fun VoiceChatScreen(
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = TimaSpacing.about4)) { Secondary(if (paused) w.voicePaused else w.voiceNoE2e) }
-        Column(Modifier.weight(1f).fillMaxWidth().padding(TimaSpacing.about4), verticalArrangement = Arrangement.spacedBy(TimaSpacing.about3)) {
+        Column(Modifier.fillMaxWidth().padding(TimaSpacing.about4), verticalArrangement = Arrangement.spacedBy(TimaSpacing.about3)) {
             onText?.let { Button(w.voiceText, onClick = it, kind = ButtonKind.Quiet, modifier = Modifier.testTag(VoiceTags.TEXT)) }
             if (canTakeHost) Button(w.voiceTakeHost, onClick = onTakeHost, kind = ButtonKind.Quiet, modifier = Modifier.testTag(VoiceTags.HOST))
+        }
         }
         // С переносом: в одну строку три кнопки не помещались, и «Выйти» уезжала за правый край — на realme её не было
         // видно вовсе (живой разговор троих 2026-11-19).

@@ -5,6 +5,8 @@ import io.tima.core.ui.ProvidePlace
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,8 +63,9 @@ fun AccessScreen(
     Column(modifier.fillMaxSize().background(colors.surface)) {
         SubwindowHeader(title = words.closedAccess, onBack = onBack)
 
+        // С прокруткой: просьб о доступе бывает больше экрана (заказчик 2026-12-10, «все меню в сущностях»).
         Column(
-            modifier = Modifier.fillMaxSize().padding(TimaSpacing.about4),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(TimaSpacing.about4),
             verticalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
         ) {
             state.trouble?.let {

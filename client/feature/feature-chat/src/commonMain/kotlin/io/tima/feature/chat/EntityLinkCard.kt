@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -94,8 +96,11 @@ interface EntityCardPort {
     /** Нажатие на карточку — сама сущность: переписка группы, лента канала, страница сообщества. */
     fun open(info: EntityCardInfo)
 
-    /** Кнопка: внутри — открыть, снаружи — подписаться или вступить. */
-    fun act(info: EntityCardInfo)
+    /**
+     * Кнопка снаружи — подписаться (канал, сообщество) или вступить (группа). `true` — сервер принял; карточка после этого
+     * получает новые сведения сама (порт пересоздаётся со списками «Социума»). Внутри кнопка — [open].
+     */
+    suspend fun join(info: EntityCardInfo): Boolean
 }
 
 val LocalEntityCard = staticCompositionLocalOf<EntityCardPort?> { null }
@@ -120,7 +125,9 @@ val LocalEntityCardStyle = staticCompositionLocalOf { EntityCardStyle.InBubble }
 internal fun rememberEntityInfo(url: String): EntityCardInfo? {
     val port = LocalEntityCard.current ?: return null
     if (io.tima.domain.chat.EntityInvites.linkKeyOf(url) == null) return null
-    val info by produceState<EntityCardInfo?>(null, url) { value = port.info(url) }
+    // По порту тоже: подписался — списки «Социума» сменились, порт новый, и карточка перечитывает «внутри ли я» без
+    // перезахода в переписку (заказчик 2026-12-10). Прежние сведения видны, пока не пришли новые: значение не сбрасывается.
+    val info by produceState<EntityCardInfo?>(null, url, port) { value = port.info(url) }
     return info
 }
 
@@ -182,14 +189,32 @@ internal fun EntityLinkCard(url: String, afterText: Boolean = true, fallback: @C
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Caption(card.count, Modifier.weight(1f), fontSize = TimaType.sz6, weight = FontWeight.Bold, color = colors.text3, lineOne = true)
+            // Нажали «Подписаться» — кнопка сразу серая и не нажимается, пока сервер не ответил (заказчик 2026-12-10);
+            // принял — придут новые сведения, и надпись станет «Открыть»; отказ или нет связи — снова зелёная.
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var pending by androidx.compose.runtime.remember(card.kind, card.id) { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(card.inside) { if (card.inside) pending = false }
+            val grey = card.inside || pending
             Caption(
                 card.actionLabel,
-                Modifier.background(if (card.inside) colors.quiet else colors.navigation, CircleShape)
-                    .clickable { port.act(card) }
+                Modifier.background(if (grey) colors.quiet else colors.navigation, CircleShape)
+                    .clickable(enabled = !pending) {
+                        if (card.inside) {
+                            port.open(card)
+                        } else {
+                            pending = true
+                            scope.launch { if (!port.join(card)) pending = false }
+                        }
+                    }
                     .padding(horizontal = 14.dp, vertical = 6.dp)
                     .testTag(EntityCardTags.ACTION),
                 fontSize = TimaType.sz5, weight = FontWeight.ExtraBold,
-                color = if (card.inside) colors.text else colors.onAccent, lineOne = true,
+                color = when {
+                    card.inside -> colors.text
+                    pending -> colors.text2
+                    else -> colors.onAccent
+                },
+                lineOne = true,
             )
         }
     }

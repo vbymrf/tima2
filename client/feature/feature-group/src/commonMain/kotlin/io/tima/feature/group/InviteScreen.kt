@@ -5,6 +5,9 @@ import io.tima.core.ui.ProvidePlace
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -93,7 +96,11 @@ fun InviteScreen(
     val words = Tima.words.socium
     Column(modifier.fillMaxSize().background(Tima.colors.surface)) {
         SubwindowHeader(title = words.invitesTitle, onBack = onBack)
-        Column(Modifier.padding(TimaSpacing.about5), verticalArrangement = Arrangement.spacedBy(TimaSpacing.about4)) {
+        // С прокруткой: длинное название при крупном шрифте выталкивало «Принять» за край.
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(TimaSpacing.about5),
+            verticalArrangement = Arrangement.spacedBy(TimaSpacing.about4),
+        ) {
             val invite = state.invite
             when {
                 state.loading -> Secondary("…")

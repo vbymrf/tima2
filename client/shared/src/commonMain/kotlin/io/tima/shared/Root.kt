@@ -3706,18 +3706,31 @@ private fun App(
                 }
             }
 
-            override fun act(info: io.tima.feature.chat.EntityCardInfo) {
-                if (info.inside) return open(info)
+            // Подписка или вступление с ответом (заказчик 2026-12-10: «нужно обновлять статус без перезахода в переписку…
+            // при нажатии должна изменить цвет на серый, и если проверка прошла на подписан — сменить название»). Работа —
+            // в корне: карточка, ушедшая с экрана, подписку не обрывает. После — списки «Социума» перечитываются, порт
+            // пересоздаётся, карточка спрашивает сведения заново и видит «внутри».
+            override suspend fun join(info: io.tima.feature.chat.EntityCardInfo): Boolean {
                 Journal.note(LogCode.NAV, "карточка сущности", "действие" to info.kind)
-                when (info.kind) {
-                    "group" -> social.ask(info.id)
-                    "community" -> scope.launch { network.communities.subscribe(info.id, true); social.refresh() }
-                    else -> scope.launch {
-                        val ok = network.channels.subscribe(info.id, true)
-                        Journal.note(LogCode.NAV, "подписаться на канал", "итог" to ok.toString())
-                        social.refresh()
-                    }
+                val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                scope.launch {
+                    val ok = runCatching {
+                        when (info.kind) {
+                            "group" -> {
+                                social.ask(info.id)
+                                info.id in social.state.first { info.id !in it.asking }.asked
+                            }
+                            "community" -> network.communities.subscribe(info.id, true)
+                            else -> network.channels.subscribe(info.id, true)
+                        }
+                    }.getOrDefault(false)
+                    Journal.note(LogCode.NAV, "карточка сущности: подписка", "вид" to info.kind, "итог" to ok.toString())
+                    // Число подписчиков сменилось — сведения этой сущности перечитать.
+                    if (ok) cardFacts.entries.removeAll { it.value.first.id == info.id }
+                    social.refresh()
+                    done.complete(ok)
                 }
+                return done.await()
             }
         }
     }
@@ -5507,6 +5520,7 @@ private fun App(
                         onLink = if (communityState.owner) store::link else null,
                         onUnlink = if (communityState.owner) store::unlink else null,
                         onAbout = { where = Where.Showcase("community", current.communityId, communityState.title) },
+                        avatarPicture = entityAvatars["community:${current.communityId}"]?.let { "tima-media://$it" },
                     )
                     if (communityMenu) {
                         val key = "community:${current.communityId}"

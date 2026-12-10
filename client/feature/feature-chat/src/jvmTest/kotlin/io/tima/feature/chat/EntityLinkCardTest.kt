@@ -22,7 +22,7 @@ class EntityLinkCardTest {
         override suspend fun info(url: String) = card
         override fun page(info: EntityCardInfo) = Unit
         override fun open(info: EntityCardInfo) = Unit
-        override fun act(info: EntityCardInfo) = Unit
+        override suspend fun join(info: EntityCardInfo) = true
     }
 
     @Test

@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -471,6 +473,8 @@ fun ManageScreen(
     Column(Modifier.fillMaxSize().background(Tima.colors.surface)) {
         SubwindowHeader(title = title, onBack = onBack, caption = w.tabManage, avatar = title.take(2).uppercase())
         tabs()
+        // С прокруткой (заказчик 2026-12-10: «проверь все меню в сущностях — чтобы была прокрутка»): разделов до восьми.
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
         for (s in sections) {
             val (name, about) = when (s) {
                 ManageSection.Main -> w.manageMain to w.manageMainAbout
@@ -497,6 +501,7 @@ fun ManageScreen(
                 },
             )
         }
+        }
     }
     }
 }
@@ -515,6 +520,10 @@ object ManageMainTags {
 /**
  * «Управление → Основное» (СЦ5): аватар, название, описание, «секретная». Название и описание — у всех видов с
  * 2026-11-20 (ПЛАН-(ВС) 10); прежде название правилось только у группы, описания не было.
+ *
+ * «Сохранить» — в шапке, справа (заказчик 2026-12-10: «кнопка сохранить бывает уходит ниже и до неё не добраться. И её
+ * перенеси наверх самый»): прежде стояла последней в колонке без прокрутки — под клавиатурой или за краем экрана её не
+ * было. Содержимое теперь прокручивается.
  */
 @Composable
 fun ManageMainScreen(
@@ -544,8 +553,22 @@ fun ManageMainScreen(
     val w = Tima.words.socium
     ProvidePlace(TextPlace.MENU) {
     Column(Modifier.fillMaxSize().background(Tima.colors.surface)) {
-        SubwindowHeader(title = w.manageMain, onBack = onBack, caption = title)
-        Column(Modifier.padding(TimaSpacing.about5), verticalArrangement = Arrangement.spacedBy(TimaSpacing.about4)) {
+        SubwindowHeader(
+            title = w.manageMain,
+            onBack = onBack,
+            caption = title,
+            right = { Button(w.save, onClick = onSave, modifier = Modifier.testTag(ManageMainTags.SAVE)) },
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(TimaSpacing.about5),
+            verticalArrangement = Arrangement.spacedBy(TimaSpacing.about4),
+        ) {
+            // Итог сохранения — сверху, у кнопки: внизу его не видно так же, как не было видно кнопки.
+            when (saved) {
+                true -> Secondary(w.saved)
+                false -> Secondary(Tima.words.trouble.offline)
+                null -> Unit
+            }
             avatar?.invoke()
             if (renamable) io.tima.core.ui.Field(title, onTitle, modifier = Modifier.testTag(ManageMainTags.TITLE), hint = w.titleHint, sentences = true)
             if (about != null) io.tima.core.ui.Field(about, onAbout, modifier = Modifier.testTag(ManageMainTags.ABOUT), hint = w.aboutHint, sentences = true)
@@ -589,12 +612,6 @@ fun ManageMainScreen(
                         Secondary(hint)
                     }
                 }
-            }
-            Button(w.save, onClick = onSave, modifier = Modifier.testTag(ManageMainTags.SAVE))
-            when (saved) {
-                true -> Secondary(w.saved)
-                false -> Secondary(Tima.words.trouble.offline)
-                null -> Unit
             }
         }
     }
