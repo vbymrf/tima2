@@ -404,6 +404,10 @@ func channelPostItem(p store.ChannelPost, comments int) map[string]any {
 		// сервер готовит региональные ленты. Метаданные открытые.
 		"lang": p.Lang, "country": p.Country,
 	}
+	// Служебная запись (0102, «В2а»): клиент рисует строкой по центру, без откликов.
+	if p.System != "" {
+		item["system"] = p.System
+	}
 	if len(p.Markup) > 0 {
 		item["markup"] = json.RawMessage(p.Markup)
 	}

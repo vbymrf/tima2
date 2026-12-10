@@ -363,3 +363,117 @@ func TestПодпискаНаСообществоПодписываетНаОт�
 		t.Fatalf("после отписки: новости=%v (должна уйти) своя=%v (должна остаться)", m[news], m[own])
 	}
 }
+
+// Секретное в папке — только своим (заказчик 2026-12-10, Б1а): админ сообщества, не подписанный на секретный канал, его не
+// видит; владелец (подписчик своего канала) видит.
+func TestСекретноеВПапкеТолькоСвоим(t *testing.T) {
+	ts, _ := setup(t)
+	owner := registerDevice(t, ts, "+79990000241")
+	admin := registerDevice(t, ts, "+79990000242")
+	community := makeCommunity(t, ts, owner, "Тайны")
+	var created struct {
+		ChannelID string `json:"channel_id"`
+	}
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/channels", map[string]string{"title": "Секретный"}, &created); code != 201 {
+		t.Fatalf("канал: %d", code)
+	}
+	if code := postAuthed(t, ts, owner.token, "PUT", "/api/v1/channels/"+created.ChannelID+"/hidden", map[string]any{"hidden": true}, nil); code != 200 {
+		t.Fatalf("секретный: %d", code)
+	}
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/communities/"+community+"/items",
+		map[string]any{"kind": "channel", "id": created.ChannelID}, nil); code != 201 {
+		t.Fatalf("внесение: %d", code)
+	}
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/communities/"+community+"/admins",
+		map[string]any{"user_id": admin.userID}, nil); code != 201 {
+		t.Fatalf("админ: %d", code)
+	}
+	count := func(d *device) int {
+		var page communityPageAnswer
+		if code := getAuthed(t, ts, d.token, "/api/v1/communities/"+community, &page); code != 200 {
+			t.Fatalf("страница: %d", code)
+		}
+		return len(page.Items)
+	}
+	if n := count(owner); n != 1 {
+		t.Fatalf("владелец-подписчик не видит свой секретный канал: %d", n)
+	}
+	if n := count(admin); n != 0 {
+		t.Fatalf("админ сообщества, не подписанный на секретный канал, его видит: %d", n)
+	}
+}
+
+// Подписка на сообщество вступает в его группы (0102, «Б2б, Б3б»): публичная — всегда; личная — только у секретного
+// сообщества; отписка — выход из вступленного через сообщество. Внесение канала — служебная запись в его ленту («В2а»).
+func TestПодпискаНаСообществоВступаетВГруппы(t *testing.T) {
+	ts, _ := setup(t)
+	owner := registerDevice(t, ts, "+79990000251")
+	reader := registerDevice(t, ts, "+79990000252")
+	community := makeCommunity(t, ts, owner, "Двор")
+	public := makeGroup(t, ts, owner.token, "public")
+	private := makeGroup(t, ts, owner.token, "private")
+	link := func(kind, id string) {
+		if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/communities/"+community+"/items",
+			map[string]any{"kind": kind, "id": id}, nil); code != 201 {
+			t.Fatalf("внесение %s: %d", kind, code)
+		}
+	}
+	link("group", public)
+	link("group", private)
+	groups := func() map[string]bool {
+		var out struct {
+			Groups []struct {
+				GroupID string `json:"group_id"`
+			} `json:"groups"`
+		}
+		if code := getAuthed(t, ts, reader.token, "/api/v1/groups", &out); code != 200 {
+			t.Fatalf("мои группы: %d", code)
+		}
+		m := map[string]bool{}
+		for _, g := range out.Groups {
+			m[g.GroupID] = true
+		}
+		return m
+	}
+	if code := postAuthed(t, ts, reader.token, "POST", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 {
+		t.Fatalf("подписка: %d", code)
+	}
+	if m := groups(); !m[public] || m[private] {
+		t.Fatalf("открытое сообщество: публичная=%v (да) личная=%v (нет)", m[public], m[private])
+	}
+	// Сообщество стало секретным — внесённая теперь личная группа получает подписчиков.
+	if code := postAuthed(t, ts, owner.token, "PUT", "/api/v1/communities/"+community+"/hidden", map[string]any{"hidden": true}, nil); code != 200 {
+		t.Fatalf("секретное сообщество: %d", code)
+	}
+	private2 := makeGroup(t, ts, owner.token, "private")
+	link("group", private2)
+	if !groups()[private2] {
+		t.Fatal("секретное сообщество: личная группа не получила подписчика")
+	}
+	if code := postAuthed(t, ts, reader.token, "DELETE", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 {
+		t.Fatalf("отписка: %d", code)
+	}
+	if m := groups(); m[public] || m[private2] {
+		t.Fatalf("после отписки: публичная=%v личная=%v (обе — нет)", m[public], m[private2])
+	}
+
+	var created struct {
+		ChannelID string `json:"channel_id"`
+	}
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/channels", map[string]string{"title": "Объявления"}, &created); code != 201 {
+		t.Fatalf("канал: %d", code)
+	}
+	link("channel", created.ChannelID)
+	var posts struct {
+		Posts []struct {
+			System string `json:"system"`
+			Text   string `json:"text"`
+		} `json:"posts"`
+	}
+	if code := getAuthed(t, ts, owner.token, "/api/v1/channels/"+created.ChannelID+"/posts", &posts); code != 200 {
+		t.Fatalf("лента канала: %d", code)
+	}
+	if len(posts.Posts) != 1 || posts.Posts[0].System != "community_linked" || posts.Posts[0].Text != "Двор" {
+		t.Fatalf("служебная запись о внесении: %+v", posts.Posts)
+	}
+}

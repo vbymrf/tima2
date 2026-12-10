@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -67,6 +68,8 @@ type ChannelPost struct {
 	// OnlyContinuation — «только продолжение» (Решения §11.3): в ленту канала и страницы не
 	// попадает; по номеру отдаётся как обычно.
 	OnlyContinuation bool
+	// System — служебная запись (0102, «В2а»): вид, а Text — название сообщества; пусто — обычная запись.
+	System string
 }
 
 // CreateChannel создаёт канал и подписывает владельца одной транзакцией.
@@ -308,7 +311,7 @@ func (s *Store) ListPosts(ctx context.Context, channelID string, before uint64, 
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.channel_id, p.post_id, p.author_id, p.text, p.nodes, p.markup,
 		       p.markup_version, p.created_at_unix_ms, p.level, p.comments_closed,
-		       p.lang, p.country
+		       p.lang, p.country, COALESCE(p.system, '')
 		FROM channel_posts p
 		LEFT JOIN feed_level_grants fg
 		       ON fg.channel_id = p.channel_id AND fg.post_id = p.post_id
@@ -328,10 +331,21 @@ func (s *Store) ListPosts(ctx context.Context, channelID string, before uint64, 
 		var p ChannelPost
 		if err := rows.Scan(&p.ChannelID, &p.PostID, &p.AuthorID, &p.Text, &p.Nodes, &p.Markup,
 			&p.MarkupVersion, &p.CreatedAtUnixMs, &p.Level, &p.CommentsClosed,
-			&p.Lang, &p.Country); err != nil {
+			&p.Lang, &p.Country, &p.System); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// ChannelServicePost — служебная запись ленты канала (0102, заказчик 2026-12-10: «В2а»): [system] — вид
+// («community_linked», «community_unlinked»), [text] — название сообщества; фразу строит клиент на своём языке. Уровень 1 —
+// всем, кто видит ленту; обсуждение закрыто. Пакетной функцией: бюджет методов Store только уменьшается.
+func ChannelServicePost(ctx context.Context, s *Store, channelID, authorID, system, text string) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO channel_posts (channel_id, author_id, text, nodes, created_at_unix_ms, level, comments_closed, system)
+		VALUES ($1, $2, $3, $4, $5, 1, TRUE, $6)`,
+		channelID, authorID, text, []string{}, time.Now().UnixMilli(), system)
+	return err
 }

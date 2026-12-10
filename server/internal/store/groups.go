@@ -165,7 +165,7 @@ func (s *Store) AddGroupMember(ctx context.Context, groupID, userID, role string
 		INSERT INTO memberships (target_type, target_id, user_id, role)
 		VALUES ('group', $1, $2, $3)
 		ON CONFLICT (target_type, target_id, user_id)
-		DO UPDATE SET role = EXCLUDED.role, joined_at = now(), left_at = NULL, banned_until = NULL`,
+		DO UPDATE SET role = EXCLUDED.role, joined_at = now(), left_at = NULL, banned_until = NULL, via_community = NULL`,
 		groupID, userID, role)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && (pgErr.Code == "23503" || pgErr.Code == "22P02") { // нет такого user_id
@@ -177,7 +177,7 @@ func (s *Store) AddGroupMember(ctx context.Context, groupID, userID, role string
 // RemoveGroupMember помечает выход; строка остаётся историей членства.
 func (s *Store) RemoveGroupMember(ctx context.Context, groupID, userID string) error {
 	ct, err := s.pool.Exec(ctx, `
-		UPDATE memberships SET left_at = now()
+		UPDATE memberships SET left_at = now(), via_community = NULL
 		WHERE target_type = 'group' AND target_id = $1 AND user_id = $2 AND left_at IS NULL`,
 		groupID, userID)
 	if err == nil && ct.RowsAffected() == 0 {

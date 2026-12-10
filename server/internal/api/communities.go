@@ -35,7 +35,7 @@ type CommunityStore interface {
 	GetCommunity(ctx context.Context, communityID string) (store.Community, error)
 	MyCommunities(ctx context.Context, userID string) ([]store.CommunityView, error)
 	DiscoverCommunities(ctx context.Context, userID string, limit int) ([]store.CommunityView, error)
-	CommunityItems(ctx context.Context, communityID string) ([]store.CommunityItem, error)
+	CommunityItems(ctx context.Context, communityID, viewerID string) ([]store.CommunityItem, error)
 	LinkItem(ctx context.Context, communityID, kind, itemID, actorID string) error
 	UnlinkItem(ctx context.Context, communityID, kind, itemID, actorID string) error
 	SubscribeCommunity(ctx context.Context, communityID, userID string, on bool) error
@@ -48,19 +48,21 @@ type CommunityStore interface {
 	ShowcaseSuper(ctx context.Context, kind, container string) (int64, error)
 	// Секретное сообщество открыто подписчику, владельцу и приглашённому (ПЛАН-(СЦ) СЦ2).
 	HasPendingInvite(ctx context.Context, kind, entityID, userID string) (bool, error)
+	// Устройства участников группы — для служебной строки о внесении (В2а).
+	ActiveMemberDevices(ctx context.Context, groupID, exceptDevice string) ([]string, error)
 }
 
 var _ CommunityStore = (*store.Store)(nil)
 
 // RegisterCommunities — все маршруты сообществ одним вызовом.
-func RegisterCommunities(mux *http.ServeMux, st CommunityStore, requireDevice Middleware) {
+func RegisterCommunities(mux *http.ServeMux, st CommunityStore, n *Notifier, post ServicePost, requireDevice Middleware) {
 	mux.HandleFunc("POST /api/v1/communities", requireDevice(createCommunity(st)))
 	mux.HandleFunc("GET /api/v1/communities", requireDevice(listMyCommunities(st)))
 	mux.HandleFunc("GET /api/v1/communities/discover", requireDevice(discoverCommunities(st)))
 	mux.HandleFunc("GET /api/v1/communities/{communityID}", requireDevice(communityPage(st)))
 
-	mux.HandleFunc("POST /api/v1/communities/{communityID}/items", requireDevice(linkItem(st)))
-	mux.HandleFunc("DELETE /api/v1/communities/{communityID}/items/{kind}/{itemID}", requireDevice(unlinkItem(st)))
+	mux.HandleFunc("POST /api/v1/communities/{communityID}/items", requireDevice(linkItem(st, n, post)))
+	mux.HandleFunc("DELETE /api/v1/communities/{communityID}/items/{kind}/{itemID}", requireDevice(unlinkItem(st, n, post)))
 
 	mux.HandleFunc("POST /api/v1/communities/{communityID}/subscribe", requireDevice(subscribeCommunity(st, true)))
 	mux.HandleFunc("DELETE /api/v1/communities/{communityID}/subscribe", requireDevice(subscribeCommunity(st, false)))
@@ -194,7 +196,7 @@ func communityPage(st CommunityStore) http.HandlerFunc {
 				return
 			}
 		}
-		items, err := st.CommunityItems(r.Context(), communityID)
+		items, err := st.CommunityItems(r.Context(), communityID, id.UserID)
 		if err != nil {
 			log.Printf("communityPage: состав: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
@@ -202,8 +204,13 @@ func communityPage(st CommunityStore) http.HandlerFunc {
 		}
 		out := make([]map[string]any, 0, len(items))
 		for _, it := range items {
-			// Личная и секретная — только тем, кто распоряжается (ADR-0018 п. 5; СЦ2).
-			if (it.Personal || it.Hidden) && !inCharge {
+			// Секретное — только своим: участникам группы, подписчикам канала, где бы оно ни лежало; распоряжающимся
+			// сообществом — тоже нет, если они не свои (заказчик 2026-12-10, Б1а). Личное — распоряжающимся и своим
+			// (ADR-0018 п. 5): участник личной группы видит её в папке, иначе она пропадала из «Социума» совсем.
+			if it.Hidden && !it.Mine {
+				continue
+			}
+			if it.Personal && !inCharge && !it.Mine {
 				continue
 			}
 			out = append(out, map[string]any{
@@ -244,7 +251,7 @@ func messagesJSON(messages []store.CommunityMessage) []map[string]any {
 }
 
 // linkItem — POST /communities/{id}/items {kind, id}: связать готовое.
-func linkItem(st CommunityStore) http.HandlerFunc {
+func linkItem(st CommunityStore, n *Notifier, post ServicePost) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Kind string `json:"kind"`
@@ -263,13 +270,14 @@ func linkItem(st CommunityStore) http.HandlerFunc {
 		if !answerLink(w, err, "linkItem") {
 			return
 		}
+		communityNote(r, st, n, post, r.PathValue("communityID"), req.Kind, req.ID, id.UserID, true)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"kind": req.Kind, "id": req.ID})
 	}
 }
 
-func unlinkItem(st CommunityStore) http.HandlerFunc {
+func unlinkItem(st CommunityStore, n *Notifier, post ServicePost) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		kind := r.PathValue("kind")
 		if !knownItemKind(kind) {
@@ -281,6 +289,7 @@ func unlinkItem(st CommunityStore) http.HandlerFunc {
 		if !answerLink(w, err, "unlinkItem") {
 			return
 		}
+		communityNote(r, st, n, post, r.PathValue("communityID"), kind, r.PathValue("itemID"), id.UserID, false)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -291,6 +300,46 @@ type CommunityOrderer interface {
 }
 
 var _ CommunityOrderer = store.CommunityOrder{}
+
+// ServicePost — служебная запись в ленту канала (store.ChannelServicePost).
+type ServicePost func(ctx context.Context, channelID, authorID, system, text string) error
+
+// communityNote — о внесении и исключении (заказчик 2026-12-10, «В2а»): группе — событие участникам, их телефоны ставят
+// служебную строку в переписку; каналу — служебная запись в ленту. Не вышло — внесение не откатывается, только в журнал.
+func communityNote(r *http.Request, st CommunityStore, n *Notifier, post ServicePost, communityID, kind, itemID, actorID string, linked bool) {
+	if n == nil {
+		return
+	}
+	c, err := st.GetCommunity(r.Context(), communityID)
+	if err != nil {
+		log.Printf("communityNote: сообщество: %v", err)
+		return
+	}
+	switch kind {
+	case "group":
+		devices, err := st.ActiveMemberDevices(r.Context(), itemID, "")
+		if err != nil {
+			log.Printf("communityNote: устройства: %v", err)
+			return
+		}
+		for _, dev := range devices {
+			n.Device(r.Context(), dev, "group.community_linked", map[string]any{
+				"group_id": itemID, "community_id": communityID, "title": c.Title, "linked": linked, "by": actorID,
+				"at": time.Now().UnixMilli(),
+			})
+		}
+	case "channel":
+		system := "community_unlinked"
+		if linked {
+			system = "community_linked"
+		}
+		if post != nil {
+			if err := post(r.Context(), itemID, actorID, system, c.Title); err != nil {
+				log.Printf("communityNote: запись канала: %v", err)
+			}
+		}
+	}
+}
 
 // RegisterCommunityOrder — авторский порядок папки (0100, заказчик 2026-12-10): весь состав в нужном порядке.
 func RegisterCommunityOrder(mux *http.ServeMux, st CommunityOrderer, requireDevice Middleware) {
