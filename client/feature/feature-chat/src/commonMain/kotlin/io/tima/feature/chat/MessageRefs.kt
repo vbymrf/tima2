@@ -309,8 +309,8 @@ internal fun joined(texts: List<RichText>): RichText {
     return RichText(out.toString(), spans)
 }
 
-/** Шире родителя на [start] и [end]: подкладка ложится на поля пузыря. */
-private fun Modifier.bleed(start: Dp, end: Dp): Modifier = if (start == 0.dp && end == 0.dp) this else layout { measurable, constraints ->
+/** Шире родителя на [start] и [end]: подкладка (и полоса-стрелка карточки сущности) ложится на поля пузыря. */
+internal fun Modifier.bleed(start: Dp, end: Dp): Modifier = if (start == 0.dp && end == 0.dp) this else layout { measurable, constraints ->
     val s = start.roundToPx()
     val e = end.roundToPx()
     if (!constraints.hasBoundedWidth) {

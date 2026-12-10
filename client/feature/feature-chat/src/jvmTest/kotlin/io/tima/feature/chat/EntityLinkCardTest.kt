@@ -53,6 +53,20 @@ class EntityLinkCardTest {
                 }
             }
             assertTrue(strip.difference(guest) > 0.0, "$theme: полоса как пузырь")
+            // Переписка и группа (2026-12-10) — та же полоса в пузыре, от края пузыря до края.
+            val chat = capture("карточка-сущности-полоса-в-пузыре-$theme", 340, 300, dark = dark) {
+                CompositionLocalProvider(LocalEntityCard provides Port(walks), LocalEntityCardStyle provides EntityCardStyle.Strip) {
+                    Box(Modifier.padding(12.dp)) {
+                        io.tima.core.ui.Bubble(my = false, author = "Аня", avatar = "А") {
+                            Column {
+                                Caption("Смотри, что нашла")
+                                EntityLinkCard("https://tim-a.ru/e/Xk3f9QaB") { Caption("—") }
+                            }
+                        }
+                    }
+                }
+            }
+            assertTrue(chat.difference(strip) > 0.0, "$theme: в пузыре — как в ленте канала")
         }
     }
 

@@ -932,8 +932,11 @@ private fun Bubbled(
     onNarrowed: () -> Unit,
 ) {
     // Подкладка — внутри пузыря, во всю его ширину (заказчик 2026-10-20; прежде — под пузырём).
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (line.outgoing) Alignment.End else Alignment.Start) {
-        BubbleOf(line, author, letter, face, strip, continuation, showCircle, onNarrow, onAskChatKeys, keyLost, look, onAvatar, narrowing, onDigit, onNarrowed)
+    // Ссылка на сущность — полосой-стрелкой от края пузыря до края, как в канале (заказчик 2026-12-10).
+    androidx.compose.runtime.CompositionLocalProvider(LocalEntityCardStyle provides EntityCardStyle.Strip) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (line.outgoing) Alignment.End else Alignment.Start) {
+            BubbleOf(line, author, letter, face, strip, continuation, showCircle, onNarrow, onAskChatKeys, keyLost, look, onAvatar, narrowing, onDigit, onNarrowed)
+        }
     }
 }
 
@@ -945,7 +948,9 @@ private fun Bubbled(
 @Composable
 fun MessageView(rich: RichContent, my: Boolean = true, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = if (my) Alignment.End else Alignment.Start) {
-        if (rich.isOutside()) AttachmentsView(rich) else Bubble(my = my) { RichBody(rich) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalEntityCardStyle provides EntityCardStyle.Strip) {
+            if (rich.isOutside()) AttachmentsView(rich) else Bubble(my = my) { RichBody(rich) }
+        }
     }
 }
 

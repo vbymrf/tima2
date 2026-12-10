@@ -29,15 +29,18 @@ import io.tima.core.ui.TimaType
 /** Глубина треугольника-стрелки у полосы вне пузыря. */
 private val ARROW_DEPTH = 22.dp
 
-/** Полоса-стрелка (вариант 1 для канала): прямоугольник со скруглением слева, справа — треугольник. */
-private object ArrowStripShape : androidx.compose.ui.graphics.Shape {
+/**
+ * Полоса-стрелка (вариант 1): прямоугольник со скруглением [corner] слева, справа — треугольник. В ленте канала слева
+ * скругление; в пузыре полоса упирается в его край — угол прямой.
+ */
+private class ArrowStripShape(private val corner: androidx.compose.ui.unit.Dp) : androidx.compose.ui.graphics.Shape {
     override fun createOutline(
         size: androidx.compose.ui.geometry.Size,
         layoutDirection: androidx.compose.ui.unit.LayoutDirection,
         density: androidx.compose.ui.unit.Density,
     ): androidx.compose.ui.graphics.Outline {
         val depth = with(density) { ARROW_DEPTH.toPx() }
-        val r = with(density) { 12.dp.toPx() }
+        val r = with(density) { corner.toPx() }
         val path = androidx.compose.ui.graphics.Path().apply {
             moveTo(r, 0f)
             lineTo(size.width - depth, 0f)
@@ -103,7 +106,11 @@ val LocalEntityCard = staticCompositionLocalOf<EntityCardPort?> { null }
  */
 val LocalEntityCards = staticCompositionLocalOf { true }
 
-/** Стиль карточки: в пузыре (переписка, комментарии) или серой полосой-стрелкой вне пузыря (лента канала, вариант 1). */
+/**
+ * Стиль карточки: линией сверху в пузыре (комментарии) или серой полосой-стрелкой — в ленте канала (вариант 1) и в пузыре
+ * переписки и группы, там от края пузыря до края (заказчик 2026-12-10: «для групп и чатов… так же, как при отображении в
+ * канале — в виде стрелки, область от края пузыря до края»).
+ */
 enum class EntityCardStyle { InBubble, Strip }
 
 val LocalEntityCardStyle = staticCompositionLocalOf { EntityCardStyle.InBubble }
@@ -143,10 +150,17 @@ internal fun EntityLinkCard(url: String, afterText: Boolean = true, fallback: @C
     val strip = LocalEntityCardStyle.current == EntityCardStyle.Strip
     // Над карточкой нет текста (сообщение — одна ссылка) — ни отступа, ни черты: отделять не от чего (живая проверка 303).
     val gap = if (afterText) 8.dp else 0.dp
+    // В пузыре полоса выходит на его поля — от края до края, внутри рамки (как подкладка ответа); содержимое — по тексту.
+    val inset = io.tima.core.ui.LocalBubbleInset.current
+    val edge = strip && inset.start > 0.dp
+    val outStart = if (edge) (inset.start - 1.dp).coerceAtLeast(0.dp) else 0.dp
+    val outEnd = if (edge) (inset.end - 1.dp).coerceAtLeast(0.dp) else 0.dp
     Column(
-        // Вне пузыря (лента канала, вариант 1): серая полоса, справа — треугольник-стрелка; в пузыре — линия сверху.
-        (if (strip) Modifier.fillMaxWidth().padding(top = gap).clip(ArrowStripShape).background(colors.quiet)
-            .clickable { port.open(card) }.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = ARROW_DEPTH + 12.dp)
+        // Полоса (канал; переписка и группа): серая, справа — треугольник-стрелка; в комментариях — линия сверху.
+        (if (strip) Modifier.fillMaxWidth().padding(top = gap).bleed(outStart, outEnd)
+            .clip(ArrowStripShape(if (edge) 0.dp else 12.dp)).background(colors.quiet)
+            .clickable { port.open(card) }
+            .padding(start = if (edge) outStart + 1.dp else 14.dp, top = 12.dp, bottom = 12.dp, end = ARROW_DEPTH + 12.dp)
         else Modifier.fillMaxWidth().padding(top = gap).clickable { port.open(card) }).testTag(EntityCardTags.CARD),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
