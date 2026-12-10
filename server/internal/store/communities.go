@@ -237,6 +237,19 @@ func (s *Store) LinkItem(ctx context.Context, communityID, kind, itemID, actorID
 	if ct.RowsAffected() == 0 {
 		return ErrNotAllowed
 	}
+	// Открытый канал, внесённый в сообщество, получает его подписчиков (0101, «А2»): строки — через сообщество.
+	if kind == "channel" {
+		if _, err := s.pool.Exec(ctx, `
+			INSERT INTO channel_subscriptions (channel_id, subscriber_id, via_community)
+			SELECT c.channel_id, cs.subscriber_id, $1 FROM channels c
+			  JOIN community_subscriptions cs ON cs.community_id = $1
+			 WHERE c.channel_id = $2 AND c.is_public AND NOT c.hidden
+			   AND NOT EXISTS (SELECT 1 FROM entity_bans b
+			                    WHERE b.kind = 'channel' AND b.entity_id = c.channel_id AND b.user_id = cs.subscriber_id)
+			ON CONFLICT DO NOTHING`, communityID, itemID); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -264,6 +277,13 @@ func (s *Store) UnlinkItem(ctx context.Context, communityID, kind, itemID, actor
 	}
 	if ct.RowsAffected() == 0 {
 		return ErrNotAllowed
+	}
+	// Вынутый канал теряет подписки, пришедшие через это сообщество (0101); свои у людей остаются.
+	if kind == "channel" {
+		if _, err := s.pool.Exec(ctx, `
+			DELETE FROM channel_subscriptions WHERE channel_id = $2 AND via_community = $1`, communityID, itemID); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -323,22 +343,47 @@ func (o CommunityOrder) OrderItems(ctx context.Context, communityID, actorID str
 // Подписка НЕ даёт членства в личных группах внутри: там ключи и состав, и вступление
 // остаётся заявкой (ADR-0018). Здесь это выражено тем, что метод не трогает ни одну
 // таблицу групп.
+//
+// **Открытые каналы — подписывает** (миграция 0101, заказчик 2026-12-10: «А2»): строка подписки на канал помнит
+// сообщество (`via_community`). Отписка снимает только такие строки — на что человек подписался сам, остаётся.
+// Секретные каналы и каналы, где человек забанен, не подписываются. Одной транзакцией с подпиской на сообщество.
 func (s *Store) SubscribeCommunity(ctx context.Context, communityID, userID string, on bool) error {
-	var err error
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	if on {
-		_, err = s.pool.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			INSERT INTO community_subscriptions (community_id, subscriber_id)
 			SELECT $1, $2 FROM communities WHERE community_id = $1 AND deleted_at IS NULL
 			ON CONFLICT DO NOTHING`, communityID, userID)
+		if err == nil {
+			_, err = tx.Exec(ctx, `
+				INSERT INTO channel_subscriptions (channel_id, subscriber_id, via_community)
+				SELECT c.channel_id, $2, $1 FROM channels c
+				 WHERE c.community_id = $1 AND c.deleted_at IS NULL AND c.is_public AND NOT c.hidden
+				   AND EXISTS (SELECT 1 FROM community_subscriptions cs WHERE cs.community_id = $1 AND cs.subscriber_id = $2)
+				   AND NOT EXISTS (SELECT 1 FROM entity_bans b
+				                    WHERE b.kind = 'channel' AND b.entity_id = c.channel_id AND b.user_id = $2)
+				ON CONFLICT DO NOTHING`, communityID, userID)
+		}
 	} else {
-		_, err = s.pool.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			DELETE FROM community_subscriptions
 			 WHERE community_id = $1 AND subscriber_id = $2`, communityID, userID)
+		if err == nil {
+			_, err = tx.Exec(ctx, `
+				DELETE FROM channel_subscriptions WHERE subscriber_id = $2 AND via_community = $1`, communityID, userID)
+		}
 	}
-	if err != nil && isBadUUID(err) {
-		return ErrCommunityNotFound
+	if err != nil {
+		if isBadUUID(err) {
+			return ErrCommunityNotFound
+		}
+		return err
 	}
-	return err
+	return tx.Commit(ctx)
 }
 
 // IsSubscribedToCommunity — подписан ли человек.

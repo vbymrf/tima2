@@ -290,3 +290,76 @@ func TestСоставСообществаВПорядкеАвтора(t *testing
 		t.Fatalf("новое внесённое — в конце: %v", got)
 	}
 }
+
+// Подписка на сообщество подписывает на его открытые каналы (0101, заказчик 2026-12-10: «А2»): секретный — нет; отписка
+// снимает только пришедшие через сообщество; своя подписка остаётся; внесённый канал получает подписчиков, вынутый —
+// теряет.
+func TestПодпискаНаСообществоПодписываетНаОткрытыеКаналы(t *testing.T) {
+	ts, _ := setup(t)
+	owner := registerDevice(t, ts, "+79990000231")
+	reader := registerDevice(t, ts, "+79990000232")
+	community := makeCommunity(t, ts, owner, "Район")
+	channel := func(title string) string {
+		var created struct {
+			ChannelID string `json:"channel_id"`
+		}
+		if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/channels", map[string]string{"title": title}, &created); code != 201 {
+			t.Fatalf("канал %s: %d", title, code)
+		}
+		return created.ChannelID
+	}
+	link := func(id string) {
+		if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/communities/"+community+"/items",
+			map[string]any{"kind": "channel", "id": id}, nil); code != 201 {
+			t.Fatalf("внесение канала: %d", code)
+		}
+	}
+	news, own, secret := channel("Новости"), channel("Своя подписка"), channel("Секретный")
+	if code := postAuthed(t, ts, owner.token, "PUT", "/api/v1/channels/"+secret+"/hidden", map[string]any{"hidden": true}, nil); code != 200 {
+		t.Fatalf("секретный канал: %d", code)
+	}
+	link(news)
+	link(own)
+	link(secret)
+	mine := func() map[string]bool {
+		var out struct {
+			Channels []struct {
+				ChannelID string `json:"channel_id"`
+			} `json:"channels"`
+		}
+		if code := getAuthed(t, ts, reader.token, "/api/v1/channels", &out); code != 200 {
+			t.Fatalf("мои каналы: %d", code)
+		}
+		m := map[string]bool{}
+		for _, c := range out.Channels {
+			m[c.ChannelID] = true
+		}
+		return m
+	}
+	if code := postAuthed(t, ts, reader.token, "POST", "/api/v1/channels/"+own+"/subscribe", nil, nil); code != 200 {
+		t.Fatalf("своя подписка: %d", code)
+	}
+	if code := postAuthed(t, ts, reader.token, "POST", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 {
+		t.Fatalf("подписка на сообщество: %d", code)
+	}
+	if m := mine(); !m[news] || !m[own] || m[secret] {
+		t.Fatalf("после подписки на сообщество: новости=%v своя=%v секретный=%v", m[news], m[own], m[secret])
+	}
+	later := channel("Внесён позже")
+	link(later)
+	if !mine()[later] {
+		t.Fatal("внесённый канал не получил подписчиков сообщества")
+	}
+	if code := postAuthed(t, ts, owner.token, "DELETE", "/api/v1/communities/"+community+"/items/channel/"+later, nil, nil); code != 204 {
+		t.Fatalf("вынуть: %d", code)
+	}
+	if mine()[later] {
+		t.Fatal("вынутый канал оставил подписку через сообщество")
+	}
+	if code := postAuthed(t, ts, reader.token, "DELETE", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 {
+		t.Fatalf("отписка от сообщества: %d", code)
+	}
+	if m := mine(); m[news] || !m[own] {
+		t.Fatalf("после отписки: новости=%v (должна уйти) своя=%v (должна остаться)", m[news], m[own])
+	}
+}

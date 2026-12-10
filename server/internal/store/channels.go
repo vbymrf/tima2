@@ -213,10 +213,12 @@ func scanChannelViews(rows pgx.Rows) ([]ChannelView, error) {
 	return out, rows.Err()
 }
 
+// Subscribe — подписаться самому. Была подписка через сообщество (0101) — становится своей: отписка от сообщества её
+// больше не снимет.
 func (s *Store) Subscribe(ctx context.Context, channelID, userID string) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO channel_subscriptions (channel_id, subscriber_id) VALUES ($1,$2)
-		ON CONFLICT DO NOTHING`, channelID, userID)
+		ON CONFLICT (channel_id, subscriber_id) DO UPDATE SET via_community = NULL`, channelID, userID)
 	return err
 }
 
