@@ -159,14 +159,19 @@ func scanCommunityViews(rows pgx.Rows) ([]CommunityView, error) {
 // Личные группы отдаются с признаком, а не отсеиваются здесь: решение «показывать или
 // нет» принимает выдача, которая знает, кто спрашивает. Отсев в хранилище означал бы, что
 // владелец не видит собственного состава.
+//
+// Порядок — авторский (миграция 0100, заказчик 2026-12-10: «папка… в порядке, что он их положил»): по месту, при равном —
+// как прежде, по виду и названию.
 func (s *Store) CommunityItems(ctx context.Context, communityID string) ([]CommunityItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT 'group' AS kind, group_id::text, title, (kind = 'private') AS personal, hidden
-		  FROM groups WHERE community_id = $1 AND deleted_at IS NULL
-		UNION ALL
-		SELECT 'channel', channel_id::text, title, FALSE, hidden
-		  FROM channels WHERE community_id = $1 AND deleted_at IS NULL
-		 ORDER BY kind, title`, communityID)
+		SELECT kind, id, title, personal, hidden FROM (
+			SELECT 'group' AS kind, group_id::text AS id, title, (kind = 'private') AS personal, hidden, community_pos AS pos
+			  FROM groups WHERE community_id = $1 AND deleted_at IS NULL
+			UNION ALL
+			SELECT 'channel', channel_id::text, title, FALSE, hidden, community_pos
+			  FROM channels WHERE community_id = $1 AND deleted_at IS NULL
+		) items
+		 ORDER BY pos, kind, title`, communityID)
 	if err != nil {
 		if isBadUUID(err) {
 			return nil, ErrCommunityNotFound
@@ -212,8 +217,13 @@ func (s *Store) LinkItem(ctx context.Context, communityID, kind, itemID, actorID
 		return ErrElementBusy
 	}
 
+	// Внесённое встаёт в конец папки (0100): место — следующее за последним.
 	ct, err := s.pool.Exec(ctx, `
-		UPDATE `+table+` SET community_id = $1
+		UPDATE `+table+` SET community_id = $1,
+		       community_pos = (SELECT COALESCE(MAX(p), 0) + 1 FROM (
+		           SELECT community_pos AS p FROM groups WHERE community_id = $1
+		           UNION ALL
+		           SELECT community_pos FROM channels WHERE community_id = $1) placed)
 		 WHERE `+key+` = $2 AND deleted_at IS NULL AND owner_id = $3
 		   AND EXISTS (SELECT 1 FROM communities c
 		                WHERE c.community_id = $1 AND c.owner_id = $3 AND c.deleted_at IS NULL)`,
@@ -256,6 +266,56 @@ func (s *Store) UnlinkItem(ctx context.Context, communityID, kind, itemID, actor
 		return ErrNotAllowed
 	}
 	return nil
+}
+
+// CommunityItemRef — элемент состава для порядка: вид и номер.
+type CommunityItemRef struct {
+	Kind string
+	ID   string
+}
+
+// CommunityOrder — авторский порядок папки сообщества (0100). Отдельным типом, а не методом *Store: бюджет методов
+// хранилища только уменьшается (TestArchitectureBudgets) — так же устроены звуковые чаты (CommunityVoiceOf).
+type CommunityOrder struct{ s *Store }
+
+// CommunityOrderOf — порядок папки поверх хранилища.
+func CommunityOrderOf(s *Store) CommunityOrder { return CommunityOrder{s: s} }
+
+// OrderItems — места 1, 2, 3… по [items]. Право — владелец сообщества, как у «внести». Чего нет в составе,
+// пропускается; чего нет в списке — сохраняет место (новое внесённое — в конце). Одной транзакцией: половинный порядок
+// хуже прежнего.
+func (o CommunityOrder) OrderItems(ctx context.Context, communityID, actorID string, items []CommunityItemRef) error {
+	tx, err := o.s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var owner bool
+	err = tx.QueryRow(ctx, `SELECT owner_id = $2 FROM communities WHERE community_id = $1 AND deleted_at IS NULL`,
+		communityID, actorID).Scan(&owner)
+	if errors.Is(err, pgx.ErrNoRows) || isBadUUID(err) {
+		return ErrCommunityNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !owner {
+		return ErrNotAllowed
+	}
+	for i, it := range items {
+		table, key := "groups", "group_id"
+		if it.Kind == "channel" {
+			table, key = "channels", "channel_id"
+		}
+		if _, err := tx.Exec(ctx, `UPDATE `+table+` SET community_pos = $3 WHERE `+key+` = $2 AND community_id = $1`,
+			communityID, it.ID, i+1); err != nil {
+			if isBadUUID(err) {
+				continue
+			}
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // SubscribeCommunity — подписка на сообщество: одно действие на весь контейнер.

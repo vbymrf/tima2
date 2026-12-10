@@ -238,3 +238,55 @@ func TestПодпискаНаСообществоИРоли(t *testing.T) {
 		t.Fatalf("админ не смог написать описание: %d", code)
 	}
 }
+
+// Папка в порядке автора (миграция 0100, заказчик 2026-12-10): внесённое встаёт в конец, порядок задаёт владелец,
+// посторонний переставить не может.
+func TestСоставСообществаВПорядкеАвтора(t *testing.T) {
+	ts, _ := setup(t)
+	owner := registerDevice(t, ts, "+79990000221")
+	outsider := registerDevice(t, ts, "+79990000222")
+	community := makeCommunity(t, ts, owner, "Папка")
+	first := makeGroup(t, ts, owner.token, "public")
+	second := makeGroup(t, ts, owner.token, "public")
+	third := makeGroup(t, ts, owner.token, "public")
+	for _, g := range []string{first, second, third} {
+		if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/communities/"+community+"/items",
+			map[string]any{"kind": "group", "id": g}, nil); code != 201 {
+			t.Fatalf("внесение: %d", code)
+		}
+	}
+	ids := func() []string {
+		var page communityPageAnswer
+		if code := getAuthed(t, ts, owner.token, "/api/v1/communities/"+community, &page); code != 200 {
+			t.Fatalf("страница: %d", code)
+		}
+		out := make([]string, 0, len(page.Items))
+		for _, it := range page.Items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	if got := ids(); len(got) != 3 || got[0] != first || got[1] != second || got[2] != third {
+		t.Fatalf("внесённое — в порядке внесения: %v", got)
+	}
+	order := map[string]any{"items": []map[string]any{
+		{"kind": "group", "id": third}, {"kind": "group", "id": first}, {"kind": "group", "id": second},
+	}}
+	if code := postAuthed(t, ts, outsider.token, "PUT", "/api/v1/communities/"+community+"/items/order", order, nil); code != 403 {
+		t.Fatalf("посторонний переставил: %d", code)
+	}
+	if code := postAuthed(t, ts, owner.token, "PUT", "/api/v1/communities/"+community+"/items/order", order, nil); code != 204 {
+		t.Fatalf("порядок владельца: %d", code)
+	}
+	if got := ids(); got[0] != third || got[1] != first || got[2] != second {
+		t.Fatalf("папка не в порядке автора: %v", got)
+	}
+	fourth := makeGroup(t, ts, owner.token, "public")
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/communities/"+community+"/items",
+		map[string]any{"kind": "group", "id": fourth}, nil); code != 201 {
+		t.Fatalf("внесение четвёртой: %d", code)
+	}
+	if got := ids(); len(got) != 4 || got[3] != fourth {
+		t.Fatalf("новое внесённое — в конце: %v", got)
+	}
+}

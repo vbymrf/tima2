@@ -285,6 +285,51 @@ func unlinkItem(st CommunityStore) http.HandlerFunc {
 	}
 }
 
+// CommunityOrderer — порядок папки сообщества (store.CommunityOrder).
+type CommunityOrderer interface {
+	OrderItems(ctx context.Context, communityID, actorID string, items []store.CommunityItemRef) error
+}
+
+var _ CommunityOrderer = store.CommunityOrder{}
+
+// RegisterCommunityOrder — авторский порядок папки (0100, заказчик 2026-12-10): весь состав в нужном порядке.
+func RegisterCommunityOrder(mux *http.ServeMux, st CommunityOrderer, requireDevice Middleware) {
+	mux.HandleFunc("PUT /api/v1/communities/{communityID}/items/order", requireDevice(orderItems(st)))
+}
+
+// orderItems — PUT /communities/{id}/items/order {items: [{kind, id}…]}: порядок папки. Владелец; 204.
+func orderItems(st CommunityOrderer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Items []struct {
+				Kind string `json:"kind"`
+				ID   string `json:"id"`
+			} `json:"items"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "bad_json", "тело не парсится")
+			return
+		}
+		if len(req.Items) > 500 {
+			writeErr(w, http.StatusBadRequest, "too_many", "больше 500 элементов")
+			return
+		}
+		refs := make([]store.CommunityItemRef, 0, len(req.Items))
+		for _, it := range req.Items {
+			if !knownItemKind(it.Kind) || it.ID == "" {
+				writeErr(w, http.StatusBadRequest, "bad_kind", "kind — group или channel, нужен id")
+				return
+			}
+			refs = append(refs, store.CommunityItemRef{Kind: it.Kind, ID: it.ID})
+		}
+		id, _ := auth.FromContext(r.Context())
+		if !answerLink(w, st.OrderItems(r.Context(), r.PathValue("communityID"), id.UserID, refs), "orderItems") {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // knownItemKind — вид элемента, который сообщество умеет связывать.
 //
 // Звукового чата здесь нет намеренно: он ждёт реализации, и принять его значило бы
