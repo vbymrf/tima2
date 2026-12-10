@@ -580,6 +580,7 @@ class Receiver(
                     pins.deleted(decision.chatId, decision.messageId)
                 },
                 onMessagePinned = { decision -> aboutPin(decision) },
+                onCommunityLinked = { decision -> aboutCommunityLink(decision) },
                 // Файл почтальона: просьба загрузить снова, «получатель забрал» (Решения §6).
                 onMedia = { decision -> postman.event(decision.wanted, decision.mediaId) },
                 onComment = { decision -> aboutComment(decision) },
@@ -1001,6 +1002,19 @@ class Receiver(
      * строка словами читающего, **без уведомления** (заказчик 2026-10-18). Ключ строки — номер события:
      * кадр приезжает и живым каналом, и догоном, а строка должна остаться одна.
      */
+    /** Группу внесли в сообщество или вынули (2026-12-10, «В2а»): служебная строка в её переписку. */
+    private suspend fun aboutCommunityLink(d: EventStreamProtocol.Decision.CommunityLinked) {
+        runCatching {
+            environment.journal.note(
+                chatId = d.groupId,
+                key = "community/${d.groupId}/${d.eventId ?: d.atMs}",
+                text = words().socium.communityLinkLine(channel = false, title = d.title, linked = d.linked),
+                atMs = d.atMs.takeIf { it > 0 } ?: msNow(),
+            )
+        }
+        Journal.note(LogCode.NAV, "группа: сообщество", "внесена" to d.linked, "группа" to d.groupId.take(8))
+    }
+
     private suspend fun aboutPin(d: EventStreamProtocol.Decision.MessagePinned) {
         val ids = d.ids
         // Прежний список — до применения: по нему видно, первое ли это закрепление (СЦ12, «обновил(а) закреплённые»).

@@ -255,6 +255,9 @@ interface SociumWords {
     val voiceKicked: String
     fun voiceInside(n: Int): String
 
+    /** Служебная строка о внесении и исключении (2026-12-10, «В2а»): «Группа внесена в сообщество «X»». */
+    fun communityLinkLine(channel: Boolean, title: String, linked: Boolean): String
+
     /** Закрепление «Звуковые чаты» в папке сообщества (2026-12-10): сколько чатов и сколько в них сейчас говорят. */
     fun voicePinRooms(rooms: Int, talking: Int): String
 
@@ -574,6 +577,12 @@ object RussianSociumWords : SociumWords {
     override val voiceFull = "Звуковой чат полон"
     override val voiceKicked = "Вас выгнали из этого разговора"
     override fun voiceInside(n: Int) = "внутри: $n"
+    override fun communityLinkLine(channel: Boolean, title: String, linked: Boolean) = when {
+        channel && linked -> "Канал внесён в сообщество «$title»"
+        channel -> "Канал вынут из сообщества «$title»"
+        linked -> "Группа внесена в сообщество «$title»"
+        else -> "Группа вынута из сообщества «$title»"
+    }
     override fun voicePinRooms(rooms: Int, talking: Int) =
         "$rooms " + ruPlural(rooms, "чат", "чата", "чатов") + if (talking > 0) " · сейчас говорят $talking" else ""
     override fun voicePinMine(now: Int, max: Int) = "вы в чате · $now из $max"
@@ -906,6 +915,8 @@ object EnglishSociumWords : SociumWords {
     override val voiceFull = "The voice chat is full"
     override val voiceKicked = "You were removed from this conversation"
     override fun voiceInside(n: Int) = "inside: $n"
+    override fun communityLinkLine(channel: Boolean, title: String, linked: Boolean) =
+        (if (channel) "The channel was " else "The group was ") + (if (linked) "added to" else "taken out of") + " the community “$title”"
     override fun voicePinRooms(rooms: Int, talking: Int) =
         "$rooms " + (if (rooms == 1) "chat" else "chats") + if (talking > 0) " · $talking talking now" else ""
     override fun voicePinMine(now: Int, max: Int) = "you're in the chat · $now of $max"
@@ -1234,6 +1245,8 @@ object SpanishSociumWords : SociumWords {
     override val voiceFull = "El chat de voz está lleno"
     override val voiceKicked = "Te expulsaron de esta conversación"
     override fun voiceInside(n: Int) = "dentro: $n"
+    override fun communityLinkLine(channel: Boolean, title: String, linked: Boolean) =
+        (if (channel) "El canal " else "El grupo ") + (if (linked) "entró en" else "salió de") + " la comunidad «$title»"
     override fun voicePinRooms(rooms: Int, talking: Int) =
         "$rooms " + (if (rooms == 1) "chat" else "chats") + if (talking > 0) " · hablan ahora $talking" else ""
     override fun voicePinMine(now: Int, max: Int) = "estás en el chat · $now de $max"

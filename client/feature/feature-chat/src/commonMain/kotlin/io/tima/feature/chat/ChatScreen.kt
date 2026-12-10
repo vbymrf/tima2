@@ -884,7 +884,7 @@ private const val MAX_EMOJI_ALONE = 3
 
 /** Служебная строка: сказанное приложением, а не человеком. */
 @Composable
-private fun SystemLine(text: String) = Row(
+internal fun SystemLine(text: String) = Row(
     modifier = Modifier.fillMaxWidth().padding(vertical = TimaSpacing.about2),
     horizontalArrangement = Arrangement.Center,
 ) {

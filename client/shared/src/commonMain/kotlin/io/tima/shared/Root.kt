@@ -4989,7 +4989,12 @@ private fun App(
                     val lines = remember(list) {
                         // От новых к старым — как у переписки (лента снизу вверх).
                         list.sortedByDescending { it.postId }.map { p ->
-                            entityLine("channel:" + current.channelId, p.postId, p.text, channelRich(p), false, p.atMs, p.authorId, replies = p.comments, level = p.level)
+                            val line = entityLine("channel:" + current.channelId, p.postId, p.text, channelRich(p), false, p.atMs, p.authorId, replies = p.comments, level = p.level)
+                            // Служебная запись (2026-12-10, «В2а») — строкой по центру, без откликов.
+                            if (p.system.isEmpty()) line else line.copy(
+                                display = io.tima.domain.chat.MessageDisplay.SYSTEM, rich = null,
+                                text = wordsNowSocium.communityLinkLine(channel = true, title = p.text, linked = p.system == "community_linked"),
+                            )
                         }
                     }
                     // «Лента» или «Статья» — своя у каждого канала, новый канал — «Лентой»; «Показать кнопку в шапке» — одна на

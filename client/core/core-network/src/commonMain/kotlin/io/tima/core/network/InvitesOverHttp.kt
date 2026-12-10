@@ -551,6 +551,7 @@ fun channelPostOf(o: JsonObject): io.tima.domain.chat.ChannelFeedPost? = io.tima
     reactions = emotionCountsOf(o),
     myEmotion = o.str("my_emotion")?.takeIf { it.isNotEmpty() },
     myVote = o.int("my_vote") ?: 0,
+    system = o.str("system").orEmpty(),
 )
 
 /** Эмоции сообщения из ответа сервера (ПЛАН-(СЦ) §1.18): `reactions: [{emotion, count}]`; неизвестные ключи — мимо. */

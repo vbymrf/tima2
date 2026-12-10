@@ -24,4 +24,6 @@ data class ChannelFeedPost(
     val myEmotion: String? = null,
     /** Свой палец: 1 — вверх, −1 — вниз, 0 — нет. Частная оценка: сервер отдаёт только свою. */
     val myVote: Int = 0,
+    /** Служебная запись (2026-12-10, «В2а»): «community_linked», «community_unlinked»; [text] — название сообщества. */
+    val system: String = "",
 )

@@ -69,6 +69,8 @@ class EventStream(
         onMessageDeleted: suspend (EventStreamProtocol.Decision.MessageDeleted) -> Unit = {},
         /** Закрепили или сняли (ПЛАН-(ЗО) ЗО3). По умолчанию ничего. */
         onMessagePinned: suspend (EventStreamProtocol.Decision.MessagePinned) -> Unit = {},
+        /** Группу внесли в сообщество или вынули (2026-12-10, «В2а»). По умолчанию ничего. */
+        onCommunityLinked: suspend (EventStreamProtocol.Decision.CommunityLinked) -> Unit = {},
         /** Файл почтальона: просьба загрузить снова, «получатель забрал» (Решения §6). */
         onMedia: suspend (EventStreamProtocol.Decision.MediaEvent) -> Unit = {},
         /**
@@ -203,6 +205,14 @@ class EventStream(
 
                         is EventStreamProtocol.Decision.MessageDeleted -> {
                             onMessageDeleted(decision)
+                            decision.eventId?.let {
+                                last = it
+                                send(Frame.Text(protocol.ackFrame(it)))
+                            }
+                        }
+
+                        is EventStreamProtocol.Decision.CommunityLinked -> {
+                            onCommunityLinked(decision)
                             decision.eventId?.let {
                                 last = it
                                 send(Frame.Text(protocol.ackFrame(it)))

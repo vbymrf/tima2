@@ -3,6 +3,7 @@ package io.tima.core.network
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -249,6 +250,15 @@ class EventStreamProtocol {
          * Закрепили или сняли закрепление (ПЛАН-(ЗО) ЗО1): [messageId] 0 — сняли. [chatId] —
          * `chat_id` личной или `group_id` группы, как у [MessageDeleted].
          */
+        /** Группу внесли в сообщество или вынули (2026-12-10, «В2а»): служебная строка в её переписку. */
+        data class CommunityLinked(
+            val groupId: String,
+            val title: String,
+            val linked: Boolean,
+            val atMs: Long,
+            val eventId: Long?,
+        ) : Decision
+
         data class MessagePinned(
             val chatId: String,
             val messageId: Long,
@@ -702,6 +712,19 @@ class EventStreamProtocol {
                         ids = (json["message_ids"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.jsonPrimitive.longOrNull },
                         title = json.string("title"),
                         change = json.string("change"),
+                    )
+                }
+            }
+            "group.community_linked" -> {
+                val groupId = json.string("group_id")
+                if (groupId == null) {
+                    Decision.Skip("group.community_linked без group_id", eventId)
+                } else {
+                    Decision.CommunityLinked(
+                        groupId, json.string("title").orEmpty(),
+                        linked = json["linked"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        atMs = json["at"]?.jsonPrimitive?.longOrNull ?: 0L,
+                        eventId = eventId,
                     )
                 }
             }

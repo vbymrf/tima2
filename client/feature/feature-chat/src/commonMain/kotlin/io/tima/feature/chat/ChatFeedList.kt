@@ -226,6 +226,11 @@ internal fun Feed(
             Column(Modifier.fillMaxWidth()) {
             // Предыдущее по времени лежит НИЖЕ в списке: список идёт новым сверху.
             val previous = lines.getOrNull(index + 1)
+            // Служебная запись ленты канала (2026-12-10, «В2а») — строкой по центру, без черты времени и откликов.
+            if (records != null && line.display == io.tima.domain.chat.MessageDisplay.SYSTEM) {
+                SystemLine(line.text.orEmpty())
+                return@Column
+            }
             if (records != null) {
                 Box(if (jumps != null && line.serverId > 0 && jumps.highlight == line.serverId) Modifier.background(flashColor) else Modifier) {
                     androidx.compose.runtime.CompositionLocalProvider(
