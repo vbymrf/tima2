@@ -70,4 +70,42 @@ class CommentsFoldTest {
             scene.close()
         }
     }
+
+    /**
+     * Заказчик 2026-12-10: «сделать пузырь для „N ответов“ и „скрыть ответы“ цветом полосы… рамку пузыря, а не поменять
+     * цвет его». У закрытого вложения «↳ N ответов» прежде был просто текст — теперь пузырь с рамкой цвета полосы; у
+     * раскрытого и у «скрыть ответы» — та же рамка поверх прежней заливки.
+     */
+    @Test
+    fun ответы_и_скрыть_пузырём_с_рамкой_цвета_полосы() {
+        val closed = CommentEntry(1, "u2", "zakrytoe-vlozhenie", 0, 5, replies = 3)
+        val open = CommentEntry(5, "u2", "raskrytoe-vlozhenie", 1, 5, replies = 1)
+        val reply = CommentEntry(6, "u2", "otvet", 2, 5, threadCommentId = 5, replyTo = 5)
+        val state = CommentsState(entries = listOf(closed, open), open = setOf(5L), replies = mapOf(5L to listOf(reply)), loaded = true, total = 5)
+        val scene = ImageComposeScene(width = 360, height = 700, density = Density(1f)) {
+            CompositionLocalProvider(LocalFontFamily provides ReferenceFont.family) {
+                TimaTheme(colors = TimaColors.light) {
+                    Box(Modifier.fillMaxSize().background(Tima.colors.surface)) {
+                        CommentsScreen(state = state, nameOf = { "Аня" }, onBack = {}, onDraft = {}, onSend = {},
+                            onReply = {}, myId = "u1")
+                    }
+                }
+            }
+        }
+        try {
+            scene.render(0)
+            scene.render(16_000_000)
+            val image = scene.render(32_000_000)
+            File("build/снимки").mkdirs()
+            image.encodeToData()?.bytes?.let { File("build/снимки/comments-pills.png").writeBytes(it) }
+            val bitmap = Bitmap.makeFromImage(image)
+            val frame = TimaColors.light.text.copy(alpha = 0.35f).compositeOver(TimaColors.light.surface).toArgb()
+            fun near(c: Int, d: Int) = listOf(16, 8, 0).all { sh -> kotlin.math.abs(((c shr sh) and 0xff) - ((d shr sh) and 0xff)) <= 3 }
+            // Мимо полосы (её колонка — у левого края): верх и низ рамок трёх пузырей дают полторы сотни точек, буквы — единицы.
+            val dots = (30 until 110).sumOf { x -> (0 until 700).count { y -> near(bitmap.getColor(x, y), frame) } }
+            assertTrue(dots >= 120, "рамки цвета полосы у «N ответов» и «скрыть ответы»: точек $dots")
+        } finally {
+            scene.close()
+        }
+    }
 }

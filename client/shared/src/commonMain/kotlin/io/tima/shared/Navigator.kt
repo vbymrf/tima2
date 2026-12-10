@@ -276,7 +276,10 @@ internal val Where.transient: Boolean
 internal val Where.swipesWindows: Boolean
     get() = this is Where.Chat || this is Where.Thread || this is Where.Comments || this is Where.Person ||
         this is Where.Community || this is Where.ChannelFeed || this is Where.Showcase || this is Where.Voice ||
-        this is Where.Members || this is Where.Subscribers || this is Where.EntityContent
+        this is Where.Members || this is Where.Subscribers || this is Where.EntityContent ||
+        // «Ответы на ваши комментарии» (301) — список, как «Участники»; заказчик 2026-12-10: «не работает переключение
+        // между окнами свайпом… в списке комментариев Ответы на ваши комментарии».
+        this is Where.EntityReplies
 
 /** Чья это страница сущности (вкладка или подокно управления) — номер сущности; `null` — не страница. */
 internal val Where.pageOf: String?

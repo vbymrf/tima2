@@ -264,6 +264,10 @@ private val FOLD_MARGIN = 12.dp
  */
 private val PAIR_SHIFT = TimaSpacing.about4 / 2
 
+/** Цвет полосы вложения. */
+@Composable
+private fun nestLine() = Tima.colors.text.copy(alpha = 0.35f)
+
 /**
  * «↳ N ответов» и «скрыть ответы» — одним цветом (заказчик 2026-11-30): серая заливка, серые буквы. Заливка
  * непрозрачная — шар едет поверх пузырей, и полоса под плашкой не просвечивает.
@@ -273,6 +277,13 @@ private fun repliesFill() = Tima.colors.text.copy(alpha = 0.06f).compositeOver(T
 
 @Composable
 private fun repliesInk() = Tima.colors.text.copy(alpha = 0.7f)
+
+/**
+ * Рамка пузыря «↳ N ответов», «скрыть ответы» и шара — цветом полосы (заказчик 2026-12-10: «сделать пузырь для
+ * „N ответов“ и „скрыть ответы“ цветом полосы… имеется в виду рамку пузыря сделать, а не поменять цвет его»). Полоса
+ * начинается у «N ответов» и кончается у «скрыть ответы» — рамка того же цвета; заливка прежняя.
+ */
+private val REPLIES_FRAME = 1.dp
 
 /**
  * Строка ленты комментариев: комментарий верхнего уровня, «↳ N ответов», ответ во вложении, «загрузка», «скрыть
@@ -380,6 +391,7 @@ private fun CommentsFeed(
                 Box(
                     Modifier.offset(y = (-6).dp).clip(RoundedCornerShape(50))
                         .background(if (row.open) repliesFill() else colors.surface)
+                        .border(REPLIES_FRAME, nestLine(), RoundedCornerShape(50))
                         .clickable { onToggle(row.entry.postId) }
                         .padding(horizontal = 11.dp, vertical = 4.dp)
                         .testTag("comments:replies.${row.entry.postId}"),
@@ -406,7 +418,7 @@ private fun CommentsFeed(
             }
             is CommentRow.Hide -> Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp).testTag("comments:nest.end.${row.thread}")) {
                 // Полоса доходит до плашки «скрыть ответы».
-                val line = colors.text.copy(alpha = 0.35f)
+                val line = nestLine()
                 Box(
                     Modifier.matchParentSize().drawBehind {
                         val x = (LINE_COLUMN / 2 - PAIR_SHIFT).toPx()
@@ -415,6 +427,7 @@ private fun CommentsFeed(
                 )
                 Row(
                     Modifier.offset(x = -PAIR_SHIFT).height(FOLD_SIZE).clip(RoundedCornerShape(50)).background(repliesFill())
+                        .border(REPLIES_FRAME, nestLine(), RoundedCornerShape(50))
                         .clickable { onToggle(row.thread) }.padding(start = 10.dp, end = 14.dp).testTag("comments:hide.${row.thread}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -435,7 +448,7 @@ private fun CommentsFeed(
 /** Строка вложения: слева полоса через всю строку — строки вложения встают одной полосой, ответ — правее неё. */
 @Composable
 private fun NestLine(thread: Long, content: @Composable () -> Unit) {
-    val line = Tima.colors.text.copy(alpha = 0.35f)
+    val line = nestLine()
     Box(
         Modifier.fillMaxWidth().drawBehind {
             val x = (LINE_COLUMN / 2 - PAIR_SHIFT).toPx()
@@ -472,8 +485,8 @@ private fun androidx.compose.foundation.layout.BoxScope.FoldOverlay(
             Modifier.align(Alignment.BottomStart)
                 .padding(start = TimaSpacing.about4 + LINE_COLUMN / 2 - FOLD_SIZE / 2 - PAIR_SHIFT, bottom = FOLD_MARGIN)
                 .size(FOLD_SIZE).clip(CircleShape).background(repliesFill())
-                // Рамка — как у пузыря: светлый шар поверх светлого пузыря иначе теряется.
-                .border(1.dp, colors.border, CircleShape)
+                // Рамка — цветом полосы, как у «скрыть ответы»: светлый шар поверх светлого пузыря иначе теряется.
+                .border(REPLIES_FRAME, nestLine(), CircleShape)
                 .clickable { onToggle(t) }.testTag("comments:fold"),
             contentAlignment = Alignment.Center,
         ) {
