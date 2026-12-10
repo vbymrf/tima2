@@ -1,0 +1,275 @@
+<meta charset="utf-8">
+<title>Сообщество — папка и звуковые чаты — проба</title>
+<link rel="stylesheet" href="../стиль.css">
+<style>
+  .ряд-окон { display: flex; gap: 26px; flex-wrap: wrap; align-items: flex-start; }
+  .замечание { font-size: 12.5px; color: var(--чёрный-70); width: 360px; margin-top: 6px; line-height: 1.5; }
+  .окно .тело { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; }
+  /* Строка папки — как в «Социуме → Каталог»: аватар, значок вида и название, ниже последнее, справа время и число. */
+  .стр-п { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--чёрный-12);
+           text-decoration: none; color: inherit; }
+  .стр-п .ава-п { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 12px; background: #e8f2dc; display: flex;
+                  align-items: center; justify-content: center; font-weight: 800; font-size: 15px; }
+  .стр-п .тянуть { flex: 1 1 auto; min-width: 0; }
+  .стр-п .имя-п { font-size: var(--щ4); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .стр-п .имя-п.мой { color: #3a9a1f; }
+  .стр-п .знак-в { font-size: 13px; margin-right: 4px; color: var(--чёрный-70); }
+  .стр-п .посл { font-size: var(--щ5); color: var(--чёрный-70); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .стр-п .мета-п { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+  .стр-п .время { font-size: var(--щ6); color: var(--чёрный-50); font-weight: 700; }
+  .стр-п .число { min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: #f5b800;
+                  color: #000; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+  .стр-п .число.серое { background: var(--чёрный-12); color: var(--чёрный-70); }
+
+  /* ── Закрепление «Звуковые чаты» — внизу окна, одна область ─────────────────── */
+  .закреп { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--чёрный-12);
+            background: var(--чёрный-6); text-decoration: none; color: inherit; }
+  .закреп .ава-з { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 12px; background: var(--поверхность);
+                   border: 1px solid var(--чёрный-12); display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .закреп .тянуть { flex: 1 1 auto; min-width: 0; }
+  .закреп .имя-з { font-size: var(--щ4); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .закреп .сост-з { font-size: var(--щ5); color: var(--чёрный-70); }
+  .закреп .вверх { font-size: 18px; font-weight: 800; color: var(--чёрный-50); }
+  /* Сидим в звуковом чате — закрепление цветом полосы звукового чата (салатовое), имя — того, в котором сидим. */
+  .закреп.в-чате { background: #3fae17; color: #fff; border-top-color: #3fae17; }
+  .закреп.в-чате .ава-з { background: rgba(255,255,255,0.22); border-color: transparent; }
+  .закреп.в-чате .сост-з, .закреп.в-чате .вверх { color: rgba(255,255,255,0.88); }
+
+  /* Список звуковых чатов: аватар, правее имя, ниже состояние. */
+  .стр-з { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--чёрный-12); }
+  .стр-з .ава-п { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 12px; background: #e3ecf8; display: flex;
+                  align-items: center; justify-content: center; font-weight: 800; font-size: 15px; }
+  .стр-з .тянуть { flex: 1 1 auto; min-width: 0; }
+  .стр-з .имя-п { font-size: var(--щ4); font-weight: 800; }
+  .стр-з .сост { font-size: var(--щ5); color: var(--чёрный-70); }
+  .стр-з .сост b { color: #3a9a1f; }
+  .стр-з .метка-з { font-size: var(--щ6); font-weight: 800; padding: 3px 9px; border-radius: 999px; background: #3fae17; color: #fff; }
+  .стр-з .полно { font-size: var(--щ6); font-weight: 800; color: var(--чёрный-50); }
+
+  /* «Управление»: разделы строками. */
+  .разд-у { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--чёрный-12); }
+  .разд-у .тянуть { flex: 1 1 auto; }
+  .разд-у .назв-у { font-size: var(--щ4); font-weight: 700; }
+  .разд-у .о-у { font-size: var(--щ6); color: var(--чёрный-50); }
+  .разд-у .шев { color: var(--чёрный-50); font-weight: 800; }
+  .разд-у.новое .назв-у::after { content: "новое"; margin-left: 8px; font-size: 10px; font-weight: 800; padding: 2px 7px;
+                                 border-radius: 999px; background: #fff2c2; color: #7a5a00; vertical-align: middle; }
+  .вкл { display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--чёрный-12); flex-wrap: wrap; }
+  .вкл span { padding: 6px 12px; border-radius: 999px; background: var(--чёрный-6); font-weight: 700; font-size: var(--щ5); }
+  .вкл span.тек { background: #6aa833; color: #fff; }
+
+  /* «Состав»: порядок — стрелками, вынуть, внести. */
+  .стр-с { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--чёрный-12); }
+  .стр-с .ава-п { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; background: #e8f2dc; display: flex;
+                  align-items: center; justify-content: center; font-weight: 800; font-size: 13px; }
+  .стр-с .тянуть { flex: 1 1 auto; min-width: 0; }
+  .стр-с .имя-п { font-size: var(--щ5); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .стр-с .вид-п { font-size: var(--щ6); color: var(--чёрный-50); }
+  .стр-с .стрелки { display: flex; flex-direction: column; gap: 2px; }
+  .стр-с .стрелки span { width: 26px; height: 20px; border-radius: 6px; background: var(--чёрный-6); display: flex; align-items: center;
+                        justify-content: center; font-size: 11px; font-weight: 800; color: var(--чёрный-70); }
+  .кн-м { padding: 6px 12px; border-radius: 999px; background: var(--чёрный-6); font-weight: 800; font-size: var(--щ6); white-space: nowrap; }
+  .кн-м.зел { background: #6aa833; color: #fff; }
+  .загол-с { padding: 12px 16px 4px; font-size: var(--щ6); font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+             color: var(--чёрный-50); }
+  .кн-шапки { margin-left: auto; padding: 7px 14px; border-radius: 999px; background: #6aa833; color: #fff; font-weight: 800;
+              font-size: var(--щ5); text-decoration: none; }
+</style>
+<body>
+<div class="лист-док">
+<div class="путь"><a href="../индекс.html">Layout-UI-light</a> / пробы-социум / сообщество-папка.html</div>
+<h1>Сообщество — папка и звуковые чаты <span class="вид подокно">проба</span></h1>
+<p class="подзаголовок">Заказчик 2026-12-10: «Делай макеты сообщества. В самом низу будет закрепление одна область Звуковые чаты.
+Если мы вошли в звуковой чат — то там покажет имя того, в котором сидим. Если нет — просто покажет общее название и количество
+этих звуковых чатов внутри. Нажали на закрепление — список всех звуковых чатов сообщества. Стандартно и для списка звуковых
+чатов — аватар, правее имя, ниже состояние чата (сколько человек сейчас, всего может). Само сообщество — это папка, в которой
+сущности лежат автором в порядке, что он их положил. Отображение как с общей ленте Социум Каталог. И только добавится
+закрепление для аудиочатов и список их. Все настройки вынесем в страницу сообщества Управление».</p>
+<div class="оговорка">
+  <b>Что меняется против нынешнего окна сообщества.</b> Сейчас в окне — описание, «Подписаться», состав, отсортированный по виду
+  (каналы, потом группы), звуковые чаты строками внизу списка и у владельца — «Внести своё» и «Вынуть». В папке остаётся только
+  состав — строками «Каталога» и <b>в порядке автора</b>; описание и «Подписаться» — в «Описании» (нажатие на шапку, клиент 307);
+  «Внести», «Вынуть», порядок и звуковые чаты (создать, настроить) — в «Управлении» сообщества. Внизу — одна закреплённая
+  область «Звуковые чаты».<br>
+  <b>Звуковых чатов нет</b> — закрепления нет: пустая полоса места не занимает.
+</div>
+
+<div class="ряд-окон">
+
+<!-- ═══ 1. Папка: мы не в звуковом чате ═══════════════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">СГ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Северная группа</div><div class="трет">сообщество · 5 внутри · подписан</div></div>
+      <a class="икона" href="#">⋮</a>
+    </div>
+    <div class="тело">
+      <a class="стр-п" href="#"><span class="ава-п">НР</span>
+        <div class="тянуть"><div class="имя-п мой"><span class="знак-в">📢</span>Новости района</div><div class="посл">Перекрытие Садовой с понедельника</div></div>
+        <div class="мета-п"><span class="время">14:32</span><span class="число">3</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">СР</span>
+        <div class="тянуть"><div class="имя-п мой"><span class="знак-в">👥</span>Садоводы района</div><div class="посл">Оля: рассада томатов готова</div></div>
+        <div class="мета-п"><span class="время">13:05</span><span class="число">7</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">АВ</span>
+        <div class="тянуть"><div class="имя-п"><span class="знак-в">📢</span>Афиша выходных</div><div class="посл">Концерт в парке, суббота, 18:00</div></div>
+        <div class="мета-п"><span class="время">вчера</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">СД</span>
+        <div class="тянуть"><div class="имя-п мой"><span class="знак-в">🔒</span>Совет дома</div><div class="посл">Протокол собрания 12 ноября</div></div>
+        <div class="мета-п"><span class="время">12.11</span><span class="число серое">2</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">ОВ</span>
+        <div class="тянуть"><div class="имя-п"><span class="знак-в">👥</span>Обмен вещами</div><div class="посл">Отдам детскую коляску</div></div>
+        <div class="мета-п"><span class="время">10.11</span></div></a>
+      <div style="flex:1"></div>
+    </div>
+    <a class="закреп" href="#"><span class="ава-з">🔊</span>
+      <div class="тянуть"><div class="имя-з">Звуковые чаты</div><div class="сост-з">3 чата · сейчас говорят 6</div></div>
+      <span class="вверх">▴</span></a>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">1 · папка; мы не в звуковом чате</div>
+  <div class="замечание">Строки — как «Каталог»: аватар, значок вида и название (зелёное — подписан или участник), последнее, время
+  и число новых (серое — заглушено). Порядок — авторский, а не по виду. Внизу закрепление: общее название и сколько чатов
+  внутри; «сейчас говорят 6» — сколько человек во всех чатах сразу (можно убрать — заказчик назвал только число чатов).</div>
+</div>
+
+<!-- ═══ 2. Папка: мы в звуковом чате ══════════════════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">СГ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Северная группа</div><div class="трет">сообщество · 5 внутри · подписан</div></div>
+      <a class="икона" href="#">⋮</a>
+    </div>
+    <div class="тело">
+      <a class="стр-п" href="#"><span class="ава-п">НР</span>
+        <div class="тянуть"><div class="имя-п мой"><span class="знак-в">📢</span>Новости района</div><div class="посл">Перекрытие Садовой с понедельника</div></div>
+        <div class="мета-п"><span class="время">14:32</span><span class="число">3</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">СР</span>
+        <div class="тянуть"><div class="имя-п мой"><span class="знак-в">👥</span>Садоводы района</div><div class="посл">Оля: рассада томатов готова</div></div>
+        <div class="мета-п"><span class="время">13:05</span><span class="число">7</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">АВ</span>
+        <div class="тянуть"><div class="имя-п"><span class="знак-в">📢</span>Афиша выходных</div><div class="посл">Концерт в парке, суббота, 18:00</div></div>
+        <div class="мета-п"><span class="время">вчера</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">СД</span>
+        <div class="тянуть"><div class="имя-п мой"><span class="знак-в">🔒</span>Совет дома</div><div class="посл">Протокол собрания 12 ноября</div></div>
+        <div class="мета-п"><span class="время">12.11</span><span class="число серое">2</span></div></a>
+      <a class="стр-п" href="#"><span class="ава-п">ОВ</span>
+        <div class="тянуть"><div class="имя-п"><span class="знак-в">👥</span>Обмен вещами</div><div class="посл">Отдам детскую коляску</div></div>
+        <div class="мета-п"><span class="время">10.11</span></div></a>
+      <div style="flex:1"></div>
+    </div>
+    <a class="закреп в-чате" href="#"><span class="ава-з">🎙</span>
+      <div class="тянуть"><div class="имя-з">Вечерний разговор</div><div class="сост-з">вы в чате · 4 из 10</div></div>
+      <span class="вверх">▴</span></a>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">2 · папка; мы сидим в звуковом чате</div>
+  <div class="замечание">Закрепление называет чат, в котором мы сидим, и его состояние: «4 из 10» — сейчас и сколько может.
+  Цвет — салатовый, как у полосы звукового чата поверх окон: видно, что микрофон открыт куда-то. Нажатие — тот же список
+  чатов (3), а не сам чат: в чат ведёт строка списка.</div>
+</div>
+
+<!-- ═══ 3. Список звуковых чатов ══════════════════════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">СГ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Звуковые чаты</div><div class="трет">Северная группа · 3 чата</div></div>
+    </div>
+    <div class="тело">
+      <div class="стр-з"><span class="ава-п">ВР</span>
+        <div class="тянуть"><div class="имя-п">Вечерний разговор</div><div class="сост"><b>сейчас 4</b> · всего может 10</div></div>
+        <span class="метка-з">вы здесь</span></div>
+      <div class="стр-з"><span class="ава-п">ПЛ</span>
+        <div class="тянуть"><div class="имя-п">Планёрка совета</div><div class="сост"><b>сейчас 2</b> · всего может 8</div></div></div>
+      <div class="стр-з"><span class="ава-п">ДВ</span>
+        <div class="тянуть"><div class="имя-п">Дворовый эфир</div><div class="сост">никого · всего может 25</div></div></div>
+      <div class="стр-з"><span class="ава-п">КЛ</span>
+        <div class="тянуть"><div class="имя-п">Клуб садоводов</div><div class="сост"><b>сейчас 6</b> · всего может 6</div></div>
+        <span class="полно">заполнен</span></div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">3 · список звуковых чатов сообщества</div>
+  <div class="замечание">Нажатие на закрепление (1, 2) — этот список. Стандартная строка: аватар, правее имя, ниже состояние —
+  «сейчас N · всего может M» (вместимость на сервере уже есть — `max_participants`). Наш — с меткой «вы здесь»; полный —
+  «заполнен», войти нельзя. Нажатие на строку — сам чат.
+  Создание и настройки чатов — не здесь, а в «Управлении» (4).</div>
+</div>
+
+<!-- ═══ 4. «Управление» сообщества ═══════════════════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a><span class="ава мал">СГ</span>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Северная группа</div><div class="трет">Управление</div></div>
+    </div>
+    <div class="вкл"><span>Описание</span><span>Подписчики</span><span>Содержимое</span><span class="тек">Управление</span></div>
+    <div class="тело">
+      <div class="разд-у"><div class="тянуть"><div class="назв-у">Основное</div><div class="о-у">аватар, название, «секретная»</div></div><span class="шев">›</span></div>
+      <div class="разд-у новое"><div class="тянуть"><div class="назв-у">Состав</div><div class="о-у">внести своё, вынуть, порядок в папке</div></div><span class="шев">›</span></div>
+      <div class="разд-у"><div class="тянуть"><div class="назв-у">Звуковые чаты</div><div class="о-у">создать, настройки, список</div></div><span class="шев">›</span></div>
+      <div class="разд-у"><div class="тянуть"><div class="назв-у">Роли</div><div class="о-у">назначить и снять</div></div><span class="шев">›</span></div>
+      <div class="разд-у"><div class="тянуть"><div class="назв-у">Сообщения</div><div class="о-у">суперсообщение, закреплённые</div></div><span class="шев">›</span></div>
+      <div class="разд-у"><div class="тянуть"><div class="назв-у">Обращения</div><div class="о-у">переписка с людьми, «Принимать сообщения»</div></div><span class="шев">›</span></div>
+      <div class="разд-у"><div class="тянуть"><div class="назв-у" style="color:#d23c2c">Опасное</div><div class="о-у">передать владение, удалить</div></div><span class="шев">›</span></div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">4 · «Управление» сообщества — все настройки</div>
+  <div class="замечание">Всё, что было кнопками в окне сообщества, — разделами «Управления». Новый раздел — «Состав» (5): внести,
+  вынуть, порядок. «Звуковые чаты» в перечне разделов уже есть, но сейчас нажатие ничего не открывает — создание стоит на
+  «Описании»; переносится сюда. Остальные разделы и подписи — как в приложении. Видят разделы по роли, как сейчас;
+  «Состав» — владелец, как «Внести своё» сейчас.</div>
+</div>
+
+<!-- ═══ 5. «Управление → Состав» ══════════════════════════════════════════ -->
+<div class="тел">
+  <div class="окно">
+    <div class="статус"><span>9:41</span><span></span></div>
+    <div class="зона-1 подокно">
+      <a class="икона" href="#">‹</a>
+      <div class="тянуть"><div class="имя обрез" style="font-size:var(--щ5)">Состав</div><div class="трет">Северная группа</div></div>
+    </div>
+    <div class="тело">
+      <div class="загол-с">в папке — в этом порядке</div>
+      <div class="стр-с"><span class="стрелки"><span>▲</span><span>▼</span></span><span class="ава-п">НР</span>
+        <div class="тянуть"><div class="имя-п">Новости района</div><div class="вид-п">канал</div></div><span class="кн-м">Вынуть</span></div>
+      <div class="стр-с"><span class="стрелки"><span>▲</span><span>▼</span></span><span class="ава-п">СР</span>
+        <div class="тянуть"><div class="имя-п">Садоводы района</div><div class="вид-п">публичная группа</div></div><span class="кн-м">Вынуть</span></div>
+      <div class="стр-с"><span class="стрелки"><span>▲</span><span>▼</span></span><span class="ава-п">АВ</span>
+        <div class="тянуть"><div class="имя-п">Афиша выходных</div><div class="вид-п">канал</div></div><span class="кн-м">Вынуть</span></div>
+      <div class="стр-с"><span class="стрелки"><span>▲</span><span>▼</span></span><span class="ава-п">СД</span>
+        <div class="тянуть"><div class="имя-п">Совет дома</div><div class="вид-п">секретная группа</div></div><span class="кн-м">Вынуть</span></div>
+      <div class="стр-с"><span class="стрелки"><span>▲</span><span>▼</span></span><span class="ава-п">ОВ</span>
+        <div class="тянуть"><div class="имя-п">Обмен вещами</div><div class="вид-п">публичная группа</div></div><span class="кн-м">Вынуть</span></div>
+      <div class="загол-с">внести своё</div>
+      <div class="стр-с"><span class="ава-п">ПР</span>
+        <div class="тянуть"><div class="имя-п">Прогулки</div><div class="вид-п">канал · переписка и подписчики не меняются</div></div><span class="кн-м зел">Внести</span></div>
+    </div>
+    <div class="дом-полоса"></div>
+  </div>
+  <div class="подпись">5 · «Управление → Состав»</div>
+  <div class="замечание">Порядок папки задаёт автор: стрелки поднимают и опускают строку, папка показывает в том же порядке.
+  Новое внесённое встаёт в конец. «Вынуть» — сущность снова отдельная; «Внести» — своё, чего ещё нет в папке. Сейчас сервер
+  отдаёт состав по виду и названию (`ORDER BY kind, title`): авторский порядок нужно хранить — номер места у элемента состава,
+  аддитивная миграция и расширение API.</div>
+</div>
+
+</div>
+
+<div class="оговорка" style="margin-top:22px">
+  <b>Вопросы перед реализацией.</b><br>
+  1. Закрепление «в чате» (2) и полоса звукового чата поверх окон — обе видны, когда мы в окне сообщества. а) оставить обе; б)
+  в окне своего сообщества полосу поверх окон прятать, а закреплению дать кнопки микрофона и выхода.<br>
+  2. Строка «сейчас говорят 6» в закреплении (1) — оставить или только число чатов.<br>
+  3. Список звуковых чатов (3) — подокном, как нарисовано, или выезжающей снизу панелью поверх папки.<br>
+  4. Порядок в папке (5) — стрелками, как нарисовано, или перетаскиванием строки за край.
+</div>
+</div>
+</body>
