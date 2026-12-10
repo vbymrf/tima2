@@ -425,6 +425,8 @@ private fun LineGlyph(glyph: PageGlyph, color: Color, size: Dp) {
 /** Раздел «Управления» (§3): у каждого — кому он открыт; закрытые не показываются вовсе. */
 enum class ManageSection(val tag: String) {
     Main("manage:main"),
+    /** Состав папки сообщества (2026-12-10): внести, вынуть, порядок. */
+    Composition("manage:composition"),
     Roles("manage:roles"),
     Requests("manage:requests"),
     Access("manage:access"),
@@ -444,14 +446,18 @@ fun manageSections(role: GroupRole?, kind: io.tima.domain.chat.EntityKind): List
     val admin = owner || role == GroupRole.Admin
     val mod = admin || role == GroupRole.Moderator
     if (!mod) return emptyList()
+    val community = kind == io.tima.domain.chat.EntityKind.Community
     return listOfNotNull(
         ManageSection.Main.takeIf { admin },
+        // Сообщество (заказчик 2026-12-10: «все настройки вынесем в страницу сообщества Управление»): состав папки —
+        // владелец (вносить может только он); звуковые чаты — владелец и админ. Сразу за «Основным», как в макете.
+        ManageSection.Composition.takeIf { owner && community },
+        ManageSection.Voice.takeIf { admin && community },
         // Роли: у группы и канала — владелец и админ (админ — модераторов, СЦ21); у сообщества раздаёт владелец.
         ManageSection.Roles.takeIf { if (kind == io.tima.domain.chat.EntityKind.Community) owner else admin },
         ManageSection.Requests.takeIf { admin && kind == io.tima.domain.chat.EntityKind.Group },
         ManageSection.Access.takeIf { admin && kind == io.tima.domain.chat.EntityKind.Group },
         ManageSection.Messages,
-        ManageSection.Voice.takeIf { admin && kind == io.tima.domain.chat.EntityKind.Community },
         ManageSection.Appeals,
         ManageSection.Danger.takeIf { owner },
     )
@@ -478,6 +484,7 @@ fun ManageScreen(
         for (s in sections) {
             val (name, about) = when (s) {
                 ManageSection.Main -> w.manageMain to w.manageMainAbout
+                ManageSection.Composition -> w.manageComposition to w.manageCompositionAbout
                 ManageSection.Roles -> w.manageRoles to w.manageRolesAbout
                 ManageSection.Requests -> w.manageRequests to w.manageRequestsAbout
                 ManageSection.Access -> w.manageAccess to w.manageAccessAbout

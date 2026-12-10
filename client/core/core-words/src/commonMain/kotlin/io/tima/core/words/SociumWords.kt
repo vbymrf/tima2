@@ -254,6 +254,24 @@ interface SociumWords {
     val voiceFull: String
     val voiceKicked: String
     fun voiceInside(n: Int): String
+
+    /** Закрепление «Звуковые чаты» в папке сообщества (2026-12-10): сколько чатов и сколько в них сейчас говорят. */
+    fun voicePinRooms(rooms: Int, talking: Int): String
+
+    /** Закрепление, когда сидим в чате этого сообщества: «вы в чате · 4 из 10». */
+    fun voicePinMine(now: Int, max: Int): String
+
+    /** Строка списка звуковых чатов: «сейчас 4 · всего может 10», «никого · всего может 25». */
+    fun voiceRoomState(now: Int, max: Int): String
+    val voiceYouHere: String
+    val voiceRoomFull: String
+    val voiceNoRooms: String
+
+    /** «Управление → Состав» сообщества (2026-12-10): внести, вынуть, порядок папки. */
+    val manageComposition: String
+    val manageCompositionAbout: String
+    val compositionInFolder: String
+    val compositionOrderNotSaved: String
     fun voiceMax(n: Int): String
     // Закреплённые группой (СЦ12).
     val pinnedGroup: String
@@ -556,6 +574,17 @@ object RussianSociumWords : SociumWords {
     override val voiceFull = "Звуковой чат полон"
     override val voiceKicked = "Вас выгнали из этого разговора"
     override fun voiceInside(n: Int) = "внутри: $n"
+    override fun voicePinRooms(rooms: Int, talking: Int) =
+        "$rooms " + ruPlural(rooms, "чат", "чата", "чатов") + if (talking > 0) " · сейчас говорят $talking" else ""
+    override fun voicePinMine(now: Int, max: Int) = "вы в чате · $now из $max"
+    override fun voiceRoomState(now: Int, max: Int) = if (now > 0) "сейчас $now · всего может $max" else "никого · всего может $max"
+    override val voiceYouHere = "вы здесь"
+    override val voiceRoomFull = "заполнен"
+    override val voiceNoRooms = "Звуковых чатов пока нет"
+    override val manageComposition = "Состав"
+    override val manageCompositionAbout = "внести своё, вынуть, порядок в папке"
+    override val compositionInFolder = "В папке — в этом порядке"
+    override val compositionOrderNotSaved = "Порядок не сохранён — нет связи"
     override fun voiceMax(n: Int) = "наибольшее число участников: $n"
     override val pinnedGroup = "Закреплена группа сообщений."
     override val pinsDefaultTitle = "Группа сообщений"
@@ -877,6 +906,17 @@ object EnglishSociumWords : SociumWords {
     override val voiceFull = "The voice chat is full"
     override val voiceKicked = "You were removed from this conversation"
     override fun voiceInside(n: Int) = "inside: $n"
+    override fun voicePinRooms(rooms: Int, talking: Int) =
+        "$rooms " + (if (rooms == 1) "chat" else "chats") + if (talking > 0) " · $talking talking now" else ""
+    override fun voicePinMine(now: Int, max: Int) = "you're in the chat · $now of $max"
+    override fun voiceRoomState(now: Int, max: Int) = if (now > 0) "now $now · up to $max" else "nobody · up to $max"
+    override val voiceYouHere = "you're here"
+    override val voiceRoomFull = "full"
+    override val voiceNoRooms = "No voice chats yet"
+    override val manageComposition = "Contents"
+    override val manageCompositionAbout = "bring in your own, take out, order in the folder"
+    override val compositionInFolder = "In the folder — in this order"
+    override val compositionOrderNotSaved = "Order not saved — no connection"
     override fun voiceMax(n: Int) = "maximum participants: $n"
     override val pinnedGroup = "A group of messages is pinned."
     override val pinsDefaultTitle = "Message group"
@@ -1194,6 +1234,17 @@ object SpanishSociumWords : SociumWords {
     override val voiceFull = "El chat de voz está lleno"
     override val voiceKicked = "Te expulsaron de esta conversación"
     override fun voiceInside(n: Int) = "dentro: $n"
+    override fun voicePinRooms(rooms: Int, talking: Int) =
+        "$rooms " + (if (rooms == 1) "chat" else "chats") + if (talking > 0) " · hablan ahora $talking" else ""
+    override fun voicePinMine(now: Int, max: Int) = "estás en el chat · $now de $max"
+    override fun voiceRoomState(now: Int, max: Int) = if (now > 0) "ahora $now · hasta $max" else "nadie · hasta $max"
+    override val voiceYouHere = "estás aquí"
+    override val voiceRoomFull = "lleno"
+    override val voiceNoRooms = "Aún no hay chats de voz"
+    override val manageComposition = "Contenido"
+    override val manageCompositionAbout = "añadir lo tuyo, sacar, orden en la carpeta"
+    override val compositionInFolder = "En la carpeta — en este orden"
+    override val compositionOrderNotSaved = "Orden no guardado — sin conexión"
     override fun voiceMax(n: Int) = "máximo de participantes: $n"
     override val pinnedGroup = "Hay un grupo de mensajes fijado."
     override val pinsDefaultTitle = "Grupo de mensajes"

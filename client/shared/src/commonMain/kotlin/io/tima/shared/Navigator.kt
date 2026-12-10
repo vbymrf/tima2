@@ -279,7 +279,7 @@ internal val Where.swipesWindows: Boolean
         this is Where.Members || this is Where.Subscribers || this is Where.EntityContent ||
         // «Ответы на ваши комментарии» (301) — список, как «Участники»; заказчик 2026-12-10: «не работает переключение
         // между окнами свайпом… в списке комментариев Ответы на ваши комментарии».
-        this is Where.EntityReplies
+        this is Where.EntityReplies || this is Where.VoiceRooms
 
 /** Чья это страница сущности (вкладка или подокно управления) — номер сущности; `null` — не страница. */
 internal val Where.pageOf: String?
@@ -291,6 +291,8 @@ internal val Where.pageOf: String?
         is Where.ManageMessages -> id
         is Where.Manage -> id
         is Where.ManageMain -> id
+        is Where.ManageComposition -> id
+        is Where.ManageVoice -> id
         is Where.Roles -> id
         else -> null
     }
@@ -446,6 +448,15 @@ internal sealed interface Where {
     /** Ответы на мои комментарии в одной сущности (2026-12-09): из «Общение → Ответы», строка на сущность. */
     data class EntityReplies(val kind: String, val id: String, val title: String) : Where
 
+    /** Звуковые чаты сообщества списком (2026-12-10, 3а — отдельным окном): нажатие на закрепление папки. */
+    data class VoiceRooms(val communityId: String, val title: String) : Where
+
+    /** «Управление → Состав» сообщества (2026-12-10): внести, вынуть, порядок папки. */
+    data class ManageComposition(val id: String, val title: String) : Where
+
+    /** «Управление → Звуковые чаты» сообщества (2026-12-10): создать, настройки. */
+    data class ManageVoice(val id: String, val title: String) : Where
+
     /**
      * Подтверждение привязки нового устройства.
      *
@@ -523,6 +534,9 @@ internal fun whereCode(where: Where): String = when (where) {
     is Where.Invite -> "invite"
     is Where.LinkMissing -> "link.missing"
     is Where.EntityReplies -> "answers.entity"
+    is Where.VoiceRooms -> "community.voice"
+    is Where.ManageComposition -> "manage.composition"
+    is Where.ManageVoice -> "manage.voice"
     is Where.Ownership -> "ownership"
     is Where.Manage -> "manage"
     is Where.ManageMain -> "manage.main"
@@ -584,6 +598,9 @@ internal object NavStore {
             is Where.Ownership -> listOf("ownership", w.kind, w.id, w.title).joinToString(f)
             is Where.Manage -> listOf("manage", w.kind, w.id, w.title).joinToString(f)
             is Where.ManageMain -> listOf("manage.main", w.kind, w.id, w.title).joinToString(f)
+            is Where.ManageComposition -> listOf("manage.composition", w.id, w.title).joinToString(f)
+            is Where.ManageVoice -> listOf("manage.voice", w.id, w.title).joinToString(f)
+            is Where.VoiceRooms -> listOf("community.voice", w.communityId, w.title).joinToString(f)
             is Where.Thread -> listOf("thread", w.kind, w.id, w.title, w.userId).joinToString(f)
             is Where.Appeals -> listOf("appeals", w.kind, w.id, w.title).joinToString(f)
             is Where.Roles -> listOf("manage.roles", w.kind, w.id, w.title).joinToString(f)
@@ -616,6 +633,9 @@ internal object NavStore {
             "ownership" -> Where.Ownership(at(1), at(2), at(3))
             "manage" -> Where.Manage(at(1), at(2), at(3))
             "manage.main" -> Where.ManageMain(at(1), at(2), at(3))
+            "manage.composition" -> Where.ManageComposition(at(1), at(2))
+            "manage.voice" -> Where.ManageVoice(at(1), at(2))
+            "community.voice" -> Where.VoiceRooms(at(1), at(2))
             "thread" -> Where.Thread(at(1), at(2), at(3), at(4))
             "appeals" -> Where.Appeals(at(1), at(2), at(3))
             "manage.roles" -> Where.Roles(at(1), at(2), at(3))

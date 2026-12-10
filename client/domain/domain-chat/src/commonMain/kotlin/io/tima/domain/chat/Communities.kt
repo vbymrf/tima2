@@ -114,4 +114,10 @@ interface Communities {
      */
     suspend fun linkable(): List<CommunityItem>
     suspend fun subscribe(communityId: String, on: Boolean): Boolean
+
+    /**
+     * Авторский порядок папки (заказчик 2026-12-10: «сущности лежат автором в порядке, что он их положил»): весь состав
+     * в нужном порядке. Владелец; `true` — сервер принял.
+     */
+    suspend fun order(communityId: String, items: List<CommunityItem>): Boolean = false
 }

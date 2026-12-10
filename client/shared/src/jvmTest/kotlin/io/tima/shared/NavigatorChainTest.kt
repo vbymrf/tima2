@@ -132,6 +132,8 @@ class NavigatorChainTest {
         assertTrue(Where.Community("c").swipesWindows)
         assertTrue(Where.Showcase("group", "g", "Г").swipesWindows)
         assertTrue(Where.EntityReplies("channel", "k", "Новости").swipesWindows, "«Ответы на ваши комментарии» — список, не форма")
+        assertTrue(Where.VoiceRooms("c", "Северная").swipesWindows, "звуковые чаты сообщества — список")
+        assertFalse(Where.ManageComposition("c", "Северная").swipesWindows, "«Состав» — форма управления")
         assertFalse(Where.Nothing.swipesWindows, "у списка свой жест — в оправе окна")
         assertFalse(Where.NewGroup.swipesWindows, "черновое — форма")
         assertFalse(Where.Settings(SettingsItem.entries.first()).swipesWindows, "настройки — форма")

@@ -115,6 +115,26 @@ class CommunityStore(
         }
     }
 
+    /**
+     * Поднять или опустить элемент папки на место (заказчик 2026-12-10, 4а — стрелками): сразу на экране, потом весь
+     * порядок — на сервер; не принял — прежний порядок с сервера и беда словами.
+     */
+    fun move(item: CommunityItem, up: Boolean) {
+        val items = _state.value.items
+        val at = items.indexOfFirst { it.kind == item.kind && it.id == item.id }
+        val to = if (up) at - 1 else at + 1
+        if (at < 0 || to !in items.indices) return
+        val moved = items.toMutableList().apply { add(to, removeAt(at)) }
+        _state.value = _state.value.copy(items = moved, trouble = null)
+        scope.launch {
+            if (!communities.order(communityId, moved)) {
+                // Порядок — с сервера (нет связи — прежний), беда — после: отдельное перечитывание стёрло бы её.
+                val page = communities.page(communityId)
+                _state.value = _state.value.copy(items = page?.items ?: items, trouble = words().socium.compositionOrderNotSaved)
+            }
+        }
+    }
+
     fun closeTrouble() {
         _state.value = _state.value.copy(trouble = null)
     }

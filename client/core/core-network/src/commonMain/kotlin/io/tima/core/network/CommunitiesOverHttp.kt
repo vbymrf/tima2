@@ -5,6 +5,7 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -83,6 +84,25 @@ class CommunitiesOverHttp(
             HttpStatusCode.Forbidden -> LinkStep.NotAllowed
             else -> LinkStep.Failed
         }
+    }
+
+    override suspend fun order(communityId: String, items: List<CommunityItem>): Boolean = try {
+        client.put(route.api("/api/v1/communities/$communityId/items/order")) {
+            header("Authorization", "Bearer ${token()}")
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put(
+                        "items",
+                        kotlinx.serialization.json.buildJsonArray {
+                            for (it in items) add(buildJsonObject { put("kind", JsonPrimitive(it.kind)); put("id", JsonPrimitive(it.id)) })
+                        },
+                    )
+                }.toString(),
+            )
+        }.status == HttpStatusCode.NoContent
+    } catch (_: Throwable) {
+        false
     }
 
     override suspend fun unlink(communityId: String, kind: String, itemId: String): LinkStep {

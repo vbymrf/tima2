@@ -1947,6 +1947,13 @@ private fun App(
         .collectAsState(initial = emptyList())
     val sociumTops by (assembled.liveStates?.tops ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, LiveStates.Top>()) }).collectAsState()
     val sociumByChat = remember(sociumChats) { sociumChats.associateBy { it.chatId } }
+    // Звуковой чат строкой окон папки (2026-12-10): сколько сейчас, сколько может, наш ли.
+    val voiceRoomLine: (io.tima.core.network.VoiceChatInfo, String?) -> io.tima.feature.group.VoiceRoomLine = { c, mine ->
+        io.tima.feature.group.VoiceRoomLine(
+            roomId = c.roomId, title = c.title, now = c.present.size, max = c.maxParticipants, mine = c.roomId == mine,
+            allowMute = c.allowMute, hostAllowed = c.hostAllowed, hostCanKick = c.hostCanKick,
+        )
+    }
     val wordsNowSocium = Tima.words.socium
     // Звуковой чат (ПЛАН-(СЦ) СЦ7): своя сессия на своём движке; звонок ставит её на паузу (§1.5, 4).
     val voice = remember(voiceEngine) { voiceEngine?.let { VoiceSession(network.voiceChats, it, scope) } }
@@ -4807,13 +4814,8 @@ private fun App(
                                 onLeave = { vs.leave(); where = Where.Nothing },
                                 onBack = { where = Where.Nothing },
                             )
-                            if (staff && chat != null) {
-                                Column(androidx.compose.ui.Modifier.padding(io.tima.core.ui.TimaSpacing.about4)) {
-                                    io.tima.feature.group.VoiceSettings(chat.allowMute, chat.hostAllowed, chat.hostCanKick, chat.maxParticipants) { m, h, k, max ->
-                                        scope.launch { network.voiceChats.settings(chat.roomId, m, h, k, max); vs.refresh() }
-                                    }
-                                }
-                            }
+                            // Настройки чата — в «Управление → Звуковые чаты» сообщества (заказчик 2026-12-10: «все настройки вынесем
+                            // в страницу сообщества Управление»).
                         }
                     }
                 }
@@ -5470,57 +5472,73 @@ private fun App(
                     LaunchedEffect(current) { store.refresh() }
                     // «⋮» сообщества (ПЛАН-(ВС) 15): раздел каталога и уведомления, как у канала.
                     var communityMenu by remember(current) { mutableStateOf(false) }
+                    val openCommunityItem: (io.tima.domain.chat.CommunityItem) -> Unit = { item ->
+                        if (item.kind == CommunityKinds.GROUP) {
+                            // Не вступившему — «Описание», а не пустая переписка (ПЛАН-(ЗО) ЗО4).
+                            where = if (socialState.mine.any { it.groupId == item.id }) {
+                                Where.Chat(item.id, item.title)
+                            } else {
+                                Where.Showcase("group", item.id, item.title)
+                            }
+                        } else if (item.kind == CommunityKinds.CHANNEL) {
+                            // Канал внутри сообщества — его лента, как из каталога (ПЛАН-(ВС) 13).
+                            where = Where.ChannelFeed(item.id, item.title)
+                        }
+                    }
                     Box(Modifier.fillMaxSize()) {
+                    // Закрепление «Звуковые чаты» (2026-12-10): чаты сообщества — при входе, при входе и выходе из чата и
+                    // раз в 10 с; прежний список грузился раз при открытии, и вышедший оставался «внутри» (беда 2026-12-10).
+                    var folderRooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>?>(null) }
+                    if (voice != null) {
+                        LaunchedEffect(current, voiceState?.inside, voiceState?.chat?.roomId) {
+                            while (true) {
+                                network.voiceChats.list(current.communityId)?.let { folderRooms = it }
+                                kotlinx.coroutines.delay(10_000)
+                            }
+                        }
+                    }
+                    val myRoomHere = voiceState?.takeIf { it.inside }?.chat?.takeIf { it.communityId == current.communityId }
+                    val pin = folderRooms?.takeIf { it.isNotEmpty() }?.let { list ->
+                        val mine = myRoomHere?.let { m -> list.firstOrNull { it.roomId == m.roomId } ?: m }
+                        io.tima.feature.group.VoicePin(
+                            rooms = list.size,
+                            talking = list.sumOf { it.present.size },
+                            mine = mine?.title?.ifBlank { voiceState?.title.orEmpty() },
+                            mineNow = mine?.present?.size ?: 0,
+                            mineMax = mine?.maxParticipants ?: 0,
+                        )
+                    }
                     CommunityScreen(
                         onMenu = { communityMenu = true },
                         state = communityState,
-                        // Число у элемента — непрочитанное по вершине; серое, если заглушён он сам или всё сообщество (3.4б).
-                        countOf = { item ->
-                            val n = sociumTops["${item.kind}:${item.id}"]?.unread ?: 0
-                            n to ("community:${current.communityId}" in mutedAll || "${item.kind}:${item.id}" in mutedAll)
-                        },
                         onBack = { where = Where.Nothing },
-                        // После подписки — и список Социума: иначе страница сообщества говорила «Не подписан» (живьём 2026-11-19).
-                        onSubscribe = { on -> store.subscribe(on); scope.launch { kotlinx.coroutines.delay(1_500); social.refresh() } },
-                        // Элемент состава открывается тем же экраном, что и обычно:
-                        // сообщество ничем не владеет, и «открыть группу изнутри» — это
-                        // просто открыть группу.
-                        onOpenItem = { item ->
-                            if (item.kind == CommunityKinds.GROUP) {
-                                // Не вступившему — «Описание», а не пустая переписка (ПЛАН-(ЗО) ЗО4).
-                                where = if (socialState.mine.any { it.groupId == item.id }) {
-                                    Where.Chat(item.id, item.title)
-                                } else {
-                                    Where.Showcase("group", item.id, item.title)
-                                }
-                            } else if (item.kind == CommunityKinds.CHANNEL) {
-                                // Канал внутри сообщества — его лента, как из каталога (ПЛАН-(ВС) 13).
-                                where = Where.ChannelFeed(item.id, item.title)
+                        // Строка — та же, что в «Каталоге» (2026-12-10: «отображение как в общей ленте Социум Каталог»).
+                        itemRow = { item ->
+                            val type = typeOf(item.kind, item.id).let { t0 ->
+                                if (item.personal && !insideOf(item.kind, item.id)) t0.copy(reach = io.tima.domain.chat.EntityReach.Personal) else t0
                             }
-                        },
-                        // Аудиочаты — внизу состава (ПЛАН-(ВС) 14); создавать — на «О сообществе».
-                        voice = if (voice != null) {
-                            {
-                                var rooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>>(emptyList()) }
-                                LaunchedEffect(current) { rooms = network.voiceChats.list(current.communityId).orEmpty() }
-                                if (rooms.isNotEmpty()) {
-                                    io.tima.feature.group.VoiceRoomsList(
-                                        rooms = rooms.map { it.roomId to it.title },
-                                        count = { rid -> rooms.firstOrNull { it.roomId == rid }?.present?.size ?: 0 },
-                                        onEnter = { rid, t -> where = Where.Voice(rid, t, current.communityId) },
-                                        onCreate = null,
+                            val look = sociumLook(item.kind, item.id)
+                            io.tima.feature.group.EntityRow(
+                                title = item.title,
+                                type = type,
+                                role = roleOf(item.kind, item.id),
+                                look = look,
+                                onClick = { openCommunityItem(item) },
+                                avatar = {
+                                    io.tima.core.ui.Avatar(
+                                        letters = item.title.take(2).uppercase(),
+                                        picture = look.picture,
+                                        size = io.tima.core.ui.LocalListLook.current.avatar,
                                     )
-                                }
-                            }
-                        } else {
-                            null
+                                },
+                            )
                         },
-                        // Вносить и вынимать может владелец: у остальных кнопок нет
-                        // вовсе, а не «есть, но отвергается».
-                        onLink = if (communityState.owner) store::link else null,
-                        onUnlink = if (communityState.owner) store::unlink else null,
+                        // Элемент состава открывается тем же экраном, что и обычно: сообщество ничем не владеет.
+                        onOpenItem = { item -> openCommunityItem(item) },
                         onAbout = { where = Where.Showcase("community", current.communityId, communityState.title) },
                         avatarPicture = entityAvatars["community:${current.communityId}"]?.let { "tima-media://$it" },
+                        voicePin = pin,
+                        onVoicePin = { where = Where.VoiceRooms(current.communityId, communityState.title) },
                     )
                     if (communityMenu) {
                         val key = "community:${current.communityId}"
@@ -5536,6 +5554,86 @@ private fun App(
                         )
                     }
                     }
+                }
+            }
+
+            is Where.VoiceRooms -> {
+                {
+                    // Список звуковых чатов (2026-12-10, 3а): при входе, при входе и выходе из чата и раз в 5 с.
+                    var rooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>?>(null) }
+                    var loaded by remember(current) { mutableStateOf(false) }
+                    LaunchedEffect(current, voiceState?.inside, voiceState?.chat?.roomId) {
+                        while (true) {
+                            val got = network.voiceChats.list(current.communityId)
+                            if (got != null || !loaded) rooms = got
+                            loaded = true
+                            kotlinx.coroutines.delay(5_000)
+                        }
+                    }
+                    val mine = voiceState?.takeIf { it.inside }?.chat?.roomId
+                    io.tima.feature.group.VoiceRoomsScreen(
+                        title = current.title,
+                        rooms = if (loaded) rooms?.map { voiceRoomLine(it, mine) } else emptyList(),
+                        loaded = loaded,
+                        onEnter = { r ->
+                            Journal.note(LogCode.NAV, "звуковые чаты: в чат", "наш" to r.mine.toString())
+                            where = Where.Voice(r.roomId, r.title, current.communityId)
+                        },
+                        onBack = { where = Where.Nothing },
+                    )
+                }
+            }
+
+            is Where.ManageVoice -> {
+                {
+                    var rooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>?>(null) }
+                    var loaded by remember(current) { mutableStateOf(false) }
+                    var tick by remember(current) { mutableStateOf(0) }
+                    LaunchedEffect(current, tick) {
+                        rooms = network.voiceChats.list(current.id)
+                        loaded = true
+                    }
+                    val mine = voiceState?.takeIf { it.inside }?.chat?.roomId
+                    io.tima.feature.group.ManageVoiceScreen(
+                        title = current.title,
+                        rooms = if (loaded) rooms?.map { voiceRoomLine(it, mine) } else emptyList(),
+                        loaded = loaded,
+                        onCreate = { name ->
+                            scope.launch {
+                                val made = network.voiceChats.create(current.id, name)
+                                Journal.note(LogCode.NAV, "звуковой чат: создан", "итог" to (made != null).toString())
+                                tick++
+                            }
+                        },
+                        onSettings = { r, m, h, k, max ->
+                            scope.launch {
+                                network.voiceChats.settings(r.roomId, m, h, k, max)
+                                tick++
+                                voice?.refresh()
+                            }
+                        },
+                        onBack = { where = Where.Nothing },
+                    )
+                }
+            }
+
+            is Where.ManageComposition -> {
+                {
+                    val store = remember(current) { CommunityStore(network.communities, scope, current.id) }
+                    val st by store.state.collectAsState()
+                    LaunchedEffect(current) { store.refresh() }
+                    io.tima.feature.group.CompositionScreen(
+                        title = current.title,
+                        state = st,
+                        onMove = { item, up ->
+                            Journal.note(LogCode.NAV, "состав сообщества: порядок", "вверх" to up.toString())
+                            store.move(item, up)
+                        },
+                        onUnlink = store::unlink,
+                        onLink = store::link,
+                        onCloseTrouble = store::closeTrouble,
+                        onBack = { where = Where.Nothing },
+                    )
                 }
             }
 
@@ -5731,22 +5829,8 @@ private fun App(
                                 count = pageCount?.let { n -> if (kind == "group") Tima.words.socium.membersCount(n) else Tima.words.socium.subscribersCount(n) },
                                 about = pageAbout,
                                 note = shareTrouble,
-                                extra = if (kind == "community" && voice != null) {
-                                    {
-                                        var rooms by remember(id) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>>(emptyList()) }
-                                        var reload by remember(id) { mutableStateOf(0) }
-                                        LaunchedEffect(id, reload) { rooms = network.voiceChats.list(id).orEmpty() }
-                                        val staff = role == io.tima.domain.chat.GroupRole.Owner || role == io.tima.domain.chat.GroupRole.Admin
-                                        io.tima.feature.group.VoiceRoomsList(
-                                            rooms = rooms.map { it.roomId to it.title },
-                                            count = { rid -> rooms.firstOrNull { it.roomId == rid }?.present?.size ?: 0 },
-                                            onEnter = { rid, t -> where = Where.Voice(rid, t, id) },
-                                            onCreate = if (staff) { name -> scope.launch { network.voiceChats.create(id, name); reload++ } } else null,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
+                                // Звуковые чаты сообщества (2026-12-10) — закреплением папки и в «Управлении», не на «Описании».
+                                extra = null,
                                 avatarPicture = entityAvatars["$kind:$id"]?.let { "tima-media://$it" },
                                 // «Показывать уровень сообщений» — в «Настройках» (§1.14, 2).
                                 showLevels = null,
@@ -5778,7 +5862,8 @@ private fun App(
                                 io.tima.feature.group.ManageSection.Messages -> where = Where.ManageMessages(current.kind, current.id, current.title)
                                 io.tima.feature.group.ManageSection.Danger -> where = Where.Ownership(current.kind, current.id, current.title)
                                 io.tima.feature.group.ManageSection.Appeals -> where = Where.Appeals(current.kind, current.id, current.title)
-                                io.tima.feature.group.ManageSection.Voice -> Unit
+                                io.tima.feature.group.ManageSection.Voice -> where = Where.ManageVoice(current.id, current.title)
+                                io.tima.feature.group.ManageSection.Composition -> where = Where.ManageComposition(current.id, current.title)
                             }
                         },
                         onBack = { where = Where.Nothing },

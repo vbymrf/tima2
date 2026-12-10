@@ -63,13 +63,17 @@ class VoiceSession(
         }
     }
 
+    /**
+     * Выйти (заказчик 2026-12-10: «нажал на выход — тебя не должно быть в списке звукового чата»): сначала сервер — список
+     * чата не ждёт движок, потом движок с пределом времени. Окна папки перечитывают чаты по смене [State.inside].
+     */
     fun leave() {
         val chat = _state.value.chat ?: return
         _state.value = State()
         scope.launch {
-            runCatching { engine.disconnect() }
-            api.leave(chat.roomId)
-            Journal.note(LogCode.CALL, "звуковой чат: вышел")
+            val ok = runCatching { api.leave(chat.roomId) }.getOrDefault(false)
+            Journal.note(LogCode.CALL, "звуковой чат: вышел", "сервер" to ok.toString())
+            runCatching { kotlinx.coroutines.withTimeoutOrNull(5_000) { engine.disconnect() } }
         }
     }
 

@@ -71,6 +71,17 @@ class CommunityStoreTest {
             subscribed = on
             return true
         }
+
+        var orderAnswer = true
+        var ordered: List<String>? = null
+
+        override suspend fun order(communityId: String, items: List<CommunityItem>): Boolean {
+            if (orderAnswer) {
+                ordered = items.map { it.id }
+                this.items = items
+            }
+            return orderAnswer
+        }
     }
 
     @Test
@@ -129,5 +140,31 @@ class CommunityStoreTest {
         runCurrent()
 
         assertEquals("«Уже в другом» уже в другом сообществе", store.state.value.trouble)
+    }
+
+    /** Папка в порядке автора (2026-12-10, 4а): стрелка двигает сразу, весь порядок — на сервер; отказ — прежний и беда. */
+    @Test
+    fun стрелки_двигают_и_шлют_порядок_отказ_возвращает_прежний() = runTest {
+        val a = CommunityItem(CommunityKinds.GROUP, "g-a", "А")
+        val b = CommunityItem(CommunityKinds.CHANNEL, "c-b", "Б")
+        val c = CommunityItem(CommunityKinds.GROUP, "g-c", "В")
+        val fake = Fake(items = listOf(a, b, c))
+        val store = CommunityStore(fake, this, "c-1")
+        store.refresh()
+        runCurrent()
+
+        store.move(c, up = true)
+        assertEquals(listOf("g-a", "g-c", "c-b"), store.state.value.items.map { it.id }, "сразу на экране")
+        runCurrent()
+        assertEquals(listOf("g-a", "g-c", "c-b"), fake.ordered)
+
+        store.move(a, up = true)
+        assertEquals(listOf("g-a", "g-c", "c-b"), store.state.value.items.map { it.id }, "первый выше не поднимается")
+
+        fake.orderAnswer = false
+        store.move(a, up = false)
+        runCurrent()
+        assertEquals(listOf("g-a", "g-c", "c-b"), store.state.value.items.map { it.id }, "отказ — порядок с сервера")
+        assertTrue(store.state.value.trouble != null, "отказ сказан словами")
     }
 }
