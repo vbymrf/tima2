@@ -566,6 +566,8 @@ data class InsideRow(
     val twoLines: Boolean,
     val showText: Boolean,
     val replies: Boolean,
+    /** Ответ или упоминание в группе (ПЛАН-(УО) §5). */
+    val groups: Boolean,
     val after: InsideAfter,
     val onChange: (InsideRow) -> Unit,
 )
@@ -577,6 +579,7 @@ object NoticeSettingTags {
     const val LINES = "notices:inside.lines"
     const val TEXT = "notices:inside.text"
     const val REPLIES = "notices:inside.replies"
+    const val GROUPS = "notices:inside.groups"
     const val AFTER = "notices:inside.after"
 }
 
@@ -654,6 +657,13 @@ private fun InsideSettings(row: InsideRow) {
         listOf(
             Choice(words.insideOn, "", row.replies) { row.onChange(row.copy(replies = true)) },
             Choice(words.insideOff, "", !row.replies) { row.onChange(row.copy(replies = false)) },
+        ),
+    )
+    ChoiceSetting(
+        NoticeSettingTags.GROUPS, InsideSign.Group.glyph, words.insideGroups, words.insideGroupsAbout, if (row.groups) words.insideOn else words.insideOff,
+        listOf(
+            Choice(words.insideGroupsOn, "", row.groups) { row.onChange(row.copy(groups = true)) },
+            Choice(words.insideOff, "", !row.groups) { row.onChange(row.copy(groups = false)) },
         ),
     )
     fun after(to: InsideAfter) = { row.onChange(row.copy(after = to)) }

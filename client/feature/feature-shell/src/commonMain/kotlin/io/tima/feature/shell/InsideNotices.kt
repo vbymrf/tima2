@@ -70,7 +70,7 @@ import io.tima.core.ui.words
 import kotlin.math.hypot
 
 /** Ярлычок вида (ПЛАН-(ВУ) ВУ-В1, 1б): конверт — сообщение, трубка — пропущенный, пузырь — ответ вам. */
-enum class InsideSign(val glyph: String) { Letter("✉️"), Missed("📞"), Reply("💬") }
+enum class InsideSign(val glyph: String) { Letter("✉️"), Missed("📞"), Reply("💬"), Group("👥") }
 
 /**
  * Одно пришедшее, готовое к показу.

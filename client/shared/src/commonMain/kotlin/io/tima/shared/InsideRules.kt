@@ -21,6 +21,7 @@ internal object InsideKeys {
     const val LINES = "notice.inside.lines"
     const val TEXT = "notice.inside.text"
     const val REPLIES = "notice.inside.replies"
+    const val GROUPS = "notice.inside.groups"
     const val AFTER = "notice.inside.after"
 
     /** Сколько секунд смотреть, чтобы считалось «прочитано»; нет записи — [SEEN_DEFAULT]. */
@@ -35,6 +36,7 @@ internal object InsideKeys {
         twoLines = all[LINES] != "1",
         showText = all[TEXT] != "0",
         replies = all[REPLIES] == "1",
+        groups = all[GROUPS] == "1",
         after = InAppAfter.of(all[AFTER]),
     )
 

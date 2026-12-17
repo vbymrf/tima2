@@ -136,6 +136,12 @@ class LiveStates(
         return _tops.value.filter { (key, top) -> top.unread > 0 && key !in muted }.keys
     }
 
+    /** Группы с непрочитанным — отключённые тоже: ответ мне держится и в них (ПЛАН-(УО) УО-В1). */
+    suspend fun unreadGroups(): Set<String> {
+        loadJob.join()
+        return _tops.value.filter { (key, top) -> top.unread > 0 && key.startsWith("group:") }.keys.map { it.substringAfter(':') }.toSet()
+    }
+
     /**
      * Сигнал ленты или подъём канала (−1): забрать изменившееся после своего номера. На подъёме
      * — сперва повторить «на экране» и «смотрю»: прежнее соединение унесло их с собой.
@@ -159,6 +165,9 @@ class LiveStates(
             }
         }
     }
+
+    /** Забрать изменившееся без сигнала: об отключённых сущностях сервер не сигналит. */
+    suspend fun refresh() = top(Long.MAX_VALUE)
 
     private suspend fun apply(row: StateRow, shift: Long) {
         when (row) {

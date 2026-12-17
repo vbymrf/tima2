@@ -107,6 +107,11 @@ interface NoticeWords {
 
     /** Строка группы, когда новое в одной: заголовок — название группы. */
     val newInGroup: String
+    /** Лично мне в группе (ПЛАН-(УО) УО-В3): заголовок — название группы, без текста. */
+    val repliedToYou: String
+    val mentionedYou: String
+    /** То же в нескольких группах: «Вам ответили в 3 группах». */
+    fun repliedInGroups(groups: Int): String
     /** Новое в канале — без текста поста (ПЛАН-(ОУ) решение 4). */
     val newInChannel: String
     fun postsInChannels(channels: Int): String
@@ -416,6 +421,9 @@ interface SettingsListWords {
     val insideSeenName: String
     val insideReplies: String
     val insideRepliesAbout: String
+    val insideGroups: String
+    val insideGroupsAbout: String
+    val insideGroupsOn: String
     val insideAfter: String
     val insideAfterAbout: String
     val insideAfterTen: String
@@ -3054,6 +3062,9 @@ object RussianWords : Words {
             "Сообщения в $groups " + if (singular(groups)) "группе" else "группах"
 
         override val newInGroup = "Новое в группе"
+        override val repliedToYou = "Вам ответили"
+        override val mentionedYou = "Вас упомянули"
+        override fun repliedInGroups(groups: Int) = "Вам ответили в $groups " + if (singular(groups)) "группе" else "группах"
         override val newInChannel = "Новое в канале"
         override fun postsInChannels(channels: Int) = "Новое в $channels " + if (channels % 10 == 1 && channels % 100 != 11) "канале" else "каналах"
 
@@ -3407,6 +3418,9 @@ object RussianWords : Words {
         override val insideSeenName = "Только имя"
         override val insideReplies = "Ответы вам"
         override val insideRepliesAbout = "На комментарии, под вашими записями, от каналов, групп и сообществ"
+        override val insideGroups = "Группы"
+        override val insideGroupsAbout = "Ответ на ваше сообщение или упоминание, даже если уведомления группы отключены"
+        override val insideGroupsOn = "Только ответ вам или упоминание"
         override val insideAfter = "После закрытия"
         override val insideAfterAbout = "Когда показывать новое, если уведомление закрыли"
         override val insideAfterTen = "Через 10 секунд"

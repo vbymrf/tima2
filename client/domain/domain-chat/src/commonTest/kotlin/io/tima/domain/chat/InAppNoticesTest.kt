@@ -52,6 +52,12 @@ class InAppNoticesTest {
         settings = InAppSettings(replies = false)
         assertEquals(InAppOutcome.Off, box.arrive(reply()))
         assertEquals(InAppOutcome.Shown, box.arrive(message("petr")), "выключены только ответы")
+        // Группы — своей настройкой (ПЛАН-(УО) §5): «Ответы вам» их не включает.
+        settings = InAppSettings(replies = true)
+        val group = reply().copy(kind = InAppKind.Group, target = InAppTarget.Group("g", 1, "Садоводы"))
+        assertEquals(InAppOutcome.Off, box.arrive(group))
+        settings = InAppSettings(groups = true)
+        assertEquals(InAppOutcome.Shown, box.arrive(group))
     }
 
     @Test

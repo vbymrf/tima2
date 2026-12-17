@@ -4,8 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Вид пришедшего — от него ярлычок: конверт, трубка, пузырь (ПЛАН-(ВУ), ВУ-В1 — 1б). */
-enum class InAppKind { Message, Missed, Reply }
+/** Вид пришедшего — от него ярлычок: конверт, трубка, пузырь (ПЛАН-(ВУ), ВУ-В1 — 1б), люди — ответ или упоминание в группе. */
+enum class InAppKind { Message, Missed, Reply, Group }
 
 /** Куда ведёт нажатие (ПЛАН-(ВУ) §4). */
 sealed interface InAppTarget {
@@ -13,6 +13,9 @@ sealed interface InAppTarget {
     data object Calls : InAppTarget
     data class Comment(val kind: String, val entityId: String, val postId: Long, val commentId: Long, val thread: Long) : InAppTarget
     data class Thread(val kind: String, val entityId: String, val title: String) : InAppTarget
+
+    /** Переписка группы у этого сообщения (ПЛАН-(УО) §5). */
+    data class Group(val groupId: String, val messageId: Long, val title: String?) : InAppTarget
 }
 
 /**
@@ -57,6 +60,8 @@ data class InAppSettings(
     val twoLines: Boolean = true,
     val showText: Boolean = true,
     val replies: Boolean = false,
+    /** «Группы»: только ответ мне или упоминание, по умолчанию — нет (ПЛАН-(УО) §5). */
+    val groups: Boolean = false,
     val after: InAppAfter = InAppAfter.Ten,
 )
 
@@ -129,12 +134,15 @@ class InAppNotices(
     /** Включены ли вообще. */
     val on: Boolean get() = settings().on
 
+    /** Показываются ли ответы и упоминания в группах. */
+    val groupsOn: Boolean get() = settings().run { on && groups }
+
     /** Пришло. Заблокированных, отключённое и «Не беспокоить» отсеивает `Notices` — сюда они не доходят. */
     fun arrive(n: InAppNotice): InAppOutcome = change { s ->
         val at = now()
         val set = settings()
         when {
-            !set.on || (n.kind == InAppKind.Reply && !set.replies) -> s to InAppOutcome.Off
+            !set.on || (n.kind == InAppKind.Reply && !set.replies) || (n.kind == InAppKind.Group && !set.groups) -> s to InAppOutcome.Off
             !s.active -> s to InAppOutcome.Away
             n.atMs in 1 until s.visibleSinceMs -> s to InAppOutcome.Outside
             s.shown.any { it.notice.key == n.key } || s.waiting.any { it.key == n.key } -> s to InAppOutcome.Repeat

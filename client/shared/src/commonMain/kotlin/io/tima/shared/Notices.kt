@@ -241,6 +241,40 @@ class Notices(
     }
 
     /**
+     * Мне ответили или меня упомянули в группе (ПЛАН-(УО) УО-В1, УО-В3): строка «Вам ответили» без текста.
+     *
+     * Отключённые уведомления группы здесь **не спрашиваются**: «упоминания и ответы всегда» (заказчик 2026-10-08,
+     * 2026-12-17 «1а»). Снимается, как всё у группы, — её просмотром, здесь или на другом устройстве.
+     */
+    suspend fun addressed(groupId: String, messageId: Long, mention: Boolean, atMs: Long): Boolean = lock.withLock {
+        val at = now()
+        val fresh = atMs <= 0 || at - atMs <= FRESH_MS
+        val record = NoticeRecord(
+            tab = NoticeTab.Groups,
+            entity = groupId,
+            what = if (mention) NoticeWhat.Mention else NoticeWhat.Reply,
+            ref = "$groupId/$messageId",
+            atMs = at,
+            from = if (fresh) NoticeFrom.Live else NoticeFrom.CatchUp,
+        )
+        val wasActive = journal.isActive(NoticeTab.Groups, groupId, record.what)
+        if (!journal.record(record)) return@withLock false
+        if (isWatched(groupId)) {
+            journal.clearEntity(NoticeTab.Groups, groupId, "открыта при приходе", at)
+            journal.done(record.what, record.ref, "тишина: открыта")
+            return@withLock false
+        }
+        showTab(NoticeTab.Groups, decide(record, wasActive, fresh), record)
+        true
+    }
+
+    /** Можно ли вообще говорить об этом человеке: не я сам и не заблокирован. */
+    internal suspend fun mayTell(authorId: String): Boolean = shouldNotify(authorId)
+
+    /** Идут тихие часы для сообщений. */
+    internal suspend fun messagesQuiet(): Boolean = quiet().messagesMuted()
+
+    /**
      * Подпись сошлась — У6, вторая стадия: та же строка получает имя, **молча**.
      *
      * Не вторая строка и не второй сигнал: два уведомления об одном сообщении человек
@@ -468,8 +502,14 @@ class Notices(
      *
      * @param unread непрочитанные переписки: переписка → группа ли.
      * @param missed непросмотренные пропущенные: звонок → звонивший.
+     * @param unreadGroups группы с непрочитанным, отключённые тоже: ответ мне в отключённой держится до просмотра.
      */
-    suspend fun reconcile(unread: Map<String, Boolean>, missed: Map<String, String>, tops: Set<String>? = null) {
+    suspend fun reconcile(
+        unread: Map<String, Boolean>,
+        missed: Map<String, String>,
+        tops: Set<String>? = null,
+        unreadGroups: Set<String> = emptySet(),
+    ) {
         lock.withLock {
             val at = now()
             var seeded = 0
@@ -514,7 +554,8 @@ class Notices(
                 val chats = unread.filterValues { !it }.keys
                 for (entity in counts.entities(NoticeTab.Chats) - chats) cleared += journal.clearEntity(NoticeTab.Chats, entity, "прочитано", at)
                 for (tab in listOf(NoticeTab.Groups, NoticeTab.Channels)) {
-                    val active = tops.filter { topTab(it) == tab }.map { it.substringAfter(':') }.toSet()
+                    val active = tops.filter { topTab(it) == tab }.map { it.substringAfter(':') }.toSet() +
+                        if (tab == NoticeTab.Groups) counts.addressed.keys.intersect(unreadGroups) else emptySet()
                     for (entity in counts.entities(tab) - active) cleared += journal.clearEntity(tab, entity, "прочитано", at)
                 }
             }
@@ -603,12 +644,22 @@ class Notices(
 
     private suspend fun showTabNow(tab: NoticeTab, alert: Boolean, cause: NoticeRecord?) {
         val counts = NoticeCounts(journal.activeNow())
-        val n = counts.tab(tab)
-        val key = TAB_KEY_PREFIX + tab.wire
+        // Группы, где обратились ко мне лично, — своей строкой, а из общей уходят: две строки об одной группе человек
+        // прочёл бы как два события (ПЛАН-(УО) УО-В3).
+        val mine = if (tab == NoticeTab.Groups) counts.addressed else emptyMap()
+        val toMine = cause?.entity in mine
+        showLine(tab, TAB_KEY_PREFIX + tab.wire, counts.entities(tab) - mine.keys, emptyMap(), alert && !toMine, cause)
+        if (tab == NoticeTab.Groups) showLine(tab, ADDRESSED_KEY, mine.keys, mine, alert && toMine, cause)
+        updateBadge(counts.total)
+    }
+
+    /** Одна строка шторки: [entities] вкладки [tab]; нет ни одной — строки нет. [mine] — обратились лично ([NoticeCounts.addressed]). */
+    private suspend fun showLine(tab: NoticeTab, key: String, entities: Set<String>, mine: Map<String, Boolean>, alert: Boolean, cause: NoticeRecord?) {
+        val n = entities.size
         if (n == 0) {
             notifier.hide(key)
         } else {
-            val one = counts.entities(tab).singleOrNull()
+            val one = entities.singleOrNull()
             val notices = words().notices
             val (who, what) = when (tab) {
                 NoticeTab.Chats -> if (n == 1) {
@@ -618,9 +669,13 @@ class Notices(
                     null to notices.messagesFrom(n)
                 }
                 NoticeTab.Groups -> if (n == 1) {
-                    (one?.let { groupTitle(it) }) to notices.newInGroup
+                    (one?.let { groupTitle(it) }) to when (mine[one]) {
+                        null -> notices.newInGroup
+                        false -> notices.repliedToYou
+                        true -> notices.mentionedYou
+                    }
                 } else {
-                    null to notices.messagesInGroups(n)
+                    null to if (mine.isEmpty()) notices.messagesInGroups(n) else notices.repliedInGroups(n)
                 }
                 NoticeTab.Calls -> if (n == 1) {
                     (one?.let { named[it] }) to words().call.missedCall
@@ -639,7 +694,6 @@ class Notices(
             if (if (tab == NoticeTab.Calls) q.callsMuted() else q.messagesMuted()) {
                 if (alert && cause != null) journal.done(cause.what, cause.ref, "тихие часы — без строки и звука")
                 Journal.note(LogCode.NOTICE, "тихие часы — строка не показана", "вкладка" to tab.wire, "число" to n)
-                updateBadge(counts.total)
                 return
             }
             val start = now()
@@ -654,14 +708,13 @@ class Notices(
                     number = n,
                     // Одна сущность — в неё, несколько — на вкладку (ПЛАН-(МП) М8).
                     open = NoticeTaps.code(tab, one.takeIf { n == 1 }),
-                    popup = !(windowFront && inside?.on == true && (tab == NoticeTab.Chats || tab == NoticeTab.Calls)),
+                    popup = !(windowFront && (if (mine.isEmpty()) inside?.on == true && (tab == NoticeTab.Chats || tab == NoticeTab.Calls) else inside?.groupsOn == true)),
                 ),
             )
             // Перерыв — от настоящего конца сигнала: платформа знает длину, когда играет.
             if (alert) gate.played(start, length)
             if (alert && cause != null && length == 0L) journal.done(cause.what, cause.ref, "строка; звука нет — тишина телефона")
         }
-        updateBadge(counts.total)
     }
 
     private fun updateBadge(total: Int) {
@@ -734,6 +787,9 @@ class Notices(
 
         /** Строка вкладки в шторке — одна на вкладку (ЖУ4). */
         const val TAB_KEY_PREFIX = "tab:"
+
+        /** «Вам ответили» — отдельная строка рядом со строкой «Групп» (ПЛАН-(УО) УО-В3). */
+        const val ADDRESSED_KEY = "tab:groups.mine"
 
         /** Вкладки, где сущность — переписка. */
         val ENTITY_TABS = listOf(NoticeTab.Chats, NoticeTab.Groups)

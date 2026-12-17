@@ -143,10 +143,13 @@ private fun rememberInside(
                     InAppKind.Message -> InsideSign.Letter
                     InAppKind.Missed -> InsideSign.Missed
                     InAppKind.Reply -> InsideSign.Reply
+                    InAppKind.Group -> InsideSign.Group
                 },
                 title = listOfNotNull(n.name, n.place?.takeIf { it.isNotBlank() && it != n.name }).joinToString(" · "),
                 // Пропущенный назван и в режиме «только имя»: иначе не понять, что случилось.
-                text = if (missed) words.call.missedCall else insideText(n.text, words).takeIf { look.showText },
+                // Ответ в группе без текста — ключа нет: сказано хотя бы, что это ответ.
+                text = if (missed) words.call.missedCall
+                else (insideText(n.text, words) ?: words.notices.repliedToYou.takeIf { n.kind == InAppKind.Group }).takeIf { look.showText },
                 letters = lettersOf(n.name),
                 picture = picture(n),
                 time = if (n.atMs > 0) sociumTime(n.atMs) else "",

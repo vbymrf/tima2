@@ -113,6 +113,12 @@ class ReceiveHarness(private val inbox: Inbox) {
                 decision.eventId?.let { sent += protocol.ackFrame(it) }
             }
 
+            // Ответили или упомянули в группе — так же.
+            is EventStreamProtocol.Decision.GroupAnswered -> {
+                comments += "group:${decision.groupId}/${decision.messageId}"
+                decision.eventId?.let { sent += protocol.ackFrame(it) }
+            }
+
             // Группу внесли в сообщество или вынули — служебная строка: так же, предмет проверки другой.
             is EventStreamProtocol.Decision.CommunityLinked -> {
                 aboutKeys += "community:${decision.groupId}:${decision.linked}"

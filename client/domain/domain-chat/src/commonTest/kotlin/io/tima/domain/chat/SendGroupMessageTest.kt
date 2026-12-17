@@ -162,6 +162,7 @@ class SendGroupMessageTest {
             threadRoot: Long,
             keyCommitment: ByteArray?,
             editOf: Long,
+            addressed: Addressed,
         ): GroupSendStep {
             version = gkVersion
             this.level = level

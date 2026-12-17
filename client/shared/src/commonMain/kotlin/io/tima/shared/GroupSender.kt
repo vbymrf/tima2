@@ -11,6 +11,7 @@ import io.tima.core.outbox.SendOutcome
 import io.tima.domain.account.Session
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
+import io.tima.domain.chat.Addressed
 import io.tima.domain.chat.ChatKind
 import io.tima.domain.chat.GroupSendStep
 import io.tima.domain.chat.LEVEL_SECRET
@@ -57,6 +58,8 @@ class GroupSender(
      * проходу нужен ответ «да или нет».
      */
     private val stale: suspend (String) -> Boolean,
+    /** На что ответили и кого упомянули — серверу, чтобы он сказал им (ПЛАН-(УО)). */
+    private val addressing: io.tima.domain.chat.GroupAddressing,
 ) {
 
     private val sealer = GroupMessageSealerOverKodium(session.userId, session.deviceId, identity)
@@ -122,33 +125,19 @@ class GroupSender(
             key = material
         }
 
-        val assembled = sealer.sealPrepared(
-            groupId = entry.chatId,
-            gkVersion = version,
-            key = key,
-            body = entry.body,
-            createdAtUnixMs = entry.createdAtMs,
-            editOf = entry.editOf,
-            // Корень ветки — под подписью: сервер сверяет её с `thread_root` запроса (Н24).
-            threadRoot = entry.threadRoot,
-        ) ?: return wait(entry, "не удалось собрать сообщение группы")
-
-        val outcome = transport.send(
-            groupId = entry.chatId,
-            clientMsgId = entry.dedupKey,
-            kind = KIND_TEXT,
-            gkVersion = version,
-            payload = assembled.payload,
-            signature = assembled.signature,
-            createdAtUnixMs = entry.createdAtMs,
-            // Ветка уходит тем же путём и тем же ключом: это не второй контур, а
-            // сообщение, у которого назван корень (ADR-0024).
-            threadRoot = entry.threadRoot,
-            level = entry.level,
-            keyCommitment = assembled.keyCommitment,
-            // Правка (ADR-0045): номер исправляемого под подписью версии 3.
-            editOf = entry.editOf,
-        )
+        // Правка и «Описание» никому не адресованы: у правки уже всё сказано исходным, у «Описания» свой `comment.reply`.
+        val addressed = if (entry.editOf > 0 || entry.level == 0) Addressed.NOBODY
+        else runCatching { addressing.of(entry.chatId, io.tima.core.encryption.TextBodyCodec.decodeLine(entry.body)) }.getOrDefault(Addressed.NOBODY)
+        var outcome = send(entry, version, key, addressed) ?: return wait(entry, "не удалось собрать сообщение группы")
+        // Сообщения, на которое ответили, у сервера нет — уходит без пометки: ответ в теле остаётся, а терять сообщение
+        // из-за уведомления нельзя.
+        if (addressed.replyTo > 0 && (outcome as? GroupSendStep.Refused)?.reason == "bad_reply_to") {
+            Journal.note(LogCode.NOTICE, "ответ ушёл без пометки — сервер не знает сообщения", "группа" to entry.chatId.take(8))
+            outcome = send(entry, version, key, addressed.copy(replyTo = 0)) ?: return wait(entry, "не удалось собрать сообщение группы")
+        }
+        if (addressed != Addressed.NOBODY) {
+            Journal.note(LogCode.NOTICE, "адресовано в группе", "группа" to entry.chatId.take(8), "ответ" to (addressed.replyTo > 0), "упомянуто" to addressed.mentions.size)
+        }
 
         return when (outcome) {
             // Повтор дошедшего — успех: сообщение у сервера есть, и слать его снова незачем.
@@ -200,6 +189,39 @@ class GroupSender(
                 true
             }
         }
+    }
+
+    /** Собрать под подпись и отправить; `null` — не собралось. */
+    private suspend fun send(entry: OutboxEntry, version: Int, key: ByteArray, addressed: Addressed): GroupSendStep? {
+        val assembled = sealer.sealPrepared(
+            groupId = entry.chatId,
+            gkVersion = version,
+            key = key,
+            body = entry.body,
+            createdAtUnixMs = entry.createdAtMs,
+            editOf = entry.editOf,
+            // Корень ветки — под подписью: сервер сверяет её с `thread_root` запроса (Н24).
+            threadRoot = entry.threadRoot,
+            // На что ответили — там же (ПЛАН-(УО)).
+            replyTo = addressed.replyTo,
+        ) ?: return null
+        return transport.send(
+            groupId = entry.chatId,
+            clientMsgId = entry.dedupKey,
+            kind = KIND_TEXT,
+            gkVersion = version,
+            payload = assembled.payload,
+            signature = assembled.signature,
+            createdAtUnixMs = entry.createdAtMs,
+            // Ветка уходит тем же путём и тем же ключом: это не второй контур, а
+            // сообщение, у которого назван корень (ADR-0024).
+            threadRoot = entry.threadRoot,
+            level = entry.level,
+            keyCommitment = assembled.keyCommitment,
+            // Правка (ADR-0045): номер исправляемого под подписью версии 3.
+            editOf = entry.editOf,
+            addressed = addressed,
+        )
     }
 
     /**

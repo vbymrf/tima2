@@ -71,7 +71,7 @@ fun EntityRepliesScreen(
                         ) {
                             Caption(who, fontSize = TimaType.sz4, weight = FontWeight.Bold, lineOne = true)
                             // Что вместилось из ответа; текста нет (комментарий группы зашифрован) — «Ответ на ваш комментарий».
-                            Secondary(r.text.trim().ifEmpty { w.comments.replyToYou }, lineOne = true)
+                            Secondary(r.text.trim().ifEmpty { replyAbout(r, w) }, lineOne = true)
                         }
                     }
                 }

@@ -193,6 +193,12 @@ class SqlReadMarks(private val inbox: Inbox) : ReadMarks {
  * Один запрос на все три вопроса: строка либо есть, либо нет, и брать её трижды
  * значило бы три похода в базу там, где хватает одного.
  */
+/** Название переписки по номеру; `null` — строки нет или названия у неё нет (личная). */
+class SqlChatTitles(private val db: TimaDatabase, private val cipher: FieldCipher) {
+    fun of(chatId: String): String? =
+        db.chatsQueries.chatTitle(chatId).executeAsOneOrNull()?.title_enc?.let { cipher.open(it) }?.decodeToString()?.ifBlank { null }
+}
+
 class SqlChatFacts(private val db: TimaDatabase) : ChatFacts {
 
 

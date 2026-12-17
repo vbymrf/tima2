@@ -19,6 +19,15 @@ class AnswersMergeTest {
         ThreadRow(EntityKind.Group, entity, "me", entity, "привет", at, unread, ThreadState.On, false)
 
     @Test
+    fun строка_говорит_комментарий_это_ответ_в_группе_или_упоминание() {
+        val inChat = CommentReplyRow("group", "g", 0, 5, 0, 1, "a", 10)
+        val words = io.tima.core.words.RussianWords
+        assertEquals("Вам ответили", replyAbout(inChat, words))
+        assertEquals("Вас упомянули", replyAbout(inChat.copy(mention = true), words))
+        assertEquals("Ответ на ваш комментарий", replyAbout(inChat.copy(messageId = 3), words), "«Описание» группы — комментарий")
+    }
+
+    @Test
     fun ответы_в_одной_сущности_сводятся_в_строку_с_последним_наверху() {
         val groups = groupReplies(
             listOf(

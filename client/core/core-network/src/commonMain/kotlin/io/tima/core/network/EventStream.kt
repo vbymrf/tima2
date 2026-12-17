@@ -73,6 +73,8 @@ class EventStream(
         onCommunityLinked: suspend (EventStreamProtocol.Decision.CommunityLinked) -> Unit = {},
         /** Сущность ответила человеку (ПЛАН-(ВУ) ВУ6). По умолчанию ничего. */
         onThreadAnswered: suspend (EventStreamProtocol.Decision.ThreadAnswered) -> Unit = {},
+        /** Ответили или упомянули в группе (ПЛАН-(УО)). По умолчанию ничего. */
+        onGroupAnswered: suspend (EventStreamProtocol.Decision.GroupAnswered) -> Unit = {},
         /** Файл почтальона: просьба загрузить снова, «получатель забрал» (Решения §6). */
         onMedia: suspend (EventStreamProtocol.Decision.MediaEvent) -> Unit = {},
         /**
@@ -215,6 +217,14 @@ class EventStream(
 
                         is EventStreamProtocol.Decision.ThreadAnswered -> {
                             onThreadAnswered(decision)
+                            decision.eventId?.let {
+                                last = it
+                                send(Frame.Text(protocol.ackFrame(it)))
+                            }
+                        }
+
+                        is EventStreamProtocol.Decision.GroupAnswered -> {
+                            onGroupAnswered(decision)
                             decision.eventId?.let {
                                 last = it
                                 send(Frame.Text(protocol.ackFrame(it)))

@@ -89,6 +89,13 @@ fun groupReplies(replies: List<io.tima.domain.chat.CommentReplyRow>, seenMs: Lon
         .map { list -> ReplyGroup(list.maxBy { it.atMs }, list.size, list.count { it.atMs > seenMs }) }
         .sortedByDescending { it.last.atMs }
 
+/** Что это за ответ, одной строкой: на комментарий, в переписке группы или упоминание там (ПЛАН-(УО)). */
+internal fun replyAbout(r: io.tima.domain.chat.CommentReplyRow, words: io.tima.core.words.Words): String = when {
+    r.mention -> words.notices.mentionedYou
+    r.inChat -> words.notices.repliedToYou
+    else -> words.comments.replyToYou
+}
+
 /** Строка «Ответов»: свёрнутые ответы под сообщением или переписка с сущностью. */
 sealed interface AnswerItem {
     val atMs: Long
@@ -174,7 +181,7 @@ fun AnswersList(
                         val kind = EntityKind.entries.firstOrNull { it.wire == r.kind } ?: EntityKind.Channel
                         // Один ответ — «Ответ на ваш комментарий · имя»; больше — «Ответили N · имя последнего»: число
                         // в начале, чтобы его не срезал край строки.
-                        val about = (if (g.count > 1) w.answeredTimes(g.count) else Tima.words.comments.replyToYou) +
+                        val about = (if (g.count > 1) w.answeredTimes(g.count) else replyAbout(r, Tima.words)) +
                             replyAuthor(r).let { if (it.isBlank()) "" else " · $it" }
                         EntityRow(
                             title = replyTitle(r),

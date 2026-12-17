@@ -161,6 +161,8 @@ class Receiver(
     private val onAnswer: (EventStreamProtocol.Decision.CommentArrived) -> Unit = {},
     /** Ответила сущность — «Общение → Ответы». Не ждём по той же причине. */
     private val onThreadAnswer: (EventStreamProtocol.Decision.ThreadAnswered) -> Unit = {},
+    /** Ответили или упомянули в группе (ПЛАН-(УО)). Не ждём: за сообщением идёт запрос. */
+    private val onGroupAnswer: (EventStreamProtocol.Decision.GroupAnswered) -> Unit = {},
 ) {
 
     /**
@@ -598,6 +600,11 @@ class Receiver(
                     // Список «Ответов» перечитывается по тому же сигналу, что от ответа на комментарий.
                     onComment(decision.entityId, decision.messageId)
                     onThreadAnswer(decision)
+                },
+                onGroupAnswered = { decision ->
+                    Journal.note(LogCode.NOTICE, if (decision.mention) "упомянули в группе" else "ответили в группе", "группа" to decision.groupId.take(8))
+                    onComment(decision.groupId, decision.messageId)
+                    onGroupAnswer(decision)
                 },
                 onStoreChanged = { decision -> onStoreChanged(decision.kind, decision.revision) },
                 onCall = { decision -> aboutCall(decision) },

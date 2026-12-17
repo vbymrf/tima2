@@ -55,6 +55,8 @@ class Assembled(
     val notices: Notices,
     /** Уведомления внутри приложения (ПЛАН-(ВУ)) — карточка и эмблема рисуются из их состояния. */
     val inside: io.tima.domain.chat.InAppNotices,
+    /** Ответы и упоминания в группах (ПЛАН-(УО)) — и список «Общение → Ответы» с ними. */
+    val groupAnswers: GroupAnswers,
     val keyOrchestrator: GroupKeyOrchestrator,
     /**
      * Штампы отправителей из событий о сообщениях — потоком, по той же причине, что и
@@ -325,6 +327,7 @@ fun buildAssembled(
             me = device.session.userId,
             // «Отключить уведомления» — копия настройки сервера (ПЛАН-(ОУ)).
             mutedOf = { chatId, group -> liveStates.isMuted(if (group) "group" else "chat", chatId) },
+            groupTitle = { id -> environment.chatTitles.of(id) },
             // Строка книги — из местной базы, без сети: уведомление не должно ждать
             // сервера, чтобы назвать знакомого.
             entryOf = { id -> environment.book.everyone().first().firstOrNull { it.userId == id } },
@@ -350,6 +353,18 @@ fun buildAssembled(
         val insideReplies = InsideReplies(
             network = network, inside = inside, enabled = { insideSettings.value.on && insideSettings.value.replies },
             mayShow = notices::mayShowReply, nameOf = notices::nameForInside,
+        )
+
+        // Ответы и упоминания в группах (ПЛАН-(УО)): сообщение — по номеру, тем же разбором, что у «Указателей».
+        lateinit var receiver: Receiver
+        val groupAnswers = GroupAnswers(
+            notices = notices, inside = inside, card = { inside.groupsOn },
+            me = { network.directory.cards(listOf(device.session.userId))?.get(device.session.userId) },
+            find = { groupId, messageId -> receiver.pointerFinder.find("group", groupId, messageId) },
+            titleOf = { environment.chatTitles.of(it) },
+            read = { groupId, messageId -> liveStates.tops.value["group:$groupId"].let { it != null && it.unread == 0 && it.topId >= messageId } },
+            catchUp = { groupId, messageId -> if ((liveStates.tops.value["group:$groupId"]?.topId ?: 0) < messageId) liveStates.refresh() },
+            rows = { network.threads.commentReplies() },
         )
 
         // Копия ключей (модель Matrix, §3а): пополняют все устройства, секрет — только телефон (Р46).
@@ -378,6 +393,13 @@ fun buildAssembled(
         liveStates.onTopRaised = { kind, entityId, topId -> notices.entityNew(kind, entityId, topId) }
         liveStates.onTopCleared = { kind, entityId -> notices.entityRead(kind, entityId, "прочитано на другом устройстве") }
 
+        val addressing = io.tima.domain.chat.GroupAddressing(
+            me = device.session.userId,
+            now = { io.tima.core.network.ServerClock.now() },
+            members = { groupId -> (network.groups.members(groupId) as? io.tima.domain.chat.MembersStep.Members)?.members?.map { it.userId } },
+            cards = { ids -> network.directory.cards(ids) },
+        )
+
         Assembled(
             session = device.session,
             environment = environment,
@@ -397,6 +419,7 @@ fun buildAssembled(
                 identity = identity,
                 rotate = keyOrchestrator::rotate,
                 stale = keyOrchestrator::keyStale,
+                addressing = addressing,
             ),
             receiver = Receiver(
                 environment = environment,
@@ -482,9 +505,11 @@ fun buildAssembled(
                 inside = inside,
                 onAnswer = { d -> insideScope.launch { runCatching { insideReplies.comment(d) } } },
                 onThreadAnswer = { d -> insideScope.launch { runCatching { insideReplies.thread(d) } } },
-            ),
+                onGroupAnswer = { d -> insideScope.launch { runCatching { groupAnswers.arrived(d) } } },
+            ).also { receiver = it },
             notices = notices,
             inside = inside,
+            groupAnswers = groupAnswers,
             keyOrchestrator = keyOrchestrator,
             commentPings = commentPings,
             storeChanges = storeChanges,

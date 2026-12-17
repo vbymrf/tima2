@@ -185,7 +185,7 @@ class InsideNoticesTest {
 
     @Test
     fun настройки_по_умолчанию_и_прочитано_через_секунду() {
-        assertEquals(InAppSettings(on = true, twoLines = true, showText = true, replies = false, after = InAppAfter.Ten), InsideKeys.settings(emptyMap()))
+        assertEquals(InAppSettings(on = true, twoLines = true, showText = true, replies = false, groups = false, after = InAppAfter.Ten), InsideKeys.settings(emptyMap()))
         assertEquals(1, InsideKeys.seenSeconds(emptyMap()))
         assertEquals(5, InsideKeys.seenSeconds(mapOf(InsideKeys.SEEN to "5")))
         assertEquals(1, InsideKeys.seenSeconds(mapOf(InsideKeys.SEEN to "0")), "нуля нет: мелькнувшее — не прочитанное")

@@ -78,6 +78,12 @@ enum class NoticeTab(val wire: String) {
 enum class NoticeWhat(val wire: String) {
     Message("message"),
     Missed("missed"),
+
+    /** Ответили мне в группе (ПЛАН-(УО)) — и при отключённых уведомлениях группы. */
+    Reply("reply"),
+
+    /** Упомянули меня в группе. */
+    Mention("mention"),
     ;
 
     companion object {
@@ -141,6 +147,11 @@ class NoticeCounts(private val active: List<ActiveNotice>) {
 
     /** Сущности вкладки с новым. */
     fun entities(tab: NoticeTab): Set<String> = byTab[tab].orEmpty()
+
+    /** Группы, где обратились лично ко мне; значение — только упомянули, ответа нет (ПЛАН-(УО) УО-В3). */
+    val addressed: Map<String, Boolean> =
+        active.filter { it.tab == NoticeTab.Groups && (it.what == NoticeWhat.Reply || it.what == NoticeWhat.Mention) }
+            .groupBy { it.entity }.mapValues { (_, rows) -> rows.none { it.what == NoticeWhat.Reply } }
 
     /**
      * Число переписки в списке: её сообщения и, у личной, пропущенные звонки её

@@ -191,6 +191,21 @@ class EventStreamProtocol {
         ) : Decision
 
         /**
+         * Мне ответили или меня упомянули в группе (кадр `group.reply`, ПЛАН-(УО)). Текста нет: тело сообщения группы
+         * телефон берёт сам. [mention] — упоминание: его называет отправитель, и верить ему можно, только увидев в
+         * тексте свой ник; [replyTo] — моё сообщение, у упоминания 0.
+         */
+        data class GroupAnswered(
+            val groupId: String,
+            val messageId: Long,
+            val replyTo: Long,
+            val authorId: String,
+            val mention: Boolean,
+            val atMs: Long,
+            val eventId: Long?,
+        ) : Decision
+
+        /**
          * Копия аккаунта изменилась на другом устройстве (ПЛАН-(ЖУ)-ЖУРНАЛА-УВЕДОМЛЕНИЙ.md, ЖУ9):
          * вид (`book`, `reads`) и ревизия. Устройство в фоне только запоминает номер и
          * забирает копию, выйдя на экран, — и только если номер новее своего.
@@ -908,6 +923,25 @@ class EventStreamProtocol {
                     // Обращение человека к сущности — её команде целиком, а не кому-то лично: «Управление → Обращения».
                     json.string("side") != "entity" -> Decision.Skip("обращение к сущности — команде", eventId)
                     else -> Decision.ThreadAnswered(kind, entityId, json["message_id"]?.jsonPrimitive?.longOrNull ?: 0, eventId)
+                }
+            }
+
+            "group.reply" -> {
+                val groupId = json.string("group_id")
+                val messageId = json["message_id"]?.jsonPrimitive?.longOrNull
+                val authorId = json.string("author_id")
+                if (groupId == null || messageId == null || authorId == null) {
+                    Decision.Skip("group.reply без обязательных полей", eventId)
+                } else {
+                    Decision.GroupAnswered(
+                        groupId = groupId,
+                        messageId = messageId,
+                        replyTo = json["reply_to"]?.jsonPrimitive?.longOrNull ?: 0,
+                        authorId = authorId,
+                        mention = json["mention"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        atMs = json["created_at_unix_ms"]?.jsonPrimitive?.longOrNull ?: 0,
+                        eventId = eventId,
+                    )
                 }
             }
 

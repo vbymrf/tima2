@@ -51,6 +51,8 @@ class GroupMessagesApi(
         editOf: Long = 0,
         /** «Только продолжение» (Решения §11.3): открытое поле, в подпись не входит. */
         onlyContinuation: Boolean = false,
+        /** Кого упомянули (ПЛАН-(УО) УО4): открытое поле, в подпись не входит; пусто — поле не уходит. */
+        mentions: List<String> = emptyList(),
     ): SendGroupResult {
         val requestBody = "{\"client_msg_id\":\"" + clientMsgId + "\"" +
             ",\"kind\":" + kind +
@@ -63,7 +65,8 @@ class GroupMessagesApi(
             ",\"signature\":\"" + encodeBase64Url(signature) + "\"" +
             (keyCommitment?.let { ",\"key_commitment\":\"" + encodeBase64Url(it) + "\"" } ?: "") +
             (if (editOf > 0) ",\"edit_of\":$editOf" else "") +
-            (if (onlyContinuation) ",\"only_continuation\":true" else "") + "}"
+            (if (onlyContinuation) ",\"only_continuation\":true" else "") +
+            (if (mentions.isNotEmpty()) mentions.joinToString("\",\"", ",\"mentions\":[\"", "\"]") else "") + "}"
 
         val response = try {
             client.post(route.api("/api/v1/groups/$groupId/messages")) {

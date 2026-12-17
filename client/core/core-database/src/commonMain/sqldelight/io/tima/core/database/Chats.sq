@@ -165,6 +165,10 @@ SELECT chat_id, kind, title_enc, peer_id, section_id, group_kind
 FROM chats
 WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = chats.chat_id);
 
+-- Название одной переписки — заголовок строки в шторке: собирать ради него весь список незачем.
+chatTitle:
+SELECT title_enc FROM chats WHERE chat_id = ?;
+
 -- ── Контакты ────────────────────────────────────────────────────────────────
 --
 -- Контакт — это человек, с которым уже есть личная переписка. Другого источника нет и

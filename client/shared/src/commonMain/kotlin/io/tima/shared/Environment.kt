@@ -800,6 +800,9 @@ class Environment private constructor(
 
     val chatFacts: ChatFacts = SqlChatFacts(db)
 
+    /** Название переписки — для уведомлений, которым список целиком не нужен. */
+    val chatTitles = io.tima.core.database.SqlChatTitles(db, cipher)
+
     /** Прежние личности аккаунта (М6, Р55): их сообщения в перенесённой истории — свои. */
     val priorIdentities: io.tima.core.database.PriorIdentities = io.tima.core.database.PriorIdentities(db)
 

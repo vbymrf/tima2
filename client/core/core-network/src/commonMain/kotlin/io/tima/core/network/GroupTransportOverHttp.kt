@@ -27,6 +27,7 @@ class GroupTransportOverHttp(
         threadRoot: Long,
         keyCommitment: ByteArray?,
         editOf: Long,
+        addressed: io.tima.domain.chat.Addressed,
     ): GroupSendStep {
         val answer = api.send(
             groupId = groupId,
@@ -37,10 +38,12 @@ class GroupTransportOverHttp(
             signature = signature,
             createdAtUnixMs = createdAtUnixMs,
             threadRoot = threadRoot,
+            replyTo = addressed.replyTo,
             level = level,
             keyCommitment = keyCommitment,
             editOf = editOf,
             onlyContinuation = continuation(clientMsgId),
+            mentions = addressed.mentions,
         )
         return stepOf(answer)
     }

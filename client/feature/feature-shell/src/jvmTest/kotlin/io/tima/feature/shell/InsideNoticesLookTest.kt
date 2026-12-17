@@ -43,13 +43,18 @@ class InsideNoticesLookTest {
     private val opened = mutableListOf<String>()
 
     private fun item(i: Int, sign: InsideSign = InsideSign.Letter) = InsideItem(
-        key = "k$i", sign = sign, title = if (sign == InsideSign.Reply) "Аня Ветрова · Новости района" else "Пётр Громов",
+        key = "k$i", sign = sign,
+        title = when (sign) {
+            InsideSign.Reply -> "Аня Ветрова · Новости района"
+            InsideSign.Group -> "Аня Ветрова · Садоводы района"
+            else -> "Пётр Громов"
+        },
         text = if (sign == InsideSign.Missed) "Пропущенный звонок" else "Встречаемся в семь у входа, билеты у меня. Если опоздаешь — звони",
         letters = "ПГ", time = "14:0${i % 10}", alarm = sign == InsideSign.Missed,
     )
 
     private fun notice(count: Int, open: Boolean = false, two: Boolean = true) = InsideNotice(
-        items = (1..count).map { item(it, InsideSign.entries[it % 3]) }, oneFace = false, open = open, twoLines = two, spinning = false,
+        items = (1..count).map { item(it, InsideSign.entries[it % InsideSign.entries.size]) }, oneFace = false, open = open, twoLines = two, spinning = false,
         onToggle = { toggled++ }, onClose = { closed++ }, onOpen = { opened += it },
     )
 
@@ -121,6 +126,20 @@ class InsideNoticesLookTest {
         }
         assertTrue(one < two, "одна строка $one ниже двух $two")
         assertTrue(one >= 36 * 2, "а нажать всё ещё есть куда: $one")
+    }
+
+    /** «Группы» — своей строкой среди показа внутри (ПЛАН-(УО) §5). */
+    @Test
+    fun настройка_групп_стоит_под_ответами() {
+        val s = scene {
+            NotificationsScreen(inside = InsideRow(on = true, twoLines = true, showText = true, replies = false, groups = true, after = InsideAfter.Ten) {})
+        }
+        try {
+            val shot = s.shot("notices-groups")
+            assertTrue(shot.count(TimaColors.light.surface, 0..719, 0..1599) > 100_000)
+        } finally {
+            s.close()
+        }
     }
 
     @Test

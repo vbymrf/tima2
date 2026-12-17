@@ -157,6 +157,8 @@ interface GroupTransport {
         keyCommitment: ByteArray? = null,
         /** Правка (ADR-0045): номер исправляемого; 0 — обычное сообщение. */
         editOf: Long = 0,
+        /** На что ответили и кого упомянули (ПЛАН-(УО)): номер ответа — под подписью, упомянутые — нет. */
+        addressed: Addressed = Addressed.NOBODY,
     ): GroupSendStep
 
     /**

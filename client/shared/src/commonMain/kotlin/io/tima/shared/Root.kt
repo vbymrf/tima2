@@ -1499,6 +1499,7 @@ private fun App(
                     missed = environment.readState.missedUnseen(session.userId),
                     // Группы и каналы — по вершинам сервера, а не по базе (ПЛАН-(СЦ) §1.19, 5).
                     tops = assembled.liveStates?.activeTops(),
+                    unreadGroups = assembled.liveStates?.unreadGroups().orEmpty(),
                 )
             }.onFailure { Journal.trouble(LogCode.NOTICE, "журнал уведомлений не сверен", "почему" to it.message.orEmpty()) }
         }
@@ -3634,6 +3635,7 @@ private fun App(
                 )
             }
             is io.tima.domain.chat.InAppTarget.Thread -> navigator.open(Where.Thread(t.kind, t.entityId, t.title), Via.InApp)
+            is io.tima.domain.chat.InAppTarget.Group -> navigator.open(Where.Chat(t.groupId, t.title, jumpTo = t.messageId), Via.InApp)
         }
     }
     // Свои ссылки (ПЛАН-(СЦ) СЦ2): карточка приглашения — подокно «Принять / Отказаться», ссылка на сущность — её
@@ -4536,7 +4538,7 @@ private fun App(
                         }
                         LaunchedEffect(Unit) { rows = network.threads.mine() ?: emptyList() }
                         LaunchedEffect(commentPing) {
-                            val got = network.threads.commentReplies() ?: return@LaunchedEffect
+                            val got = assembled.groupAnswers.list() ?: return@LaunchedEffect
                             replies = got
                             for ((k, list) in got.filter { it.entityId !in names }.groupBy { it.kind }) {
                                 val kind = io.tima.domain.chat.EntityKind.entries.firstOrNull { it.wire == k } ?: continue
@@ -5472,10 +5474,15 @@ private fun App(
                     // Ответы на мои комментарии в одной сущности (2026-12-09): тот же запрос, что у «Ответов», — свои строки.
                     var list by remember(current) { mutableStateOf<List<io.tima.domain.chat.CommentReplyRow>?>(null) }
                     LaunchedEffect(current) {
-                        list = network.threads.commentReplies()
+                        list = assembled.groupAnswers.list()
                             ?.filter { it.kind == current.kind && it.entityId == current.id }
                             ?.sortedByDescending { it.atMs }
                             ?: emptyList()
+                        // Текст закрытой группы сервер не отдаёт — строки дополняются по мере открытия, верхние первыми.
+                        for (r in list.orEmpty().filter { it.inChat && it.text.isBlank() }.take(ANSWER_TEXTS)) {
+                            val text = assembled.groupAnswers.textOf(r)?.let { insideText(it, wordsNow) } ?: continue
+                            list = list?.map { if (it.inChat && it.commentId == r.commentId) it.copy(text = text) else it }
+                        }
                     }
                     io.tima.feature.group.EntityRepliesScreen(
                         title = current.title,
@@ -5483,7 +5490,13 @@ private fun App(
                         name = { uid -> bookState.all.firstOrNull { it.userId == uid }?.name ?: uid.take(8) },
                         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
                         // Как по указателю: к комментарию — вложение раскрывается, комментарий подсвечивается.
-                        onOpen = { r ->
+                        onOpen = open@{ r ->
+                            if (r.inChat) {
+                                // Ответ в переписке группы — она сама, у этого сообщения (ПЛАН-(УО) §5).
+                                Journal.note(LogCode.NAV, "ответы: к сообщению группы", "упоминание" to r.mention)
+                                where = Where.Chat(r.entityId, current.title.ifBlank { null }, jumpTo = r.commentId)
+                                return@open
+                            }
                             Journal.note(LogCode.NAV, "ответы: к комментарию", "вид" to r.kind, "вложен" to (r.threadCommentId > 0))
                             commentsTop = CommentsTop(
                                 kind = r.kind, entityId = r.entityId, postId = r.messageId,
@@ -7464,6 +7477,9 @@ private const val SEARCH_PAUSE_MS = 350L
 
 /** «Общение → Ответы просмотрены до» (2026-12-09, 1а#): время последнего увиденного ответа, мс по часам сервера. */
 internal const val ANSWERS_SEEN_KEY = "answers.seen"
+
+/** Сколько ответов закрытых групп открывать ради текста строки за один заход (ПЛАН-(УО)). */
+internal const val ANSWER_TEXTS = 40
 
 /**
  * Что предлагает сервер этой платформе.
