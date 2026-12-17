@@ -396,8 +396,11 @@ fun buildAssembled(
         val addressing = io.tima.domain.chat.GroupAddressing(
             me = device.session.userId,
             now = { io.tima.core.network.ServerClock.now() },
-            members = { groupId -> (network.groups.members(groupId) as? io.tima.domain.chat.MembersStep.Members)?.members?.map { it.userId } },
-            cards = { ids -> network.directory.cards(ids) },
+            members = { groupId -> mentionable(network.groups.members(groupId)) },
+            cards = { ids ->
+                network.directory.cards(ids)
+                    .also { if (it == null) Journal.trouble(LogCode.NOTICE, "ники для упоминаний не получены", "человек" to ids.size) }
+            },
         )
 
         Assembled(

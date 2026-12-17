@@ -30,6 +30,14 @@ import kotlin.test.assertTrue
 /** «Вам ответили» и «вас упомянули» в группах (ПЛАН-(УО)): шторка, карточка, список; поддельное упоминание. */
 class GroupAnswersTest {
 
+    @Test
+    fun состав_группы_доходит_до_упоминаний_из_ответа_сервера() {
+        // 313: ответ приводился к чужому типу, и упомянутых не было никогда.
+        val people = listOf("u-1", "u-2").map { io.tima.core.network.RemoteMember(userId = it, role = "member", joinedAt = null, bannedUntil = null) }
+        assertEquals(listOf("u-1", "u-2"), mentionable(io.tima.core.network.MembersResult.Members(people)))
+        assertEquals(null, mentionable(io.tima.core.network.MembersResult.Refused(500, "internal")))
+    }
+
     private class Shade : Notifier {
         val rows = linkedMapOf<String, Notice>()
         var sounds = 0

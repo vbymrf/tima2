@@ -217,6 +217,9 @@ interface SociumWords {
     /** Подпись шапки окна ответов в одной сущности (2026-12-09). */
     val entityRepliesCaption: String
 
+    /** То же у группы, где отвечают и упоминают в переписке, а не в комментариях (ПЛАН-(УО)). */
+    val groupAnswersCaption: String
+
     /** Кнопка карточки сущности в переписке (2026-12-09). */
     val cardOpen: String
     val cardJoin: String
@@ -544,6 +547,7 @@ object RussianSociumWords : SociumWords {
     override val answersThread = "Переписка"
     override val answersOurs = "наше сообщение"
     override val entityRepliesCaption = "Ответы на ваши комментарии"
+    override val groupAnswersCaption = "Ответы и упоминания"
     override val cardOpen = "Открыть"
     override val cardJoin = "Вступить"
     override val cardSubscribe = "Подписаться"
@@ -882,6 +886,7 @@ object EnglishSociumWords : SociumWords {
     override val answersThread = "Conversation"
     override val answersOurs = "our message"
     override val entityRepliesCaption = "Replies to your comments"
+    override val groupAnswersCaption = "Replies and mentions"
     override val cardOpen = "Open"
     override val cardJoin = "Join"
     override val cardSubscribe = "Subscribe"
@@ -1212,6 +1217,7 @@ object SpanishSociumWords : SociumWords {
     override val answersThread = "Conversación"
     override val answersOurs = "nuestro mensaje"
     override val entityRepliesCaption = "Respuestas a sus comentarios"
+    override val groupAnswersCaption = "Respuestas y menciones"
     override val cardOpen = "Abrir"
     override val cardJoin = "Unirse"
     override val cardSubscribe = "Suscribirse"

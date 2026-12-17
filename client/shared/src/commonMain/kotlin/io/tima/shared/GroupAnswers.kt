@@ -110,3 +110,17 @@ internal fun insideAddressed(d: EventStreamProtocol.Decision.GroupAnswered, name
     target = InAppTarget.Group(d.groupId, d.messageId, title),
     seenAt = setOf(InAppNotices.windowKey(Window.Activity.name.lowercase()), InAppNotices.chatKey(d.groupId), "replies:group:${d.groupId}"),
 )
+
+/**
+ * Кого в группе можно упомянуть; `null` — состав не получен.
+ *
+ * `when` по закрытому набору, а не приведение типа: в 313 здесь стояло `as?` к одноимённому ответу другого слоя, оно
+ * всегда давало `null`, и ни одно упоминание не ушло — тихо, без единой строки в журнале (живая проверка 2026-12-17).
+ */
+internal fun mentionable(answer: io.tima.core.network.MembersResult): List<String>? = when (answer) {
+    is io.tima.core.network.MembersResult.Members -> answer.members.map { it.userId }
+    is io.tima.core.network.MembersResult.NoConnection, is io.tima.core.network.MembersResult.Refused -> {
+        io.tima.core.diag.Journal.trouble(io.tima.core.diag.LogCode.NOTICE, "состав для упоминаний не получен", "ответ" to (answer::class.simpleName ?: "?"))
+        null
+    }
+}
