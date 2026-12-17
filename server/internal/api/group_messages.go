@@ -82,6 +82,9 @@ func postGroupMessage(deps groupsDeps) http.HandlerFunc {
 			// OnlyContinuation — «только продолжение» (Решения §11.3): необязательное, открытое,
 			// в подпись не входит. Клиент прячет такое сообщение из ленты переписки.
 			OnlyContinuation bool `json:"only_continuation,omitempty"`
+			// Mentions — кого упомянули (ПЛАН-(УО) УО3): называет отправитель, в подпись не входит — получатель сверяет
+			// свой ник с текстом. У «Описания» и у правки не действует.
+			Mentions []string `json:"mentions,omitempty"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, maxEnvelopeBytes+64<<10)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad_json", "тело не парсится")
@@ -113,6 +116,11 @@ func postGroupMessage(deps groupsDeps) http.HandlerFunc {
 		}
 		if req.ThreadRoot < 0 || req.ReplyTo < 0 || req.GKVersion < 0 || req.EditOf < 0 {
 			writeErr(w, http.StatusBadRequest, "bad_refs", "thread_root/reply_to/gk_version не могут быть отрицательными")
+			return
+		}
+
+		if len(req.Mentions) > maxMentions {
+			writeErr(w, http.StatusBadRequest, "too_many_mentions", "упомянуть можно не больше "+strconv.Itoa(maxMentions))
 			return
 		}
 
@@ -364,6 +372,7 @@ func postGroupMessage(deps groupsDeps) http.HandlerFunc {
 		// Правка — не последняя строка в списке (ADR-0045 §5): вершину не поднимает.
 		if req.EditOf == 0 {
 			raiseTops(r.Context(), deps.store, deps.notifier, "group", groupID, topsUsers, messageID, req.CreatedAtUnixMs)
+			tellAddressed(r.Context(), deps, msg, req.Mentions)
 		}
 
 		// Инвариант ADR-0017 §2: в группе, где в эту эпоху была отправка, последняя версия

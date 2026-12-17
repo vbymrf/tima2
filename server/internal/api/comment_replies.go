@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 
 	"tima/server/internal/auth"
@@ -12,6 +13,9 @@ import (
 
 // commentReplies — GET /api/v1/comments/replies: ответы на мои комментарии, новые сверху (ПЛАН-(КВ), решение 8 —
 // «Общение → Ответы»). У группы вложение не хранится — клиент раскладывает ветку сам; thread_comment_id там 0.
+//
+// С `groups=1` — ещё и ответы и упоминания в переписке групп (ПЛАН-(УО) §4, 4): message_id у них 0 — корня нет, номер
+// самого сообщения — comment_id, у упоминания `mention`. Без параметра их нет: прежний клиент открыл бы «Описание».
 func commentReplies(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		me, _ := auth.FromContext(r.Context())
@@ -22,13 +26,30 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
+		if r.URL.Query().Get("groups") == "1" {
+			inGroups, err := store.GroupAddressedTo(r.Context(), st, me.UserID, limit)
+			if err != nil {
+				log.Printf("commentReplies: группы: %v", err)
+				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+				return
+			}
+			list = append(list, inGroups...)
+			sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAtUnixMs > list[j].CreatedAtUnixMs })
+			if limit > 0 && len(list) > limit {
+				list = list[:limit]
+			}
+		}
 		out := make([]map[string]any, 0, len(list))
 		for _, c := range list {
-			out = append(out, map[string]any{
+			row := map[string]any{
 				"kind": c.Kind, "entity_id": c.EntityID, "message_id": c.MessageID, "comment_id": c.CommentID,
 				"thread_comment_id": c.ThreadCommentID, "reply_to": c.ReplyTo, "author_id": c.AuthorID,
 				"created_at_unix_ms": c.CreatedAtUnixMs, "text": c.Text,
-			})
+			}
+			if c.Mention {
+				row["mention"] = true
+			}
+			out = append(out, row)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"replies": out})
