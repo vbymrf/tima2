@@ -1,0 +1,122 @@
+/* Сообщение внутри приложения (ПЛАН-(ВУ), заказчик 2026-12-17): эмблема Э1, карточка Т2, в тёмной теме Т4, рамка — янтарь. */
+@property --spin { syntax: "<angle>"; inherits: false; initial-value: -60deg; }
+:root { --след: #ffeeb8; --карточка: #ffffff; --край: var(--рамка); }
+
+/* Тёмная тема — теми же именами цветов, значения из приложения */
+.ночь {
+  --навигация: #245043; --текст: #ffffff; --поверхность: #000000; --функц: #121212; --чёрный-70: rgba(255,255,255,.75); --чёрный-50: rgba(255,255,255,.55);
+  --чёрный-35: rgba(255,255,255,.35); --чёрный-12: rgba(255,255,255,.14); --чёрный-6: rgba(255,255,255,.14); --рамка: rgba(255,255,255,.35);
+  --автор: #3d3d3d; --мои: #1a1a1a; --след: #6b5210; --карточка: #242424; --край: rgba(255,255,255,.30); color: #fff;
+}
+.ночь.окно { border-color: #444; } .ночь .дом-полоса::after { background: #fff; }
+
+.ряд-окон { display: flex; gap: 26px; flex-wrap: wrap; align-items: flex-start; }
+.замечание { font-size: 12.5px; color: var(--чёрный-70); width: 360px; margin-top: 6px; line-height: 1.5; }
+h2 { margin: 34px 0 6px; }
+.под-h2 { font-size: 13.5px; color: var(--чёрный-70); max-width: 78ch; margin: 0 0 16px; }
+
+/* ── Эмблема: размер и скругление логотипа; дуга бежит 5 секунд после нового и замирает ── */
+.эмб { position: relative; flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+       cursor: pointer; border: none; background: none; padding: 0; font: inherit; color: #000; }
+.эмб::before { content: ""; position: absolute; inset: 0; border-radius: inherit;
+               background: conic-gradient(from var(--spin), var(--активность) 0 34%, var(--след) 34% 100%); }
+.эмб.крутит::before { animation: spin 1.6s linear infinite; }
+@keyframes spin { from { --spin: -60deg; } to { --spin: 300deg; } }
+@media (prefers-reduced-motion: reduce) { .эмб.крутит::before { animation: none; } }
+.эмб > .нутро { position: relative; width: 30px; height: 30px; border-radius: 7px; display: flex; flex-direction: column; gap: 1px; align-items: center; justify-content: center;
+                background: #fff; overflow: hidden; line-height: 1; font-weight: 800; }
+.эмб .зн, .эмб .чс { font-size: 12px; }
+.эмб .фото { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; }
+.эмб .уг { position: absolute; right: -5px; bottom: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: var(--активность);
+           color: #000; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; line-height: 1; }
+.проп { position: relative; } .проп u { position: absolute; right: -5px; top: -4px; text-decoration: none; color: #c62828; font-size: .8em; font-weight: 900; }
+.крас { color: #c62828; font-weight: 700; } .ночь .крас { color: #f75454; }
+
+.ф-п { background: linear-gradient(135deg, #3b6fb6, #7db0e8); } .ф-о { background: linear-gradient(135deg, #b6473b, #f0a27c); }
+.ф-а { background: linear-gradient(135deg, #5a3b96, #b18be0); } .ф-м { background: #cfd8c4; color: #000 !important; }
+.зона-1.подокно .ава.ф-п { background: linear-gradient(135deg, #3b6fb6, #7db0e8); } .зона-1.подокно .ава.ф-о { background: linear-gradient(135deg, #b6473b, #f0a27c); }
+.зона-1.подокно .ава.ф-а { background: linear-gradient(135deg, #5a3b96, #b18be0); }
+
+/* ── Карточка: поверх ленты, ленту не двигает ─────────────────────────────── */
+.накл { position: absolute; left: 8px; right: 8px; top: 6px; z-index: 5; background: var(--карточка); border: 1px solid var(--край); border-radius: 14px;
+        box-shadow: 0 6px 18px rgba(0,0,0,.20); overflow: hidden; touch-action: none; user-select: none; }
+.обл { display: flex; align-items: center; gap: 10px; box-sizing: border-box; padding: 8px 6px 8px 12px; }
+.обл .слова { flex: 1 1 auto; min-width: 0; color: inherit; cursor: pointer; border: none; background: none; text-align: left; font: inherit; padding: 0; }
+.обл .кто { font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 1.3; }
+.обл .что { font-size: 13.5px; color: var(--чёрный-70); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 1.35; }
+.обл .одна { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; } .обл .одна b { font-weight: 800; }
+.ярл { display: inline-block; font-size: .92em; margin-right: 6px; }
+.крест { flex: 0 0 32px; width: 32px; height: 32px; border: none; background: none; border-radius: 50%; font: inherit; font-size: 14px; color: var(--чёрный-50); cursor: pointer; }
+.крест:hover { background: var(--чёрный-6); }
+.тонк .обл { padding-top: 5px; padding-bottom: 5px; } .тонк .крест { height: 28px; }
+.тонк .эмб { width: auto; min-width: 46px; height: 28px; border-radius: 8px; } .тонк .эмб > .нутро { width: auto; min-width: 40px; height: 22px; border-radius: 5px; flex-direction: row; gap: 4px; }
+.тонк .эмб .зн { font-size: 11px; } .тонк .эмб .чс { font-size: 13px; } .тонк .эмб .фото { font-size: 9px; }
+.тонк .эмб.один { min-width: 28px; width: 28px; } .тонк .эмб.один > .нутро { min-width: 22px; width: 22px; }
+
+/* Все новые: вместе с карточкой не больше половины экрана (800 / 2), дальше — прокрутка внутри */
+.список-н { max-height: 336px; overflow-y: auto; } .накл.из-шапки { top: 0; } .из-шапки .список-н { max-height: 396px; }
+.стр-н { display: flex; align-items: flex-start; border-top: 1px solid var(--чёрный-12); padding-right: 6px; } .из-шапки .стр-н:first-child { border-top: none; }
+.стр-к { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 0 8px 12px; border: none; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.стр-н .крест { margin-top: 2px; } .накл:not(.из-шапки) .стр-н { padding-right: 12px; } .из-шапки .стр-н:not(:first-child) { padding-right: 12px; }
+.стр-н .ф { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #fff; }
+.стр-н .т { flex: 1 1 auto; min-width: 0; }
+.стр-н .кто-н { display: block; font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.стр-н .что-н { font-size: 12.5px; color: var(--чёрный-70); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.стр-н .час { font-size: 10.5px; font-weight: 700; color: var(--чёрный-50); align-self: flex-start; }
+
+/* ── Содержимое телефонов ──────────────────────────────────────────────── */
+.окно { position: relative; } .окно.высокое { height: 900px; }
+.тело { flex: 1 1 auto; position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 0; background: var(--поверхность); }
+.прокр { flex: 1 1 auto; overflow-y: auto; background: var(--поверхность); }
+.закр { flex: 0 0 auto; display: flex; gap: 10px; padding: 6px 16px; background: var(--функц); border-bottom: 1px solid var(--чёрный-12); font-size: 12.5px; }
+.закр::before { content: ""; width: 3px; background: var(--чёрный-35); } .закр b { display: block; font-size: 11px; color: var(--чёрный-50); }
+.низ-ок { flex: 0 0 62px; display: flex; background: var(--функц); border-top: 1px solid var(--чёрный-12); }
+.низ-ок button { flex: 1; border: none; background: none; font: inherit; font-size: 10.5px; font-weight: 700; color: var(--чёрный-70); cursor: pointer;
+                 display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; position: relative; }
+.низ-ок button span { width: 50px; height: 28px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+.низ-ок button.тек span { background: var(--навигация); } .низ-ок button.тек { color: var(--текст); }
+.низ-ок em { position: absolute; top: 3px; left: 58%; font-style: normal; background: var(--активность); color: #000; font-size: 10px; font-weight: 800;
+             border-radius: 999px; padding: 1px 6px; }
+.с-к { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border: none; border-bottom: 1px solid var(--чёрный-12); background: none; width: 100%;
+       box-sizing: border-box; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.с-к .ф { width: 42px; height: 42px; flex: 0 0 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 800;
+          font-size: 13px; color: #fff; }
+.с-к .т { flex: 1; min-width: 0; } .с-к .кто-н { display: block; font-size: 15px; font-weight: 700; }
+.с-к .что-н { display: block; font-size: 13px; color: var(--чёрный-70); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.зап { padding: 4px 16px 12px; } .черта { text-align: center; font-size: 11px; font-weight: 700; color: var(--чёрный-50); padding: 12px 0 2px; }
+button.икона { border: none; cursor: pointer; font-family: inherit; }
+.нет-окна, .занят { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; line-height: 1.6; color: var(--чёрный-50); padding: 20px; }
+.занят { position: absolute; inset: 0; background: #111; color: #ddd; z-index: 9; }
+
+/* ── Пульт живого макета ───────────────────────────────────────────────── */
+.пульт { flex: 1 1 420px; min-width: 320px; max-width: 640px; }
+.пульт h3 { font-size: 13px; margin: 16px 0 7px; } .пульт h3:first-child { margin-top: 0; }
+.кнопки { display: flex; flex-wrap: wrap; gap: 7px; }
+.кнопки button { border: 1px solid var(--рамка); background: #fff; border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.кнопки button:hover { background: #eee; } .кнопки button:focus-visible { outline: 3px solid var(--активность); }
+.кнопки button.тек { background: #111; color: #fff; border-color: #111; }
+.ряд-н { display: flex; align-items: center; gap: 10px; margin: 7px 0; flex-wrap: wrap; } .ряд-н > span { width: 150px; font-size: 13px; color: var(--чёрный-70); }
+.запрет { min-height: 20px; font-size: 13px; font-weight: 700; color: #8a5a00; margin-top: 8px; }
+.журнал { height: 190px; overflow-y: auto; border: 1px solid var(--чёрный-12); border-radius: 10px; padding: 8px 12px; font-size: 12.5px; line-height: 1.5; }
+.журнал div { border-bottom: 1px solid var(--чёрный-6); padding: 3px 0; }
+
+/* ── Полки ─────────────────────────────────────────────────────────────── */
+.полка { display: flex; flex-wrap: wrap; gap: 18px; }
+.ячейка { border: 1px solid var(--чёрный-12); border-radius: 14px; padding: 14px 16px; width: 372px; box-sizing: border-box; }
+.ячейка h3, .широкая h3 { margin: 0 0 4px; font-size: 14px; } .ячейка p, .широкая p { margin: 8px 0 0; font-size: 12.5px; color: var(--чёрный-70); line-height: 1.5; max-width: 90ch; }
+.кусок { position: relative; border: 1px solid var(--чёрный-12); border-radius: 8px; overflow: hidden; margin-top: 8px; }
+.кусок.лента { height: 92px; background: #fff; } .кусок.лента.низкий { height: 76px; }
+.кусок .под { position: absolute; inset: 0; padding: 10px 16px; font-size: 13px; color: var(--чёрный-50); line-height: 1.6; }
+.рек::after { content: "рекомендую"; margin-left: 8px; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #3a7d12; color: #fff; vertical-align: 2px; }
+.лег { display: flex; gap: 10px; font-size: 13px; padding: 3px 0; } .лег > span:first-child { width: 24px; text-align: center; }
+
+/* ── ПК: рамка 1440×900 показана в 0,4 ─────────────────────────────────── */
+.широкая { margin-bottom: 26px; } .пара { display: flex; flex-wrap: wrap; gap: 18px; }
+.пк-рамка { zoom: .4; } .колонка-списка { position: relative; background: var(--поверхность); } .рейка .эмб { margin-bottom: 6px; }
+.накл.пк1 { left: auto; right: 16px; top: 66px; width: 360px; } .пк1 .список-н { max-height: 386px; }
+.накл.пк2 { top: auto; bottom: 8px; } .накл.пк3 { top: 62px; }
+
+.наст { display: flex; align-items: center; gap: 12px; padding: 9px 16px; border-bottom: 1px solid var(--чёрный-12); } .наст.новое { box-shadow: inset 4px 0 0 var(--навигация); }
+.наст .т { flex: 1; } .наст .н { display: block; font-size: 14px; font-weight: 700; } .наст .о { display: block; font-size: 11.5px; color: var(--чёрный-50); margin-top: 2px; }
+.наст .з { font-size: 12.5px; font-weight: 800; color: #2f7d0f; text-align: right; max-width: 110px; } .наст .з.нет { color: var(--чёрный-50); }
+.загол-с { padding: 13px 16px 5px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--чёрный-50); }

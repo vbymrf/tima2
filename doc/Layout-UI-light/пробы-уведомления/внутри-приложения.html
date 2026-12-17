@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сообщение внутри приложения — проба</title>
+<link rel="stylesheet" href="../стиль.css">
+<link rel="stylesheet" href="../широкий.css">
+<link rel="stylesheet" href="сообщение.css">
+<body>
+<div class="лист-док">
+<div class="путь"><a href="../индекс.html">Layout-UI-light</a> / пробы-уведомления / внутри-приложения.html</div>
+<h1>Сообщение внутри приложения <span class="вид подокно">проба</span></h1>
+<p class="подзаголовок">TIMA открыта, вам пишут в другой чат. В основном окне логотип сменяется эмблемой с числом; в чате, канале и любом
+подокне под шапкой и закреплённым поверх ленты ложится карточка. Решения и правила — в ПЛАН-(ВУ). Открыты два вопроса:
+ярлычки (4) и вид на ПК (6).</p>
+
+<h2>1. Живой макет</h2>
+<p class="под-h2">Пришлите сообщение и походите по телефону: низ, строки списков, «‹». Эмблема раскрывает и сворачивает, текст ведёт в чат,
+крестик или смахивание в любую сторону закрывает. Журнал говорит, какое правило сработало.</p>
+<div class="ряд-окон">
+  <div class="тел" id="live"></div>
+  <div class="пульт">
+    <h3>Пришло</h3>
+    <div class="кнопки">
+      <button data-in="petr">Пётр — есть фото</button><button data-in="mama">Мама — без фото</button>
+      <button data-in="olya">Оля</button><button data-in="voice">Пётр — голосовое</button><button data-in="missed">Пропущенный от Петра</button>
+      <button data-in="reply">Ответ на ваш комментарий</button><button data-in="group">В группе ответили вам</button>
+      <button data-in="post">Запись в канале (не вам)</button>
+    </div>
+    <h3>Что с приложением</h3>
+    <div class="кнопки"><button data-env="busy">Экран занят: фото, звонок, запись</button><button data-env="away">Приложение свёрнуто</button></div>
+    <h3>Настройки</h3>
+    <div class="ряд-н"><span>После закрытия</span><div class="кнопки" data-set="after"><button data-v="ten">через 10 секунд</button><button data-v="chat">не показывать этот чат</button><button data-v="app">до следующего открытия</button></div></div>
+    <div class="ряд-н"><span>Строк</span><div class="кнопки" data-set="lines"><button data-v="1">1</button><button data-v="2">2</button></div></div>
+    <div class="ряд-н"><span>Что видно</span><div class="кнопки" data-set="text"><button data-v="all">имя и текст</button><button data-v="name">только имя</button></div></div>
+    <div class="ряд-н"><span>Ответы вам</span><div class="кнопки" data-set="replies"><button data-v="1">да</button><button data-v="0">нет</button></div></div>
+    <div class="ряд-н"><span>Группы</span><div class="кнопки" data-set="groups"><button data-v="1">да</button><button data-v="0">нет</button></div></div>
+    <div class="ряд-н"><span>Ярлычки</span><div class="кнопки" data-set="sign"><button data-v="1">Я1 трубка</button><button data-v="2">Я2 конверт</button></div></div>
+    <div class="ряд-н"><span>Тема</span><div class="кнопки" data-set="theme"><button data-v="light">светлая</button><button data-v="dark">тёмная</button></div></div>
+    <div class="запрет" id="ban" aria-live="polite"></div>
+    <div class="журнал" id="log"></div>
+  </div>
+</div>
+
+<h2>2. Состояния</h2>
+<p class="под-h2">Рамка эмблемы бежит 5 секунд после каждого нового и замирает; здесь в примерах она бежит всегда.</p>
+<div class="ряд-окон" id="states"></div>
+
+<h2>3. Эмблема и карточка</h2>
+<p class="под-h2">Что показывает эмблема, когда сообщений несколько, и как карточка выглядит при разных настройках.</p>
+<div class="полка" id="forms"></div>
+
+<h2>4. Ярлычки видов — вопрос</h2>
+<p class="под-h2">С пропущенным звонком трубка нужна ему. Чем тогда обозначать личное сообщение?</p>
+<div class="полка" id="signs"></div>
+
+<h2>5. Настройки</h2>
+<p class="под-h2">Существующее окно «Уведомления»: новое — в разделе «Показывать уведомления».</p>
+<div class="ряд-окон" id="setts"></div>
+
+<h2>6. ПК — вопрос</h2>
+<p class="под-h2">Окно 1440×900 уменьшено. Открыто окно «Социум», справа канал.</p>
+<div id="pc"></div>
+</div>
+<script src="сообщение.js"></script>
+</body>
+</html>
