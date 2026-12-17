@@ -458,7 +458,7 @@ internal fun Chat(
     val groupTop = liveStates?.tops?.collectAsState()?.value?.get("group:$chatId")?.topId
     val publicGroup = group && liveStates != null
     // Увидел ли человек переписку (заказчик 2026-10-20): окно на экране без замка и звонка поверх,
-    // 3 секунды подряд. Только тогда — «прочитано» и снятие уведомлений; мелькнувшая — не считается.
+    // столько подряд, сколько в настройке (по умолчанию секунда, 2026-12-17). Только тогда — «прочитано» и снятие уведомлений; мелькнувшая — не считается.
     val seen = rememberSeen(chatId)
     LaunchedEffect(chatId, publicGroup, groupTop, seen) {
         if (!publicGroup || liveStates == null) return@LaunchedEffect

@@ -70,6 +70,7 @@ fun WindowHeader(
     ProvidePlace(TextPlace.HEADERS) {
     Box(
         modifier = modifier
+            .headerEdge(window = true)
             .fillMaxWidth()
             .background(colors.functional)
             .padding(horizontal = 12.dp, vertical = TimaSpacing.about2),
@@ -91,7 +92,9 @@ fun WindowHeader(
             // Вот это и есть «центрировать текст»: по вертикали, посередине плашки.
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            logo?.let {
+            // Пришло новое, а мы в другом окне — на месте логотипа эмблема с числом (ПЛАН-(ВУ) решение 2).
+            val emblem = LocalHeaderEmblem.current
+            if (logo != null && emblem != null) emblem() else logo?.let {
                 // Логотип — белый квадрат внутри салатовой плашки. Квадрат, потому
                 // что это «что-то», а не «нажми»; белый, потому что он на зелёном.
                 Box(
@@ -218,6 +221,7 @@ fun SubwindowHeader(
     // он то, ради чего шапка и нужна.
     FlowRow(
         modifier = modifier
+            .headerEdge()
             .fillMaxWidth()
             .background(colors.functional)
             .bottomLine(colors.line)

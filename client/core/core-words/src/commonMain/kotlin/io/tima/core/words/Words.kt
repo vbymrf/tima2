@@ -395,6 +395,36 @@ interface SettingsListWords {
     val economyOn: String
     val economyOnAbout: String
     fun economyEvery(seconds: Int): String
+    /** «Режимы» — «Не беспокоить» и «Экономичный режим» своим разделом (ПЛАН-(ВУ) решение 22, заказчик 2026-12-17). */
+    val modesTitle: String
+    /** «Прочитано — через»: сколько смотреть, чтобы считалось прочитанным (заказчик 2026-12-17; до того — всегда 3 с). */
+    val seenAfterTitle: String
+    val seenAfterAbout: String
+    fun seenAfterOf(seconds: Int): String
+    // Уведомления внутри приложения (ПЛАН-(ВУ) §5).
+    val insideTitle: String
+    val insideAbout: String
+    val insideOn: String
+    val insideOff: String
+    val insideLines: String
+    val insideLinesAbout: String
+    val insideLinesTwo: String
+    val insideLinesOne: String
+    val insideSeen: String
+    val insideSeenAbout: String
+    val insideSeenText: String
+    val insideSeenName: String
+    val insideReplies: String
+    val insideRepliesAbout: String
+    val insideAfter: String
+    val insideAfterAbout: String
+    val insideAfterTen: String
+    val insideAfterChat: String
+    val insideAfterChatAbout: String
+    val insideAfterApp: String
+    val insideAfterAppAbout: String
+    val insideClose: String
+    fun insideNew(count: Int): String
     val soundRingAbout: String
     val soundMessageAbout: String
     val soundDefaultAbout: String
@@ -3312,7 +3342,7 @@ object RussianWords : Words {
         override val noticesShow = "Показывать уведомления"
         override val noticesWhat = "В уведомлении видно, кто написал или звонит, — и больше ничего."
         override val noticesNoText =
-            "Текст сообщения не показывается: оно зашифровано, и вы увидите его, открыв переписку."
+            "В шторке телефона текста сообщения нет: оно зашифровано, и вы увидите его, открыв переписку."
         override val noticesAllowed = "Разрешено"
         override val noticesAllow = "Разрешить"
         override val noticesRefused =
@@ -3359,6 +3389,33 @@ object RussianWords : Words {
         override val quietMessages = "Сообщения"
         override val quietMessagesAbout = "Личные и групповые — без строки в шторке и без звука"
         override val economyTitle = "Экономичный режим"
+        override val modesTitle = "Режимы"
+        override val seenAfterTitle = "Прочитано — через"
+        override val seenAfterAbout = "Сколько переписка должна быть на экране, чтобы сообщения стали прочитанными"
+        override fun seenAfterOf(seconds: Int) = "$seconds с"
+        override val insideTitle = "Внутри приложения"
+        override val insideAbout = "Когда TIMA открыта, а вы в другом месте"
+        override val insideOn = "Показывать"
+        override val insideOff = "Не показывать"
+        override val insideLines = "Строк"
+        override val insideLinesAbout = "Имя и сообщение в две строки или в одну"
+        override val insideLinesTwo = "Две"
+        override val insideLinesOne = "Одна"
+        override val insideSeen = "Что видно внутри"
+        override val insideSeenAbout = "Имя и текст или только имя"
+        override val insideSeenText = "Имя и текст"
+        override val insideSeenName = "Только имя"
+        override val insideReplies = "Ответы вам"
+        override val insideRepliesAbout = "На комментарии, под вашими записями, от каналов, групп и сообществ"
+        override val insideAfter = "После закрытия"
+        override val insideAfterAbout = "Когда показывать новое, если уведомление закрыли"
+        override val insideAfterTen = "Через 10 секунд"
+        override val insideAfterChat = "Не показывать этот чат"
+        override val insideAfterChatAbout = "Пока вы не откроете его или приложение заново"
+        override val insideAfterApp = "Не показывать ничего"
+        override val insideAfterAppAbout = "До следующего открытия приложения"
+        override val insideClose = "Закрыть уведомление"
+        override fun insideNew(count: Int) = "Новых: $count"
         override val mutedTitle = "Отключённые"
         override val unmute = "Включить"
         override val economyAbout = "Реже проверять связь с сервером — меньше расход батареи"

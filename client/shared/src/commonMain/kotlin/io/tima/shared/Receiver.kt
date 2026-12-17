@@ -155,6 +155,12 @@ class Receiver(
      * там, где показывать нечем (проверки, платформы без уведомлений).
      */
     private val notices: Notices? = null,
+    /** Уведомления внутри приложения (ПЛАН-(ВУ)): отсюда — только удаление и правка показанного, новое идёт через [notices]. */
+    private val inside: io.tima.domain.chat.InAppNotices? = null,
+    /** Ответили человеку: на комментарий или под его записью. Не ждём: за текстом идёт запрос, а канал держать им нельзя. */
+    private val onAnswer: (EventStreamProtocol.Decision.CommentArrived) -> Unit = {},
+    /** Ответила сущность — «Общение → Ответы». Не ждём по той же причине. */
+    private val onThreadAnswer: (EventStreamProtocol.Decision.ThreadAnswered) -> Unit = {},
 ) {
 
     /**
@@ -576,6 +582,7 @@ class Receiver(
                 // Удалили у всех (Решения §8): «Сообщение удалено», содержимое и правки стёрты.
                 onMessageDeleted = { decision ->
                     environment.removal.markDeleted(decision.chatId, decision.messageId)
+                    inside?.gone(io.tima.domain.chat.InAppNotices.messageKey(decision.chatId, decision.messageId))
                     // Удалённое закреплённое открепляется само: сервер снял его в самом удалении.
                     pins.deleted(decision.chatId, decision.messageId)
                 },
@@ -583,7 +590,15 @@ class Receiver(
                 onCommunityLinked = { decision -> aboutCommunityLink(decision) },
                 // Файл почтальона: просьба загрузить снова, «получатель забрал» (Решения §6).
                 onMedia = { decision -> postman.event(decision.wanted, decision.mediaId) },
-                onComment = { decision -> aboutComment(decision) },
+                onComment = { decision ->
+                    aboutComment(decision)
+                    onAnswer(decision)
+                },
+                onThreadAnswered = { decision ->
+                    // Список «Ответов» перечитывается по тому же сигналу, что от ответа на комментарий.
+                    onComment(decision.entityId, decision.messageId)
+                    onThreadAnswer(decision)
+                },
                 onStoreChanged = { decision -> onStoreChanged(decision.kind, decision.revision) },
                 onCall = { decision -> aboutCall(decision) },
                 onCallsTop = { top -> callsTop(top) },
@@ -1286,7 +1301,8 @@ class Receiver(
 
         // Разобралась может не та запись, которую мы сейчас записали: очередь берётся
         // с головы. Поэтому переписка и автор берутся у РАЗОБРАННОЙ, а не отсюда.
-        var opened: Pair<String, String>? = null
+        var opened: Triple<String, String, OpenedMessage>? = null
+        var edited: Pair<String, String?>? = null
         environment.incoming.openNext(held) { entry ->
             // Ключ — отправителя РАЗОБРАННОЙ записи: очередь берётся с головы (КК13 — с пометкой непроверенного).
             val own = envelopeSender(entry.envelope)
@@ -1297,14 +1313,23 @@ class Receiver(
                 own.deviceId in absentSenders -> open(entry, null, unverified = true)
                 else -> OpenOutcome.NoKey("ключ подписи отправителя не получен")
             }
-            if (outcome is OpenOutcome.Opened) opened = entry.chatId to outcome.senderId
+            if (outcome is OpenOutcome.Opened) {
+                val text = io.tima.core.encryption.TextBodyCodec.decodeText(outcome.body)
+                // Правка ложится на показанное: текст карточки меняется, нового уведомления нет (ПЛАН-(ВУ) §3).
+                if (outcome.editOf > 0) {
+                    edited = io.tima.domain.chat.InAppNotices.messageKey(entry.chatId, outcome.editOf) to text
+                } else {
+                    opened = Triple(entry.chatId, outcome.senderId, OpenedMessage(entry.messageId, text, entry.sentAtMs))
+                }
+            }
             noted(entry, outcome)
         }
         // ── ВТОРАЯ СТАДИЯ: ПОДПИСЬ СОШЛАСЬ, ИМЯ МОЖНО НАЗВАТЬ (У6) ──────────
         //
         // Та же строка по тому же ключу, а не вторая: два уведомления об одном
         // сообщении человек читает как два сообщения.
-        opened?.let { (chat, author) -> notices?.opened(chat, author) }
+        opened?.let { (chat, author, message) -> notices?.opened(chat, author, message) }
+        edited?.let { (key, text) -> inside?.edited(key, text) }
 
         // Переписка от незнакомого — со своим именем: иначе в списке появится строка без
         // имени, и человек не узнает, кто написал.

@@ -53,6 +53,8 @@ class Assembled(
      * кто получил конец звонка (канал). Общее место у них одно — сборка.
      */
     val notices: Notices,
+    /** Уведомления внутри приложения (ПЛАН-(ВУ)) — карточка и эмблема рисуются из их состояния. */
+    val inside: io.tima.domain.chat.InAppNotices,
     val keyOrchestrator: GroupKeyOrchestrator,
     /**
      * Штампы отправителей из событий о сообщениях — потоком, по той же причине, что и
@@ -311,8 +313,15 @@ fun buildAssembled(
             Journal.note(LogCode.RENDER_SLOW, "показ сообщения медленный", "блоков" to blocks, "мс" to ms)
         }
 
+        // Уведомления внутри приложения (ПЛАН-(ВУ)): настройки — устройства, читаются потоком: решать надо сразу, по приходу.
+        val insideSettings = kotlinx.coroutines.flow.MutableStateFlow(io.tima.domain.chat.InAppSettings())
+        val insideScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+        insideScope.launch { environment.settings.all().collect { insideSettings.value = InsideKeys.settings(it) } }
+        val inside = io.tima.domain.chat.InAppNotices({ insideSettings.value }) { io.tima.core.network.ServerClock.now() }
         val notices = Notices(
             notifier = platformNotifier(),
+            inside = inside,
+            repliesMuted = { kind, id -> liveStates.isMuted(kind, id) },
             me = device.session.userId,
             // «Отключить уведомления» — копия настройки сервера (ПЛАН-(ОУ)).
             mutedOf = { chatId, group -> liveStates.isMuted(if (group) "group" else "chat", chatId) },
@@ -336,6 +345,11 @@ fun buildAssembled(
             journal = environment.noticeJournal,
             // Тихие часы — в настройках устройства, по местным часам (заказчик 2026-10-01).
             quiet = { QuietHours.read(environment.settings.all().first()) },
+        )
+
+        val insideReplies = InsideReplies(
+            network = network, inside = inside, enabled = { insideSettings.value.on && insideSettings.value.replies },
+            mayShow = notices::mayShowReply, nameOf = notices::nameForInside,
         )
 
         // Копия ключей (модель Matrix, §3а): пополняют все устройства, секрет — только телефон (Р46).
@@ -465,8 +479,12 @@ fun buildAssembled(
                 onStamp = { senderStamps.tryEmit(it) },
                 onOutdated = { outdated.value = true },
                 notices = notices,
+                inside = inside,
+                onAnswer = { d -> insideScope.launch { runCatching { insideReplies.comment(d) } } },
+                onThreadAnswer = { d -> insideScope.launch { runCatching { insideReplies.thread(d) } } },
             ),
             notices = notices,
+            inside = inside,
             keyOrchestrator = keyOrchestrator,
             commentPings = commentPings,
             storeChanges = storeChanges,

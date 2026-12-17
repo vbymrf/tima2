@@ -39,6 +39,13 @@ internal class Navigator(
     var arriveBy: (Via) -> Arrive = { it.arrive }
 
     /**
+     * Каким был последний переход — уведомлениям внутри приложения (ПЛАН-(ВУ) §3): обычный гасит показанное, переход по
+     * самому уведомлению и «назад» оттуда — нет.
+     */
+    var lastMove: io.tima.domain.chat.InAppMove = io.tima.domain.chat.InAppMove.Other
+        private set
+
+    /**
      * Что открыто поверх окна — верх цепочки; [Where.Nothing] — само окно.
      *
      * Запись — открыть ([open]); запись [Where.Nothing] — закрыть верхнее звено. Так прежние 79 мест `App()`, где
@@ -80,6 +87,7 @@ internal class Navigator(
      */
     fun open(target: Where, by: Via = Via.Open) {
         if (target == Where.Nothing) return close()
+        lastMove = if (by == Via.InApp) io.tima.domain.chat.InAppMove.Entry else io.tima.domain.chat.InAppMove.Other
         val chain = chain()
         val top = chain.lastOrNull()
         // Окно уже открыто ниже по цепочке — вернуться наверх к нему, отрезав всё после (заказчик 2026-11-23, отчёт QV7K:
@@ -114,6 +122,7 @@ internal class Navigator(
     fun close() {
         val chain = chain()
         if (chain.isEmpty()) return
+        lastMove = io.tima.domain.chat.InAppMove.Back
         chains[window] = chain.dropLast(1)
     }
 
@@ -122,8 +131,12 @@ internal class Navigator(
      * Вкладку начального положения ставит вызывающий: вкладки живут у окон, а не здесь. Возвращает, куда пришли.
      */
     fun enter(target: Window, by: Via): Arrive {
+        lastMove = if (by == Via.InApp) io.tima.domain.chat.InAppMove.Entry else io.tima.domain.chat.InAppMove.Other
         val arrive = arriveBy(by)
         val before = window
+        // Уведомление внутри приложения ведёт и в то же окно (читаем чат в «Телефоне», пропущенный — на «Звонки»): точку
+        // запоминаем до того, как цепочка опустеет, иначе «назад» некуда.
+        if (by == Via.InApp && target == before && chain().isNotEmpty()) remember()
         if (arrive == Arrive.Start) chains[target] = emptyList()
         if (by.remembers && target != before) remember()
         window = target
@@ -134,6 +147,7 @@ internal class Navigator(
     /** Звонок — поверх всего; откуда ушли — запоминается, конец звонка возвращает туда (М10). */
     fun toCall() {
         if (window == Window.Call) return
+        lastMove = io.tima.domain.chat.InAppMove.Other
         remember()
         window = Window.Call
         note("окно", listOf("как" to Via.Call.code, "куда" to Window.Call.name))
@@ -154,6 +168,7 @@ internal class Navigator(
      * «Телефон» — на «Телефон»; на «Телефоне» — `false`: выходить из приложения решает платформа.
      */
     fun back(): Boolean {
+        lastMove = io.tima.domain.chat.InAppMove.Back
         val chain = chain()
         val done = when {
             chain.isNotEmpty() -> {
@@ -221,6 +236,9 @@ internal enum class Via(val code: String, val arrive: Arrive, val remembers: Boo
     Switcher("switcher", Arrive.Start, false),
     HeaderNotice("header", Arrive.Start, true),
     SystemNotice("notice", Arrive.Start, true),
+
+    /** По уведомлению внутри приложения (ПЛАН-(ВУ) §4): чат встаёт звеном поверх того, что открыто, — «назад» ведёт сюда же. */
+    InApp("inapp", Arrive.Start, true),
     Link("link", Arrive.Point, true),
     Pointer("pointer", Arrive.Start, false),
     Call("call", Arrive.Point, true),

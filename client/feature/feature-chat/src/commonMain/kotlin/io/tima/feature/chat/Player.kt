@@ -215,6 +215,7 @@ fun PlayerWindow(
     onEvent: (what: PlayerEvent, detail: String) -> Unit = { _, _ -> },
     ports: PlayerPorts = PlayerPorts(),
 ) {
+    io.tima.core.ui.HoldsScreen()
     val title = request.title.ifBlank { MediaLinks.hostOf(request.url).orEmpty() }
     val screen = remember(request) { PlayerScreen() }
     MediaWindow(title = title, onClose = { if (screen.active) screen.exit() else onClose() }) {

@@ -173,6 +173,21 @@ class EventStreamProtocol {
              */
             val reply: Boolean = false,
             val kind: String = "channel",
+            /** Текст — есть у комментария под своей записью; у ответа его в событии нет. */
+            val text: String = "",
+            /** Когда принял сервер, мс; 0 — не сказал. */
+            val atMs: Long = 0,
+        ) : Decision
+
+        /**
+         * Сущность ответила в переписке «сущность — человек» (кадр `entity.thread`, сторона `entity`): «Общение → Ответы».
+         * Автора из команды сервер не называет, текста в событии нет.
+         */
+        data class ThreadAnswered(
+            val kind: String,
+            val entityId: String,
+            val messageId: Long,
+            val eventId: Long?,
         ) : Decision
 
         /**
@@ -879,7 +894,20 @@ class EventStreamProtocol {
                         commentId = json["comment_id"]?.jsonPrimitive?.longOrNull ?: 0,
                         authorId = json.string("author_id") ?: "",
                         eventId = eventId,
+                        text = json.string("text").orEmpty(),
+                        atMs = json["created_at_unix_ms"]?.jsonPrimitive?.longOrNull ?: 0,
                     )
+                }
+            }
+
+            "entity.thread" -> {
+                val entityId = json.string("entity_id")
+                val kind = json.string("entity_kind")
+                when {
+                    entityId == null || kind == null -> Decision.Skip("entity.thread без обязательных полей", eventId)
+                    // Обращение человека к сущности — её команде целиком, а не кому-то лично: «Управление → Обращения».
+                    json.string("side") != "entity" -> Decision.Skip("обращение к сущности — команде", eventId)
+                    else -> Decision.ThreadAnswered(kind, entityId, json["message_id"]?.jsonPrimitive?.longOrNull ?: 0, eventId)
                 }
             }
 
@@ -897,6 +925,7 @@ class EventStreamProtocol {
                         eventId = eventId,
                         reply = true,
                         kind = json.string("kind") ?: "channel",
+                        atMs = json["created_at_unix_ms"]?.jsonPrimitive?.longOrNull ?: 0,
                     )
                 }
             }

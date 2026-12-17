@@ -38,7 +38,7 @@ class DesktopNotifier(private val icon: TrayIcon?) : Notifier {
             NoticeKind.Call -> TrayIcon.MessageType.WARNING
             NoticeKind.Message -> TrayIcon.MessageType.INFO
         }
-        runCatching { tray.displayMessage(title, notice.what, kind) }
+        if (notice.popup) runCatching { tray.displayMessage(title, notice.what, kind) }
             .onFailure { Journal.trouble(LogCode.PERM_DENIED, "уведомление не показано", "почему" to it.message.orEmpty()) }
         // Звук — тем же выбором, что на телефоне (ВЗ6): мелодия по кругу до снятия
         // строки звонка, звук сообщения — один раз.

@@ -1,0 +1,153 @@
+package io.tima.shared
+
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import io.tima.core.diag.Journal
+import io.tima.core.diag.LogCode
+import io.tima.core.network.ServerClock
+import io.tima.core.ui.HeaderEdges
+import io.tima.core.ui.Tima
+import io.tima.core.ui.words
+import io.tima.core.words.Words
+import io.tima.domain.chat.InAppKind
+import io.tima.domain.chat.InAppMove
+import io.tima.domain.chat.InAppNotice
+import io.tima.domain.chat.InAppNotices
+import io.tima.domain.chat.InAppSettings
+import io.tima.domain.chat.MediaSummary
+import io.tima.feature.shell.InsideCard
+import io.tima.feature.shell.InsideDrop
+import io.tima.feature.shell.InsideItem
+import io.tima.feature.shell.InsideNotice
+import io.tima.feature.shell.InsideSign
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+/**
+ * Уведомления внутри приложения на экране — ПЛАН-(ВУ) §3, §4: говорит правилам ([InAppNotices]), где человек и занят ли
+ * экран, а из их состояния собирает то, что рисуют эмблема и карточка.
+ *
+ * @param place ключи места ([insidePlace]); @param move каким был последний переход.
+ * @param busy экран занят: новое ждёт, показанное прячется и вернётся.
+ * @return что рисовать; `null` — нечего.
+ */
+@Composable
+internal fun rememberInside(
+    inside: InAppNotices,
+    look: InAppSettings,
+    place: Set<String>,
+    move: () -> InAppMove,
+    busy: Boolean,
+    picture: (InAppNotice) -> String?,
+    onOpen: (InAppNotice) -> Unit,
+): InsideNotice? {
+    val state by inside.state.collectAsState()
+    LaunchedEffect(inside, place) { inside.moved(place, move()) }
+    LaunchedEffect(inside, busy) { inside.busy(busy) }
+    // Ждущее — когда кончатся 10 секунд или освободится экран.
+    LaunchedEffect(inside, state.waiting.isNotEmpty(), state.busy, state.banUntilMs) {
+        if (state.busy) return@LaunchedEffect
+        while (inside.state.value.waiting.isNotEmpty()) {
+            delay((state.banUntilMs - ServerClock.now()).coerceIn(0, InAppNotices.BAN_MS))
+            val n = inside.tick()
+            if (n > 0) Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to "показано то, что ждало", "сколько" to n) else delay(TICK_MS)
+        }
+    }
+    var spinning by remember { mutableStateOf(false) }
+    LaunchedEffect(state.spinUntilMs) {
+        val left = state.spinUntilMs - ServerClock.now()
+        spinning = left > 0
+        if (left > 0) {
+            delay(left)
+            spinning = false
+        }
+    }
+    if (!look.on || busy || state.busy || state.shown.isEmpty()) return null
+    val words = Tima.words
+    return InsideNotice(
+        items = state.shown.map { (n, _) ->
+            val missed = n.kind == InAppKind.Missed
+            InsideItem(
+                key = n.key,
+                sign = when (n.kind) {
+                    InAppKind.Message -> InsideSign.Letter
+                    InAppKind.Missed -> InsideSign.Missed
+                    InAppKind.Reply -> InsideSign.Reply
+                },
+                title = listOfNotNull(n.name, n.place?.takeIf { it.isNotBlank() && it != n.name }).joinToString(" · "),
+                // Пропущенный назван и в режиме «только имя»: иначе не понять, что случилось.
+                text = if (missed) words.call.missedCall else insideText(n.text, words).takeIf { look.showText },
+                letters = lettersOf(n.name),
+                picture = picture(n),
+                time = if (n.atMs > 0) sociumTime(n.atMs) else "",
+                alarm = missed,
+            )
+        },
+        oneFace = state.onlyFrom != null,
+        open = state.open,
+        twoLines = look.twoLines,
+        spinning = spinning,
+        onToggle = {
+            Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to if (state.open) "свёрнуто" else "раскрыто", "сколько" to state.shown.size)
+            inside.toggle()
+        },
+        onClose = {
+            Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to "закрыто", "сколько" to state.shown.size, "дальше" to look.after.wire)
+            inside.close()
+        },
+        onOpen = { key -> state.shown.firstOrNull { it.notice.key == key }?.let { onOpen(it.notice) } },
+    )
+}
+
+private const val TICK_MS = 200L
+
+/** Текст карточки — одной строкой; без текста — теми же словами, что в списке чатов: «Фото», «Голосовое 0:12». */
+internal fun insideText(text: String?, words: Words): String? {
+    if (text == null) return null
+    if (io.tima.feature.chat.CallInviteLink.groupOf(text) != null) return "🔊 " + words.groupCall.title
+    MediaSummary.parse(text)?.let { (kind, count, name) -> return words.chat.mediaSummary(kind.name, count, name) }
+    return text.replace('\n', ' ').trim().ifBlank { null }
+}
+
+/**
+ * Место карточки: под шапкой подокна и закреплённым ([sub]) — поверх содержимого, ленту не двигая; в основном окне —
+ * только раскрытый список из-под шапки. Не выше половины экрана (решение 7). Нажатие мимо раскрытого — свернуть.
+ */
+@Composable
+internal fun InsideHost(n: InsideNotice?, edges: HeaderEdges, sub: Boolean, onFold: () -> Unit) {
+    var here by remember { mutableStateOf(Rect.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { here = it.boundsInWindow() }) {
+        if (n == null || here.isEmpty || (!sub && !n.open)) return@Box
+        // Подокно без своей шапки — под верхним краем.
+        val rect = (if (sub) edges.sub else edges.window) ?: Rect(here.left, here.top, here.right, here.top)
+        if (n.open) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onFold() } })
+        with(LocalDensity.current) {
+            val at = Modifier
+                .offset { IntOffset((rect.left - here.left).roundToInt() + SIDE.roundToPx(), (rect.bottom - here.top).roundToInt() + GAP.roundToPx()) }
+                .width(rect.width.toDp() - SIDE * 2)
+            val half = here.height.toDp() / 2
+            if (sub) InsideCard(n, half, at) else InsideDrop(n, half, at)
+        }
+    }
+}
+
+private val SIDE = 8.dp
+private val GAP = 6.dp

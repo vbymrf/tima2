@@ -473,6 +473,8 @@ fun Root(
           )
       }
       val mediaCardMemo = remember { mutableMapOf<String, io.tima.feature.chat.MediaCard?>() }
+      // Экран занят целиком — фото, видео, запись голосового: уведомления внутри приложения ждут (ПЛАН-(ВУ) решение 14).
+      val screenHold = remember { io.tima.core.ui.ScreenHold() }
       val mediaActions = remember(audioHub) {
           io.tima.feature.chat.MediaActions(
               card = { url ->
@@ -490,6 +492,7 @@ fun Root(
           io.tima.core.ui.LocalSketch provides sketch,
           LocalPictureSource provides pictureSource,
           io.tima.feature.chat.LocalMediaActions provides mediaActions,
+          io.tima.core.ui.LocalScreenHold provides screenHold,
       ) {
         // Ссылки из сообщений — через окно «Перейти по ссылке?» с доменом (заказчик 2026-10-19): одно на приложение.
         // Окно файла по ссылке «Облака»: начало файла и файл целиком — безопасным загрузчиком карточек (2026-10-24).
@@ -3600,7 +3603,48 @@ private fun App(
     // Смотрит ли человек на приложение (заказчик 2026-10-20): окно на экране, замка нет, окно звонка
     // не открыто. Отсюда «прочитано» и снятие уведомлений — [rememberSeen].
     val windowUp by assembled.notices.shown.collectAsState()
-    val looking = windowUp && !(locked && pin != null && lockWho != null && !callHost.active) && window != Window.Call
+    val behindLock = locked && pin != null && lockWho != null && !callHost.active
+    val looking = windowUp && !behindLock && window != Window.Call
+    val seenAfter by remember { environment.settings.all().map { InsideKeys.seenSeconds(it) * 1_000L }.distinctUntilChanged() }
+        .collectAsState(InsideKeys.SEEN_DEFAULT * 1_000L)
+    // Уведомления внутри приложения (ПЛАН-(ВУ)): эмблема в шапке окна, карточка под шапкой подокна.
+    val insideLook by remember { environment.settings.all().map { InsideKeys.settings(it) }.distinctUntilChanged() }
+        .collectAsState(io.tima.domain.chat.InAppSettings())
+    val headerEdges = remember { io.tima.core.ui.HeaderEdges() }
+    val insideNow = rememberInside(
+        inside = assembled.inside,
+        look = insideLook,
+        place = insidePlace(window, where),
+        move = { navigator.lastMove },
+        busy = !looking || innerPopups.top != null || io.tima.core.ui.LocalScreenHold.current?.held == true,
+        picture = { n -> people.picture(n.who) ?: entityAvatars[n.who]?.let { "tima-media://$it" } },
+        onOpen = { n ->
+            Journal.note(LogCode.NAV, "внутри приложения: открыто", "вид" to n.kind.name)
+            assembled.inside.taken(n.key)
+            when (val t = n.target) {
+                // Чат — поверх открытого: «назад» ведёт туда, откуда ушли, и список уведомлений там на месте.
+                is io.tima.domain.chat.InAppTarget.Chat -> navigator.open(Where.Chat(t.chatId, null), Via.InApp)
+                io.tima.domain.chat.InAppTarget.Calls -> {
+                    navigator.enter(Window.Phone, Via.InApp)
+                    windowTabs.choose(Window.Phone, WindowTab.Calls)
+                }
+                is io.tima.domain.chat.InAppTarget.Comment -> {
+                    commentsTop = CommentsTop(
+                        kind = t.kind, entityId = t.entityId, postId = t.postId, title = n.place.orEmpty(),
+                        reactions = io.tima.domain.chat.Reactions(), vote = null, count = 0, closed = false, known = false,
+                    )
+                    navigator.open(
+                        Where.Comments(t.entityId, t.postId, kind = t.kind, fromShowcase = t.kind != "channel", focus = t.commentId, focusThread = t.thread),
+                        Via.InApp,
+                    )
+                }
+                is io.tima.domain.chat.InAppTarget.Thread -> navigator.open(Where.Thread(t.kind, t.entityId, t.title), Via.InApp)
+            }
+        },
+    )
+    LaunchedEffect(insideNow?.items?.size) {
+        assembled.inside.state.value.shown.map { it.notice.who }.filter { ':' !in it }.distinct().takeIf { it.isNotEmpty() }?.let { people.want(it) }
+    }
     // Свои ссылки (ПЛАН-(СЦ) СЦ2): карточка приглашения — подокно «Принять / Отказаться», ссылка на сущность — её
     // страница: группа своя — переписка, чужая — «Описание»; сообщество — его страница.
     fun openEntity(kind: io.tima.domain.chat.EntityKind, id: String) {
@@ -3755,6 +3799,9 @@ private fun App(
         io.tima.feature.chat.LocalTimaLink provides timaLink,
         io.tima.feature.chat.LocalEntityCard provides entityCard,
         LocalLooking provides looking,
+        LocalSeenAfterMs provides seenAfter,
+        io.tima.core.ui.LocalHeaderEdges provides headerEdges,
+        io.tima.core.ui.LocalHeaderEmblem provides insideNow?.let { n -> { io.tima.feature.shell.InsideHeaderEmblem(n) } },
         LocalActiveCall provides activeCall.takeIf { callHost.active && window != Window.Call },
         // Панель перехода (ПЛАН-(ВО) ВО2): показана по умолчанию (Р2); скрыта настройкой — пузыри в шапке (ВО3).
         // Подсказка к панели — пока не закрыли (ВО8): «Понятно» и «Настройки» помечают её показанной.
@@ -5029,7 +5076,7 @@ private fun App(
                         }
                         runCatching { environment.settings.put(key, newest.toString()) }
                     }
-                    // Число канала гаснет, когда его ленту увидели (заказчик 2026-11-30, «1а#»): 3 с на экране, как у группы.
+                    // Число канала гаснет, когда его ленту увидели (заказчик 2026-11-30, «1а#»): столько же на экране, как у группы.
                     // Пока лента на экране — новое в ней не уведомляет, а пришедшая запись подгружается в ленту.
                     val feedSeen = rememberSeen(current.channelId)
                     DisposableEffect(current.channelId, feedSeen) {
@@ -7344,6 +7391,8 @@ private fun App(
             }
         },
     )
+    // Уведомление внутри приложения — поверх содержимого, но под часами и замком (ПЛАН-(ВУ) §4).
+    InsideHost(insideNow, headerEdges, sub = where != Where.Nothing, onFold = { assembled.inside.fold() })
     // Часы — пока строится окно, в которое перешли (Э4).
     HourglassLayer(windowAwaited)
     // Замок пин-кода (ПЛАН-(ПН)) — поверх всего, но не поверх звонка: входящий принимается без

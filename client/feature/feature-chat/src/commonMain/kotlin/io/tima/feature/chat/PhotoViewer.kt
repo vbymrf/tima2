@@ -158,6 +158,7 @@ fun PhotoViewer(
         onClose()
         return
     }
+    io.tima.core.ui.HoldsScreen()
     val colors = Tima.colors
     val w = Tima.words.chat
     // Листание пропускает фото, которого нет: удалённое у почтальона, ждущее Wi-Fi, не загрузившееся

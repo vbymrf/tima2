@@ -315,6 +315,7 @@ object VoiceTags {
  */
 @Composable
 internal fun VoiceArea(voice: VoiceInput, onClose: () -> Unit) {
+    io.tima.core.ui.HoldsScreen()
     val colors = Tima.colors
     val words = Tima.words.chat
     val scope = rememberCoroutineScope()

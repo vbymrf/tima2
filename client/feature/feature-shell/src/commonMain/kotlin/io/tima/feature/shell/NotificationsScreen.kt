@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import io.tima.core.ui.TimaType
 import io.tima.core.ui.Caption
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.height
@@ -69,6 +70,10 @@ fun NotificationsScreen(
     quiet: QuietRow? = null,
     /** Экономичный режим канала (заказчик 2026-10-06). `null` — строки нет. */
     economy: EconomyRow? = null,
+    /** «Прочитано — через» (заказчик 2026-12-17). `null` — строки нет. */
+    seen: SeenRow? = null,
+    /** Уведомления внутри приложения (ПЛАН-(ВУ) §5). `null` — строк нет. */
+    inside: InsideRow? = null,
     /**
      * «Отключённые» (ПЛАН-(ОУ) 3.5): у чего уведомления отключены — `(ключ, название)`; нажатие
      * «Включить» возвращает. Пусто — раздела нет.
@@ -104,7 +109,15 @@ fun NotificationsScreen(
                 }
             }
 
-            // Ниже «Звуков» (заказчик 2026-10-01): что видно и когда не показывать.
+            // «Не беспокоить» и «Экономичный режим» — своим разделом, выше показа (заказчик 2026-12-17).
+            if (quiet != null || economy != null || seen != null) {
+                SectionTitle(words.modesTitle)
+                quiet?.let { QuietSetting(it) }
+                economy?.let { EconomySetting(it) }
+                seen?.let { SeenSetting(it) }
+            }
+
+            // Ниже «Звуков» и «Режимов» (заказчик 2026-10-01, 2026-12-17): что видно — в шторке и внутри приложения.
             SectionTitle(words.noticesShow)
             // Что видно в уведомлении — сведение, а не выбор: строка без стрелки.
             // Сказано до нажатия, а не после: текст сообщения не показывается никогда, и
@@ -117,8 +130,7 @@ fun NotificationsScreen(
                     Tertiary(words.noticesNoText)
                 },
             )
-            quiet?.let { QuietSetting(it) }
-            economy?.let { EconomySetting(it) }
+            inside?.let { InsideSettings(it) }
 
             if (muted.isNotEmpty()) {
                 SectionTitle(words.mutedTitle)
@@ -465,7 +477,7 @@ private fun SoundChoice(label: String, about: String, on: Boolean, onClick: () -
         left = { RadioMark(on) },
         middle = {
             Caption(label, fontSize = TimaType.sz4, weight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 2)
-            Tertiary(about)
+            if (about.isNotEmpty()) Tertiary(about)
         },
     )
 }
@@ -540,6 +552,124 @@ private fun QuietSetting(row: QuietRow) {
             QuietCheck(words.quietMessages, words.quietMessagesAbout, row.messages) { row.onChange(row.copy(messages = it)) }
         }
     }
+}
+
+/** «Прочитано — через»: сколько секунд смотреть, из [choices]. */
+data class SeenRow(val seconds: Int, val choices: List<Int>, val onChange: (Int) -> Unit)
+
+/** Что делать с новым после закрытия уведомления внутри приложения (ПЛАН-(ВУ) решение 11). */
+enum class InsideAfter { Ten, Chat, App }
+
+/** Настройки уведомлений внутри приложения: новое значение — целиком. */
+data class InsideRow(
+    val on: Boolean,
+    val twoLines: Boolean,
+    val showText: Boolean,
+    val replies: Boolean,
+    val after: InsideAfter,
+    val onChange: (InsideRow) -> Unit,
+)
+
+/** Метки строк — учёт `СЦЕНАРИИ-ПО-ОКНАМ.md`. */
+object NoticeSettingTags {
+    const val SEEN = "notices:seen"
+    const val INSIDE = "notices:inside"
+    const val LINES = "notices:inside.lines"
+    const val TEXT = "notices:inside.text"
+    const val REPLIES = "notices:inside.replies"
+    const val AFTER = "notices:inside.after"
+}
+
+/** Настройка строкой с раскрытием: справа — что выбрано, нажатие раскрывает [choices]: «название, пояснение, выбрано, выбрать». */
+@Composable
+private fun ChoiceSetting(tag: String, glyph: String, title: String, about: String, current: String, choices: List<Choice>) {
+    var open by remember(tag) { mutableStateOf(false) }
+    ListLine(
+        modifier = Modifier.testTag(tag),
+        onClick = { open = !open },
+        left = { Name(glyph) },
+        right = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+                Secondary(current, lineOne = true)
+                io.tima.core.ui.ExpandMark(open)
+            }
+        },
+        middle = {
+            Caption(title, fontSize = TimaType.sz4, weight = FontWeight.Bold, maxLines = 2)
+            Tertiary(about)
+        },
+    )
+    if (!open) return
+    Column(Modifier.fillMaxWidth().background(Tima.colors.softAccent)) {
+        choices.forEachIndexed { i, c ->
+            Box(Modifier.testTag("$tag.$i")) {
+                SoundChoice(c.label, c.about, c.on) {
+                    c.pick()
+                    open = false
+                }
+            }
+        }
+    }
+}
+
+private class Choice(val label: String, val about: String, val on: Boolean, val pick: () -> Unit)
+
+@Composable
+private fun SeenSetting(row: SeenRow) {
+    val words = Tima.words.settings2
+    ChoiceSetting(
+        NoticeSettingTags.SEEN, "✅", words.seenAfterTitle, words.seenAfterAbout, words.seenAfterOf(row.seconds),
+        row.choices.map { s -> Choice(words.seenAfterOf(s), "", s == row.seconds) { row.onChange(s) } },
+    )
+}
+
+/** Выключено — остальных строк нет: настраивать нечего. */
+@Composable
+private fun InsideSettings(row: InsideRow) {
+    val words = Tima.words.settings2
+    ChoiceSetting(
+        NoticeSettingTags.INSIDE, "📲", words.insideTitle, words.insideAbout, if (row.on) words.insideOn else words.insideOff,
+        listOf(
+            Choice(words.insideOn, "", row.on) { row.onChange(row.copy(on = true)) },
+            Choice(words.insideOff, "", !row.on) { row.onChange(row.copy(on = false)) },
+        ),
+    )
+    if (!row.on) return
+    ChoiceSetting(
+        NoticeSettingTags.LINES, "☰", words.insideLines, words.insideLinesAbout, if (row.twoLines) words.insideLinesTwo else words.insideLinesOne,
+        listOf(
+            Choice(words.insideLinesTwo, "", row.twoLines) { row.onChange(row.copy(twoLines = true)) },
+            Choice(words.insideLinesOne, "", !row.twoLines) { row.onChange(row.copy(twoLines = false)) },
+        ),
+    )
+    ChoiceSetting(
+        NoticeSettingTags.TEXT, "👁", words.insideSeen, words.insideSeenAbout, if (row.showText) words.insideSeenText else words.insideSeenName,
+        listOf(
+            Choice(words.insideSeenText, "", row.showText) { row.onChange(row.copy(showText = true)) },
+            Choice(words.insideSeenName, "", !row.showText) { row.onChange(row.copy(showText = false)) },
+        ),
+    )
+    ChoiceSetting(
+        NoticeSettingTags.REPLIES, "💬", words.insideReplies, words.insideRepliesAbout, if (row.replies) words.insideOn else words.insideOff,
+        listOf(
+            Choice(words.insideOn, "", row.replies) { row.onChange(row.copy(replies = true)) },
+            Choice(words.insideOff, "", !row.replies) { row.onChange(row.copy(replies = false)) },
+        ),
+    )
+    fun after(to: InsideAfter) = { row.onChange(row.copy(after = to)) }
+    ChoiceSetting(
+        NoticeSettingTags.AFTER, "✕", words.insideAfter, words.insideAfterAbout,
+        when (row.after) {
+            InsideAfter.Ten -> words.insideAfterTen
+            InsideAfter.Chat -> words.insideAfterChat
+            InsideAfter.App -> words.insideAfterApp
+        },
+        listOf(
+            Choice(words.insideAfterTen, "", row.after == InsideAfter.Ten, after(InsideAfter.Ten)),
+            Choice(words.insideAfterChat, words.insideAfterChatAbout, row.after == InsideAfter.Chat, after(InsideAfter.Chat)),
+            Choice(words.insideAfterApp, words.insideAfterAppAbout, row.after == InsideAfter.App, after(InsideAfter.App)),
+        ),
+    )
 }
 
 /** Экономичный режим — строкой с раскрытием, как тихие часы. */

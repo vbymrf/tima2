@@ -1,0 +1,140 @@
+package io.tima.shared
+
+import io.tima.core.diag.Journal
+import io.tima.core.diag.LogCode
+import io.tima.core.network.EventStreamProtocol
+import io.tima.domain.chat.EntityKind
+import io.tima.domain.chat.InAppAfter
+import io.tima.domain.chat.InAppKind
+import io.tima.domain.chat.InAppNotice
+import io.tima.domain.chat.InAppNotices
+import io.tima.domain.chat.InAppSettings
+import io.tima.domain.chat.InAppTarget
+import io.tima.feature.shell.Window
+
+/**
+ * Настройки уведомлений внутри приложения и «прочитано — через» (ПЛАН-(ВУ) §5, заказчик 2026-12-17). Лежат в настройках
+ * устройства и между устройствами не ходят: у каждого свои уведомления (решение 17).
+ */
+internal object InsideKeys {
+    const val ON = "notice.inside.on"
+    const val LINES = "notice.inside.lines"
+    const val TEXT = "notice.inside.text"
+    const val REPLIES = "notice.inside.replies"
+    const val AFTER = "notice.inside.after"
+
+    /** Сколько секунд смотреть, чтобы считалось «прочитано»; нет записи — [SEEN_DEFAULT]. */
+    const val SEEN = "read.after.seconds"
+
+    /** По умолчанию — секунда (заказчик 2026-12-17; с 2026-10-20 было 3 без выбора). */
+    const val SEEN_DEFAULT = 1
+    val SEEN_CHOICES = listOf(1, 2, 3, 5)
+
+    fun settings(all: Map<String, String>) = InAppSettings(
+        on = all[ON] != "0",
+        twoLines = all[LINES] != "1",
+        showText = all[TEXT] != "0",
+        replies = all[REPLIES] == "1",
+        after = InAppAfter.of(all[AFTER]),
+    )
+
+    fun seenSeconds(all: Map<String, String>): Int = all[SEEN]?.toIntOrNull()?.takeIf { it in SEEN_CHOICES } ?: SEEN_DEFAULT
+}
+
+/**
+ * Ключи места, где сейчас человек, — для [InAppNotices.moved]: по ним видно, перешли ли вообще и не видно ли сообщение
+ * и без карточки. Прокрутка к сообщению в том же чате — не переход.
+ */
+internal fun insidePlace(window: Window, where: Where): Set<String> = setOf(
+    when (where) {
+        Where.Nothing -> windowPlace(window)
+        is Where.Chat -> InAppNotices.chatKey(where.chatId)
+        is Where.ChannelFeed -> "channel:${where.channelId}"
+        is Where.Comments -> commentsPlace(where.kind, where.channelId, where.postId)
+        is Where.EntityReplies -> "replies:${where.kind}:${where.id}"
+        is Where.Thread -> if (where.userId.isEmpty()) threadPlace(where.kind, where.id) else "appeal:${where.kind}:${where.id}:${where.userId}"
+        is Where.Showcase -> "showcase:${where.kind}:${where.id}"
+        is Where.Settings -> "settings"
+        else -> where.toString()
+    },
+)
+
+private fun windowPlace(window: Window) = InAppNotices.windowKey(window.name.lowercase())
+private fun commentsPlace(kind: String, entityId: String, postId: Long) = "comments:$kind:$entityId:$postId"
+private fun threadPlace(kind: String, entityId: String) = "thread:$kind:$entityId"
+
+/** Личное и пропущенный видно и без карточки в окне «Телефон»; личное — ещё и в самом чате. */
+internal fun insideMessage(chatId: String, messageId: Long, who: String, name: String, text: String?, atMs: Long) = InAppNotice(
+    key = InAppNotices.messageKey(chatId, messageId), kind = InAppKind.Message, chat = InAppNotices.chatKey(chatId), who = who, name = name, atMs = atMs,
+    target = InAppTarget.Chat(chatId, messageId), seenAt = setOf(windowPlace(Window.Phone), InAppNotices.chatKey(chatId)), text = text,
+)
+
+internal fun insideMissed(callId: String, who: String, name: String, atMs: Long) = InAppNotice(
+    key = missedKey(callId), kind = InAppKind.Missed, chat = "call:$who", who = who, name = name, atMs = atMs,
+    target = InAppTarget.Calls, seenAt = setOf(windowPlace(Window.Phone)),
+)
+
+internal fun missedKey(callId: String) = "call/$callId"
+
+/**
+ * Ответы человеку (ПЛАН-(ВУ) ВУ6): на его комментарий, под его записью, от сущности. В самом событии текста ответа нет —
+ * кроме `channel.comment`, — поэтому он берётся отдельным запросом, тем же, что у «Общение → Ответы».
+ *
+ * Выключено в настройках — запросов нет вовсе.
+ */
+internal class InsideReplies(
+    private val network: Network,
+    private val inside: InAppNotices,
+    private val enabled: () -> Boolean,
+    private val mayShow: suspend (kind: String, entityId: String, authorId: String) -> Boolean,
+    private val nameOf: suspend (String) -> String,
+) {
+    private val titles = mutableMapOf<String, String>()
+
+    suspend fun comment(d: EventStreamProtocol.Decision.CommentArrived) {
+        if (!enabled() || !mayShow(d.kind, d.channelId, d.authorId)) return
+        // Ответ на комментарий — за текстом и номером вложения; комментарий под своей записью уже с текстом.
+        val row = if (d.reply) network.threads.commentReplies(limit = RECENT)?.firstOrNull { it.kind == d.kind && it.commentId == d.commentId } else null
+        show(
+            InAppNotice(
+                key = "comment/${d.kind}/${d.channelId}/${d.commentId}", kind = InAppKind.Reply, chat = "reply:${d.kind}:${d.channelId}",
+                who = d.authorId, name = nameOf(d.authorId), place = titleOf(d.kind, d.channelId),
+                text = (row?.text ?: d.text).ifBlank { null }, atMs = row?.atMs ?: d.atMs,
+                target = InAppTarget.Comment(d.kind, d.channelId, d.postId, d.commentId, row?.threadCommentId ?: 0),
+                seenAt = setOf(windowPlace(Window.Activity), commentsPlace(d.kind, d.channelId, d.postId), "replies:${d.kind}:${d.channelId}"),
+            ),
+        )
+    }
+
+    /** Ответила сущность — канал, группа, сообщество: имя её, автора из команды сервер не называет. */
+    suspend fun thread(d: EventStreamProtocol.Decision.ThreadAnswered) {
+        if (!enabled() || !mayShow(d.kind, d.entityId, "")) return
+        val row = network.threads.mine()?.firstOrNull { it.kind.wire == d.kind && it.entityId == d.entityId }
+        val title = row?.title?.ifBlank { null } ?: titleOf(d.kind, d.entityId).orEmpty()
+        show(
+            InAppNotice(
+                key = "thread/${d.kind}/${d.entityId}/${d.messageId}", kind = InAppKind.Reply, chat = threadPlace(d.kind, d.entityId),
+                who = "${d.kind}:${d.entityId}", name = title, text = row?.preview?.ifBlank { null }, atMs = row?.lastAtMs ?: 0,
+                target = InAppTarget.Thread(d.kind, d.entityId, title),
+                seenAt = setOf(windowPlace(Window.Activity), threadPlace(d.kind, d.entityId)),
+            ),
+        )
+    }
+
+    private fun show(n: InAppNotice) = noteInside(n, inside.arrive(n))
+
+    private suspend fun titleOf(kind: String, id: String): String? {
+        titles["$kind:$id"]?.let { return it }
+        val entity = EntityKind.fromWire(kind) ?: return null
+        return runCatching { network.invites.titles(entity, listOf(id)) }.getOrNull()?.get(id)?.also { titles["$kind:$id"] = it }
+    }
+
+    private companion object {
+        /** Ответ, о котором событие, — среди последних: просить двести ради одного незачем. */
+        const val RECENT = 20
+    }
+}
+
+/** Одна строка журнала на каждое пришедшее: что с ним сделали. Ни текста, ни имени (ПЛАН-(ВУ) §11). */
+internal fun noteInside(n: InAppNotice, out: io.tima.domain.chat.InAppOutcome) =
+    Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to out.word, "вид" to n.kind.name, "чей" to n.chat.substringAfter(':').take(8))

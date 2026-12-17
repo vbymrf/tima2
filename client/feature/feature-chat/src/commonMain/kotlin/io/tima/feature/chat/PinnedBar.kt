@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.tima.core.ui.Caption
+import io.tima.core.ui.headerEdge
 import io.tima.core.ui.IconButton
 import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaSpacing
@@ -53,7 +54,7 @@ fun PinnedGroupBar(count: Int, title: String, onOpen: () -> Unit) {
     val colors = Tima.colors
     val w = Tima.words.socium
     Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(colors.functional).clickable(onClick = onOpen)
+        modifier = Modifier.headerEdge().fillMaxWidth().height(IntrinsicSize.Min).background(colors.functional).clickable(onClick = onOpen)
             .testTag(PinTags.GROUP_BAR)
             .padding(start = TimaSpacing.about4, end = TimaSpacing.about4, top = TimaSpacing.about1, bottom = TimaSpacing.about1),
         horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
@@ -178,6 +179,7 @@ fun PinnedBar(text: String?, onOpen: () -> Unit, onUnpin: (() -> Unit)?) {
     val w = Tima.words.showcase
     Row(
         modifier = Modifier
+            .headerEdge()
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .background(colors.functional)

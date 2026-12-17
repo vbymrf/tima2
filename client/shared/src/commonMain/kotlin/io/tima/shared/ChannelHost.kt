@@ -85,7 +85,11 @@ object ChannelHost {
         val deviceId = assembled.session.deviceId
         if (heldDevice != deviceId || job?.isActive != true) {
             job?.cancel()
+            // Окно могло показаться раньше, чем собрался состав: `onStart` приходит до входа. Прежний аккаунт — ушёл.
+            heldDevice?.takeIf { it != deviceId }?.let { assemblies[it]?.inside?.visible(false) }
             heldDevice = deviceId
+            assembled.inside.visible(windowUp)
+            assembled.notices.windowFront = windowInFront
             Journal.note(LogCode.NET_CHANNEL, "канал взят процессом, а не окном")
             job = scope.launch {
                 // Перекличку берём из настройки до подъёма канала: держать его может и служба
@@ -134,9 +138,23 @@ object ChannelHost {
      * (ПЛАН-(ОП): «в сети» значит приложение на экране, а не «есть связь»).
      */
     fun windowVisible(visible: Boolean) {
+        windowUp = visible
         notices()?.windowVisible(visible)
         lock.hold { heldDevice?.let { assemblies[it]?.liveStates } }?.visible(visible)
     }
+
+    /** На экране ли окно прямо сейчас — для состава, который соберётся позже: служба поднимает канал и без окна. */
+    @kotlin.concurrent.Volatile
+    private var windowUp: Boolean = false
+
+    /** Окно впереди остальных (ПК): подсказку Windows о личном заменяет карточка внутри (ПЛАН-(ВУ) ВУ-В3, 3а). */
+    fun windowFront(front: Boolean) {
+        windowInFront = front
+        notices()?.windowFront = front
+    }
+
+    @kotlin.concurrent.Volatile
+    private var windowInFront: Boolean = false
 
     /**
      * Отклонить звонок **без окна** — «Отклонить» в строке уведомления (ВЗ2).

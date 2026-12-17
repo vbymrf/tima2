@@ -15,6 +15,7 @@ import io.tima.core.words.Words
 import io.tima.domain.chat.BookEntry
 import io.tima.domain.chat.BookList
 import io.tima.domain.chat.ChatPerson
+import io.tima.domain.chat.InAppNotices
 import io.tima.domain.chat.NoticeCounts
 import io.tima.domain.chat.NoticeFrom
 import io.tima.domain.chat.NoticeJournal
@@ -30,6 +31,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** Разобранное сообщение — номер, текст (метка [io.tima.domain.chat.MediaSummary], если без текста) и когда принял сервер. */
+data class OpenedMessage(val id: Long, val text: String?, val atMs: Long)
 
 /**
  * Что заслуживает уведомления — ПЛАН-(У)-УВЕДОМЛЕНИЙ.md, У5…У10, и как оно считается и звучит —
@@ -110,6 +114,8 @@ class Notices(
      * Отключённое не звучит, не попадает в шторку и не считается.
      */
     private val mutedOf: (String, Boolean) -> Boolean = { _, _ -> false },
+    /** Уведомления этой сущности отключены: `(вид, номер)` — для ответов внутри приложения. */
+    private val repliesMuted: (String, String) -> Boolean = { _, _ -> false },
     /** Где снимать уведомления, когда зовут с экрана: база — не на потоке экрана. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     /**
@@ -119,6 +125,11 @@ class Notices(
     private val quiet: suspend () -> QuietHours = { QuietHours() },
     /** Идёт ли звонок — тогда уведомления о сообщениях без звука (заказчик 2026-10-02). */
     private val inCall: () -> Boolean = { CallKeep.anyBusy() },
+    /**
+     * Уведомления внутри приложения (ПЛАН-(ВУ), заказчик 2026-12-17) — **дополнение**: журнал, шторка и числа от них не
+     * зависят. Сюда идёт только то, о чём и так уведомляем: кого молчать, решено здесь. `null` — их нет (проверки).
+     */
+    private val inside: InAppNotices? = null,
 ) {
 
     /**
@@ -235,14 +246,26 @@ class Notices(
      * Не вторая строка и не второй сигнал: два уведомления об одном сообщении человек
      * читает как два сообщения.
      */
-    suspend fun opened(chatId: String, senderId: String) {
+    suspend fun opened(chatId: String, senderId: String, message: OpenedMessage? = null) {
         if (isWatched(chatId) || !shouldNotify(senderId)) return
         val name = nameOf(senderId)
         lock.withLock {
             if (name != null) named[chatId] = name
             if (journal.isActive(NoticeTab.Chats, chatId, NoticeWhat.Message)) showTab(NoticeTab.Chats, alert = false)
         }
+        // Внутри приложения — здесь, а не при приходе конверта: только теперь есть и текст, и имя, которому можно верить.
+        if (inside == null || message == null || mutedOf(chatId, false) || quiet().messagesMuted()) return
+        val n = insideMessage(chatId, message.id, senderId, name ?: words().chat.nameless, message.text, message.atMs)
+        noteInside(n, inside.arrive(n))
     }
+
+    /** Чей это ответ, можно ли о нём сказать внутри приложения: заблокирован, отключено, «Не беспокоить». */
+    internal suspend fun mayShowReply(kind: String, entityId: String, authorId: String): Boolean =
+        authorId != me && (authorId.isEmpty() || entryOf(authorId)?.list != BookList.Blocked) &&
+            !repliesMuted(kind, entityId) && !quiet().messagesMuted()
+
+    /** Как звать человека в карточке: тем же правилом, что в строке шторки; не знаем — «без имени». */
+    internal suspend fun nameForInside(userId: String): String = nameOf(userId) ?: words().chat.nameless
 
     /** Нам звонят — У7. Имя сразу: его утверждает сервер, а не звонящий. */
     suspend fun calling(callId: String, fromUserId: String, video: Boolean = false) {
@@ -300,7 +323,7 @@ class Notices(
      */
     suspend fun missed(callId: String, fromUserId: String, atMs: Long = 0, from: NoticeFrom = NoticeFrom.Live) {
         if (!shouldNotify(fromUserId)) return
-        lock.withLock {
+        val recorded = lock.withLock {
             val at = now()
             val fresh = from == NoticeFrom.Live && (atMs <= 0 || at - atMs <= FRESH_MS)
             val record = NoticeRecord(
@@ -314,18 +337,23 @@ class Notices(
             val wasActive = journal.isActive(NoticeTab.Calls, fromUserId, NoticeWhat.Missed)
             if (!journal.record(record)) {
                 Journal.note(LogCode.NOTICE, "повтор пропущенного отброшен", "звонок" to callId.take(8))
-                return@withLock
+                return@withLock false
             }
             Journal.note(LogCode.CALL, "уведомление о пропущенном", "звонок" to callId.take(8))
             // Имя — только для нового уведомления: повтор строки не меняет, а запрос имени
             // стоит похода на сервер (ПК 2026-09-30 — 218 запросов на повторах, 1а).
             nameOf(fromUserId)?.let { named[fromUserId] = it }
             showTab(NoticeTab.Calls, decide(record, wasActive, fresh), record)
+            true
         }
+        if (inside == null || !recorded || quiet().callsMuted()) return
+        val n = insideMissed(callId, fromUserId, nameForInside(fromUserId), atMs)
+        noteInside(n, inside.arrive(n))
     }
 
     /** Пропущенный просмотрен — на этом или другом устройстве человека (`seen`). */
     fun missedSeen(callId: String) {
+        inside?.missedSeen(missedKey(callId))
         scope.launch {
             lock.withLock {
                 if (journal.clearRef(NoticeWhat.Missed, callId, "seen", now()) > 0) showTab(NoticeTab.Calls, alert = false)
@@ -354,6 +382,7 @@ class Notices(
      * заказчик 2026-09-30): сущностей для просмотра там нет, всё и так увидели.
      */
     fun callsViewed() {
+        inside?.missedSeen()
         scope.launch {
             lock.withLock {
                 val cleared = journal.clearTab(NoticeTab.Calls, "вкладка открыта", now())
@@ -386,6 +415,7 @@ class Notices(
      * Вкладка — та, где сущность есть: личная или группа.
      */
     fun viewed(chatId: String, by: String) {
+        inside?.read(InAppNotices.chatKey(chatId))
         scope.launch {
             lock.withLock {
                 val at = now()
@@ -406,7 +436,15 @@ class Notices(
     fun windowVisible(visible: Boolean) {
         windowShown = visible
         _shown.value = visible
+        inside?.visible(visible)
     }
+
+    /**
+     * Окно впереди — только ПК (ПЛАН-(ВУ) ВУ-В3, 3а): тогда о личном и пропущенном говорит карточка, и подсказка Windows
+     * поверх неё — второй показ того же. Звук остаётся. Окно за другими или карточки выключены — подсказка как была.
+     */
+    @kotlin.concurrent.Volatile
+    var windowFront: Boolean = false
 
     private val _shown = kotlinx.coroutines.flow.MutableStateFlow(true)
 
@@ -616,6 +654,7 @@ class Notices(
                     number = n,
                     // Одна сущность — в неё, несколько — на вкладку (ПЛАН-(МП) М8).
                     open = NoticeTaps.code(tab, one.takeIf { n == 1 }),
+                    popup = !(windowFront && inside?.on == true && (tab == NoticeTab.Chats || tab == NoticeTab.Calls)),
                 ),
             )
             // Перерыв — от настоящего конца сигнала: платформа знает длину, когда играет.

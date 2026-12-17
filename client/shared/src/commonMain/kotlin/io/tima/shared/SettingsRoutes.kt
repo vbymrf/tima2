@@ -510,6 +510,34 @@ internal fun Settings(
                         }
                     }
                 },
+                // «Прочитано — через» и уведомления внутри приложения (заказчик 2026-12-17, ПЛАН-(ВУ) §5) — настройки устройства.
+                seen = run {
+                    val saved by deviceSettings.all().collectAsState(emptyMap())
+                    io.tima.feature.shell.SeenRow(InsideKeys.seenSeconds(saved), InsideKeys.SEEN_CHOICES) { s ->
+                        Journal.note(LogCode.NOTICE, "настройка: прочитано через", "секунд" to s)
+                        scope.launch { deviceSettings.put(InsideKeys.SEEN, s.toString()) }
+                    }
+                },
+                inside = run {
+                    val saved by deviceSettings.all().collectAsState(emptyMap())
+                    val s = InsideKeys.settings(saved)
+                    io.tima.feature.shell.InsideRow(
+                        on = s.on, twoLines = s.twoLines, showText = s.showText, replies = s.replies,
+                        after = io.tima.feature.shell.InsideAfter.valueOf(s.after.name),
+                    ) { r ->
+                        Journal.note(
+                            LogCode.NOTICE, "настройка: внутри приложения", "показывать" to r.on, "строк" to if (r.twoLines) 2 else 1,
+                            "текст" to r.showText, "ответы" to r.replies, "после закрытия" to r.after.name,
+                        )
+                        scope.launch {
+                            deviceSettings.put(InsideKeys.ON, if (r.on) "1" else "0")
+                            deviceSettings.put(InsideKeys.LINES, if (r.twoLines) "2" else "1")
+                            deviceSettings.put(InsideKeys.TEXT, if (r.showText) "1" else "0")
+                            deviceSettings.put(InsideKeys.REPLIES, if (r.replies) "1" else "0")
+                            deviceSettings.put(InsideKeys.AFTER, io.tima.domain.chat.InAppAfter.valueOf(r.after.name).wire)
+                        }
+                    }
+                },
                 // Экономичный режим канала (заказчик 2026-10-06): настройка устройства; смена —
                 // сразу в канал, канал поднимается заново с новой перекличкой.
                 economy = run {
