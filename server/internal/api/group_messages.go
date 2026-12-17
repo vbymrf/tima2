@@ -371,8 +371,9 @@ func postGroupMessage(deps groupsDeps) http.HandlerFunc {
 		}
 		// Правка — не последняя строка в списке (ADR-0045 §5): вершину не поднимает.
 		if req.EditOf == 0 {
-			raiseTops(r.Context(), deps.store, deps.notifier, "group", groupID, topsUsers, messageID, req.CreatedAtUnixMs)
+			// Сначала «вам ответили», потом «в группе новое»: звучит первое пришедшее, и звучать должно личное.
 			tellAddressed(r.Context(), deps, msg, req.Mentions)
+			raiseTops(r.Context(), deps.store, deps.notifier, "group", groupID, topsUsers, messageID, req.CreatedAtUnixMs)
 		}
 
 		// Инвариант ADR-0017 §2: в группе, где в эту эпоху была отправка, последняя версия
