@@ -51,8 +51,13 @@ class HeaderEdges {
 /** `null` — никто не спрашивает: снимки и проверки. */
 val LocalHeaderEdges = compositionLocalOf<HeaderEdges?> { null }
 
-/** Эмблема вместо логотипа в шапке окна; `null` — логотип (ПЛАН-(ВУ) решение 2). */
-val LocalHeaderEmblem = compositionLocalOf<(@Composable () -> Unit)?> { null }
+/**
+ * Что рисовать на месте логотипа в шапке окна (ПЛАН-(ВУ) решение 2): получает сам логотип и решает — он или эмблема.
+ *
+ * Решает **внутри**, а не тот, кто раздаёт: раздаёт корень, и читай он, есть ли что показать, каждый приход и каждый
+ * переход пересобирал бы приложение целиком (2026-12-17).
+ */
+val LocalHeaderEmblem = compositionLocalOf<(@Composable (logo: @Composable () -> Unit) -> Unit)?> { null }
 
 /** Сообщить край этой шапки ([window] — основного окна) или полосы закреплённого. */
 @Composable

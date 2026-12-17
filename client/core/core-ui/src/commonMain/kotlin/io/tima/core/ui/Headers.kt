@@ -92,19 +92,22 @@ fun WindowHeader(
             // Вот это и есть «центрировать текст»: по вертикали, посередине плашки.
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Пришло новое, а мы в другом окне — на месте логотипа эмблема с числом (ПЛАН-(ВУ) решение 2).
-            val emblem = LocalHeaderEmblem.current
-            if (logo != null && emblem != null) emblem() else logo?.let {
+            logo?.let {
                 // Логотип — белый квадрат внутри салатовой плашки. Квадрат, потому
                 // что это «что-то», а не «нажми»; белый, потому что он на зелёном.
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .background(colors.inPlate, RoundedCornerShape(TimaShapes.smallSquare)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Caption(it, fontSize = TimaType.sz4, weight = FontWeight.ExtraBold, color = colors.navigation)
+                val mark: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .background(colors.inPlate, RoundedCornerShape(TimaShapes.smallSquare)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Caption(it, fontSize = TimaType.sz4, weight = FontWeight.ExtraBold, color = colors.navigation)
+                    }
                 }
+                // Пришло новое, а мы в другом окне — на месте логотипа эмблема с числом (ПЛАН-(ВУ) решение 2).
+                val emblem = LocalHeaderEmblem.current
+                if (emblem != null) emblem(mark) else mark()
             }
             Caption(
                 text = title,

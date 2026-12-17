@@ -3607,43 +3607,34 @@ private fun App(
     val looking = windowUp && !behindLock && window != Window.Call
     val seenAfter by remember { environment.settings.all().map { InsideKeys.seenSeconds(it) * 1_000L }.distinctUntilChanged() }
         .collectAsState(InsideKeys.SEEN_DEFAULT * 1_000L)
-    // Уведомления внутри приложения (ПЛАН-(ВУ)): эмблема в шапке окна, карточка под шапкой подокна.
-    val insideLook by remember { environment.settings.all().map { InsideKeys.settings(it) }.distinctUntilChanged() }
-        .collectAsState(io.tima.domain.chat.InAppSettings())
+    // Уведомления внутри приложения (ПЛАН-(ВУ)): эмблема в шапке окна, карточка под шапкой подокна. Корень их состояние
+    // **не читает**: оно меняется на каждом переходе, и всё приложение строилось бы второй раз. Живут в [InsideLayer].
     val headerEdges = remember { io.tima.core.ui.HeaderEdges() }
-    val insideNow = rememberInside(
-        inside = assembled.inside,
-        look = insideLook,
-        place = insidePlace(window, where),
-        move = { navigator.lastMove },
-        busy = !looking || innerPopups.top != null || io.tima.core.ui.LocalScreenHold.current?.held == true,
-        picture = { n -> people.picture(n.who) ?: entityAvatars[n.who]?.let { "tima-media://$it" } },
-        onOpen = { n ->
-            Journal.note(LogCode.NAV, "внутри приложения: открыто", "вид" to n.kind.name)
-            assembled.inside.taken(n.key)
-            when (val t = n.target) {
-                // Чат — поверх открытого: «назад» ведёт туда, откуда ушли, и список уведомлений там на месте.
-                is io.tima.domain.chat.InAppTarget.Chat -> navigator.open(Where.Chat(t.chatId, null), Via.InApp)
-                io.tima.domain.chat.InAppTarget.Calls -> {
-                    navigator.enter(Window.Phone, Via.InApp)
-                    windowTabs.choose(Window.Phone, WindowTab.Calls)
-                }
-                is io.tima.domain.chat.InAppTarget.Comment -> {
-                    commentsTop = CommentsTop(
-                        kind = t.kind, entityId = t.entityId, postId = t.postId, title = n.place.orEmpty(),
-                        reactions = io.tima.domain.chat.Reactions(), vote = null, count = 0, closed = false, known = false,
-                    )
-                    navigator.open(
-                        Where.Comments(t.entityId, t.postId, kind = t.kind, fromShowcase = t.kind != "channel", focus = t.commentId, focusThread = t.thread),
-                        Via.InApp,
-                    )
-                }
-                is io.tima.domain.chat.InAppTarget.Thread -> navigator.open(Where.Thread(t.kind, t.entityId, t.title), Via.InApp)
+    val insideNow = remember { InsideNow() }
+    val insideEmblem = rememberInsideEmblem(insideNow)
+    val screenHold = io.tima.core.ui.LocalScreenHold.current
+    val openInside: (io.tima.domain.chat.InAppNotice) -> Unit = { n ->
+        Journal.note(LogCode.NAV, "внутри приложения: открыто", "вид" to n.kind.name)
+        assembled.inside.taken(n.key)
+        when (val t = n.target) {
+            // Чат — поверх открытого: «назад» ведёт туда, откуда ушли, и список уведомлений там на месте.
+            is io.tima.domain.chat.InAppTarget.Chat -> navigator.open(Where.Chat(t.chatId, null), Via.InApp)
+            io.tima.domain.chat.InAppTarget.Calls -> {
+                navigator.enter(Window.Phone, Via.InApp)
+                windowTabs.choose(Window.Phone, WindowTab.Calls)
             }
-        },
-    )
-    LaunchedEffect(insideNow?.items?.size) {
-        assembled.inside.state.value.shown.map { it.notice.who }.filter { ':' !in it }.distinct().takeIf { it.isNotEmpty() }?.let { people.want(it) }
+            is io.tima.domain.chat.InAppTarget.Comment -> {
+                commentsTop = CommentsTop(
+                    kind = t.kind, entityId = t.entityId, postId = t.postId, title = n.place.orEmpty(),
+                    reactions = io.tima.domain.chat.Reactions(), vote = null, count = 0, closed = false, known = false,
+                )
+                navigator.open(
+                    Where.Comments(t.entityId, t.postId, kind = t.kind, fromShowcase = t.kind != "channel", focus = t.commentId, focusThread = t.thread),
+                    Via.InApp,
+                )
+            }
+            is io.tima.domain.chat.InAppTarget.Thread -> navigator.open(Where.Thread(t.kind, t.entityId, t.title), Via.InApp)
+        }
     }
     // Свои ссылки (ПЛАН-(СЦ) СЦ2): карточка приглашения — подокно «Принять / Отказаться», ссылка на сущность — её
     // страница: группа своя — переписка, чужая — «Описание»; сообщество — его страница.
@@ -3801,7 +3792,7 @@ private fun App(
         LocalLooking provides looking,
         LocalSeenAfterMs provides seenAfter,
         io.tima.core.ui.LocalHeaderEdges provides headerEdges,
-        io.tima.core.ui.LocalHeaderEmblem provides insideNow?.let { n -> { io.tima.feature.shell.InsideHeaderEmblem(n) } },
+        io.tima.core.ui.LocalHeaderEmblem provides insideEmblem,
         LocalActiveCall provides activeCall.takeIf { callHost.active && window != Window.Call },
         // Панель перехода (ПЛАН-(ВО) ВО2): показана по умолчанию (Р2); скрыта настройкой — пузыри в шапке (ВО3).
         // Подсказка к панели — пока не закрыли (ВО8): «Понятно» и «Настройки» помечают её показанной.
@@ -7392,7 +7383,20 @@ private fun App(
         },
     )
     // Уведомление внутри приложения — поверх содержимого, но под часами и замком (ПЛАН-(ВУ) §4).
-    InsideHost(insideNow, headerEdges, sub = where != Where.Nothing, onFold = { assembled.inside.fold() })
+    InsideLayer(
+        inside = assembled.inside,
+        now = insideNow,
+        settings = environment.settings,
+        place = insidePlace(window, where),
+        move = { navigator.lastMove },
+        covered = { !looking || innerPopups.top != null || screenHold?.held == true },
+        cards = people.cards,
+        want = people::want,
+        picture = { n -> people.picture(n.who) ?: entityAvatars[n.who]?.let { "tima-media://$it" } },
+        edges = headerEdges,
+        sub = where != Where.Nothing,
+        onOpen = openInside,
+    )
     // Часы — пока строится окно, в которое перешли (Э4).
     HourglassLayer(windowAwaited)
     // Замок пин-кода (ПЛАН-(ПН)) — поверх всего, но не поверх звонка: входящий принимается без

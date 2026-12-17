@@ -56,7 +56,7 @@ class InsideHostTest {
         return ImageComposeScene(width = width, height = height, density = Density(1f)) {
             CompositionLocalProvider(
                 LocalFontFamily provides ReferenceFont.family, LocalHeaderEdges provides edges,
-                LocalHeaderEmblem provides { InsideHeaderEmblem(n) },
+                LocalHeaderEmblem provides { _ -> InsideHeaderEmblem(n) },
             ) {
                 TimaTheme(colors = TimaColors.light) {
                     Box(Modifier.fillMaxSize().background(Tima.colors.surface)) {

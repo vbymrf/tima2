@@ -80,7 +80,7 @@ class InsideNoticesLookTest {
             var h = 0
             val s = scene {
                 val n = notice(3)
-                CompositionLocalProvider(LocalHeaderEmblem provides if (emblem) ({ InsideHeaderEmblem(n) }) else null) {
+                CompositionLocalProvider(LocalHeaderEmblem provides { logo -> if (emblem) InsideHeaderEmblem(n) else logo() }) {
                     WindowHeader("Социум", Modifier.onSizeChanged { h = it.height }, logo = "Т")
                 }
             }

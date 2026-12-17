@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,22 +36,72 @@ import io.tima.domain.chat.InAppSettings
 import io.tima.domain.chat.MediaSummary
 import io.tima.feature.shell.InsideCard
 import io.tima.feature.shell.InsideDrop
+import io.tima.feature.shell.InsideHeaderEmblem
 import io.tima.feature.shell.InsideItem
 import io.tima.feature.shell.InsideNotice
 import io.tima.feature.shell.InsideSign
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
 
 /**
+ * Что показывать прямо сейчас — для эмблемы в шапке: она рисуется далеко от карточки. Читают его только сами эмблема и
+ * карточка, **корень — никогда**: состояние меняется на каждом переходе и приходе, и корень пересобирался бы вместе с ним
+ * (замер 2026-12-17: лишняя перестройка всего приложения на каждую смену окна).
+ */
+internal class InsideNow {
+    var notice by mutableStateOf<InsideNotice?>(null)
+}
+
+/** Эмблема или логотип — решает внутри своей области. Один экземпляр на всё время: иначе шапки пересобирались бы зря. */
+@Composable
+internal fun rememberInsideEmblem(now: InsideNow): @Composable (@Composable () -> Unit) -> Unit =
+    remember(now) { { logo -> now.notice?.let { InsideHeaderEmblem(it) } ?: logo() } }
+
+/**
+ * Слой уведомлений внутри приложения: вся их жизнь на экране — здесь, в своей области пересборки. Настройки, карточки людей,
+ * занятость экрана читаются тут же, а не в корне, — поэтому [covered] и [picture] приходят функциями.
+ *
+ * @param cards карточки людей — только ради пересборки, когда приехал аватар; @param want чьи карточки нужны.
+ */
+@Composable
+internal fun InsideLayer(
+    inside: InAppNotices,
+    now: InsideNow,
+    settings: io.tima.domain.chat.Settings,
+    place: Set<String>?,
+    move: () -> InAppMove,
+    covered: () -> Boolean,
+    cards: StateFlow<Map<String, *>>,
+    want: (List<String>) -> Unit,
+    picture: (InAppNotice) -> String?,
+    edges: HeaderEdges,
+    sub: Boolean,
+    onOpen: (InAppNotice) -> Unit,
+) {
+    val look by remember(settings) { settings.all().map { InsideKeys.settings(it) }.distinctUntilChanged() }.collectAsState(InAppSettings())
+    // Аватар приезжает вместе с карточкой человека — позже сообщения.
+    val known by cards.collectAsState()
+    val notice = rememberInside(inside, look, place, move, covered(), picture = { n -> known.size.let { picture(n) } }, onOpen = onOpen)
+    SideEffect { if (now.notice !== notice) now.notice = notice }
+    LaunchedEffect(notice?.items?.size) {
+        inside.state.value.shown.map { it.notice.who }.filter { ':' !in it }.distinct().takeIf { it.isNotEmpty() }?.let(want)
+    }
+    InsideHost(notice, edges, sub, onFold = { inside.fold() })
+}
+
+/**
  * Уведомления внутри приложения на экране — ПЛАН-(ВУ) §3, §4: говорит правилам ([InAppNotices]), где человек и занят ли
- * экран, а из их состояния собирает то, что рисуют эмблема и карточка.
+ * экран, а из их состояния собирает то, что рисуют эмблема и карточка. Зовётся только из [InsideLayer].
  *
  * @param place ключи места ([insidePlace]); `null` — окно звонка, это не переход; @param move каким был последний переход.
  * @param busy экран занят: новое ждёт, показанное прячется и вернётся.
  * @return что рисовать; `null` — нечего.
  */
 @Composable
-internal fun rememberInside(
+private fun rememberInside(
     inside: InAppNotices,
     look: InAppSettings,
     place: Set<String>?,
