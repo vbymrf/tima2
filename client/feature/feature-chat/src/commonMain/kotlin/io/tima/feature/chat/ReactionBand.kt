@@ -51,7 +51,8 @@ import io.tima.domain.chat.Reactions
  * Плашка откликов (ПЛАН-(КВ), решения 10, 11, 17–20; макет `пробы-комментарии/плашка-откликов.css`).
  *
  * Под записью во всю ширину экрана, одной ширины в «Ленте» и «Статье»: эмоции — квадратами, как аватары,
- * число каждой — в левом верхнем углу, моя — чёрной рамкой и чёрным числом; дальше прямоугольный пузырь
+ * число каждой — в левом верхнем углу, моя — рамкой и числом цвета шапки (заказчик 2026-12-17; была чёрной);
+ * дальше прямоугольный пузырь
  * комментариев; после — палец вверх и палец вниз. Эмоций нет — «😊 0», комментариев нет — «💬 0», и вокруг
  * того же элемента — пунктир. Обсуждение закрыто — пузырь перечёркнут.
  *
@@ -85,7 +86,9 @@ fun ReactionBand(
                 drawLine(edge, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
                 drawLine(edge, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             }
-            .padding(start = TimaSpacing.about4, end = 12.dp, top = 5.dp, bottom = 8.dp)
+            // Полоса уже (заказчик 2026-12-17): над квадратами 6,5 вместо 13 (−50%), под ними 9 вместо 13 (−30%);
+            // в окне комментариев хвостика нет — под квадратами 5,5 вместо 8.
+            .padding(start = TimaSpacing.about4, end = 12.dp, top = 1.5.dp, bottom = if (wrap) 5.5.dp else 4.dp)
             .testTag(RecordTags.BAND),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -99,9 +102,10 @@ fun ReactionBand(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (shown.isEmpty()) Box(Modifier.padding(start = 8.dp, top = 8.dp)) { EmotionSquare("😊", 0, mine = false) }
-                else for ((e, n) in shown) Box(Modifier.padding(start = 8.dp, top = 8.dp)) { EmotionSquare(e.sign, n, mine = e.key == reactions.mine) }
-                Box(Modifier.padding(start = 6.dp, top = 8.dp).height(30.dp), contentAlignment = Alignment.CenterStart) {
+                val corner = Modifier.padding(start = BADGE_LEFT, top = BADGE_UP)
+                if (shown.isEmpty()) Box(corner) { EmotionSquare("😊", 0, mine = false) }
+                else for ((e, n) in shown) Box(corner) { EmotionSquare(e.sign, n, mine = e.key == reactions.mine) }
+                Box(Modifier.padding(start = 6.dp, top = BADGE_UP).height(30.dp), contentAlignment = Alignment.CenterStart) {
                     Caption(
                         if (reactions.mine != null) Tima.words.comments.rateChange else Tima.words.comments.rate,
                         fontSize = TimaType.sz5, weight = FontWeight.Bold, color = colors.text.copy(alpha = 0.7f),
@@ -128,28 +132,33 @@ fun ReactionBand(
     }
 }
 
-/** Квадрат эмоции: знак посередине, число — в левом верхнем углу; моя — чёрным; ноль — пунктиром. */
+/**
+ * Квадрат эмоции: знак посередине, число — в левом верхнем углу; моя — цветом шапки; ноль — пунктиром.
+ *
+ * Рамка квадрата лежит **отдельным слоем под числом**: `Modifier.border` рисует поверх содержимого, и рамка самого
+ * квадрата проходила по кружку числа — видны были оба контура, а толстая рамка «моей» резала цифру.
+ */
 @Composable
 private fun EmotionSquare(sign: String, n: Int, mine: Boolean) {
     val colors = Tima.colors
     val zero = n == 0
     val shape = RoundedCornerShape(7.dp)
     val dashedLine = colors.text.copy(alpha = 0.62f)
-    Box(
-        Modifier.size(30.dp)
-            .then(
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.matchParentSize().then(
                 if (zero) Modifier.dashed(dashedLine, 7.dp)
-                else Modifier.background(colors.surface, shape).border(if (mine) 2.dp else 1.dp, if (mine) colors.text else colors.border, shape),
+                else Modifier.background(colors.surface, shape)
+                    .border(if (mine) 2.dp else 1.dp, if (mine) colors.navigation else colors.border, shape),
             ),
-        contentAlignment = Alignment.Center,
-    ) {
+        )
         Caption(sign, fontSize = 16.sp, color = if (zero) colors.text.copy(alpha = 0.62f) else colors.text)
         val badge = RoundedCornerShape(9.dp)
         Box(
-            Modifier.align(Alignment.TopStart).offset(x = (-8).dp, y = (-8).dp).heightIn(min = 17.dp).widthIn(min = 17.dp)
+            Modifier.align(Alignment.TopStart).offset(x = -BADGE_LEFT, y = -BADGE_UP).heightIn(min = 17.dp).widthIn(min = 17.dp)
                 .then(
                     when {
-                        mine -> Modifier.background(colors.text, badge)
+                        mine -> Modifier.background(colors.navigation, badge)
                         zero -> Modifier.background(colors.functional, badge).dashed(dashedLine, 9.dp)
                         else -> Modifier.background(colors.surface, badge).border(1.dp, colors.border, badge)
                     },
@@ -157,7 +166,7 @@ private fun EmotionSquare(sign: String, n: Int, mine: Boolean) {
                 .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Caption("$n", fontSize = 9.5.sp, weight = FontWeight.Bold, color = if (mine) colors.surface else colors.text)
+            Caption("$n", fontSize = 9.5.sp, weight = FontWeight.Bold, color = if (mine) colors.onAccent else colors.text)
         }
     }
 }
@@ -209,8 +218,9 @@ private fun CommentsBubble(n: Int, closed: Boolean, onClick: () -> Unit) {
 private fun OverlapRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val placeables = measurables.map { it.measure(Constraints()) }
-        val pad = 8.dp.roundToPx()
-        if (placeables.isEmpty()) return@Layout layout(pad, pad) {}
+        val pad = BADGE_LEFT.roundToPx()
+        val up = BADGE_UP.roundToPx()
+        if (placeables.isEmpty()) return@Layout layout(pad, up) {}
         val size = placeables.first().width
         val step = overlapStep(
             count = placeables.size,
@@ -220,15 +230,22 @@ private fun OverlapRow(modifier: Modifier = Modifier, content: @Composable () ->
             available = if (constraints.hasBoundedWidth) constraints.maxWidth - pad else Int.MAX_VALUE,
         )
         val width = pad + step * (placeables.size - 1) + size
-        val height = placeables.maxOf { it.height } + pad
+        val height = placeables.maxOf { it.height } + up
         layout(width.coerceIn(constraints.minWidth, maxOf(constraints.minWidth, constraints.maxWidth)), height) {
             // Позже поставленный — сверху: правая часть квадрата уходит под следующий.
-            placeables.forEachIndexed { i, p -> p.place(pad + i * step, pad) }
+            placeables.forEachIndexed { i, p -> p.place(pad + i * step, up) }
         }
     }
 }
 
 private val MIN_STEP: Dp = 13.dp
+
+/**
+ * Насколько кружок числа выходит за квадрат — влево и вверх. Вверх было 8: полоса сузилась, над квадратом осталось
+ * 6,5 точки, и кружок вылезал бы за её край.
+ */
+private val BADGE_LEFT: Dp = 8.dp
+private val BADGE_UP: Dp = 5.dp
 
 /**
  * Шаг между левыми краями квадратов: с зазором, если помещаются; иначе — сколько влезает, но не меньше

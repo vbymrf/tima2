@@ -11,7 +11,8 @@
 
 .плашка-откликов {
   display: flex; align-items: center; gap: 12px; box-sizing: border-box;
-  padding: 13px 16px 9px; background: var(--функц);
+  /* Полоса уже (заказчик 2026-12-17): сверху 6,5 вместо 13, снизу 9 */
+  padding: 6.5px 16px 9px; background: var(--функц);
   border-top: 1px solid var(--чёрный-6); border-bottom: 1px solid var(--чёрный-6);
 }
 /* Внутри записи — во всю ширину экрана, вплотную к её низу */
@@ -24,14 +25,14 @@
 }
 /* Число эмоции — в левом верхнем углу квадрата */
 .эм-кв b {
-  position: absolute; top: -8px; left: -8px; box-sizing: border-box;
+  position: absolute; top: -5px; left: -8px; box-sizing: border-box;
   min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
   background: var(--поверхность); color: var(--текст); border: 1px solid var(--рамка);
   font-size: 9.5px; font-weight: 800; display: flex; align-items: center; justify-content: center;
 }
-/* Моя эмоция — чёрным, как «моё» везде в ленте */
-.эм-кв.моя { border: 2px solid var(--текст); }
-.эм-кв.моя b { background: var(--текст); color: var(--поверхность); border-color: var(--текст); }
+/* Моя эмоция — цветом шапки (заказчик 2026-12-17; была чёрной) */
+.эм-кв.моя { border: 2px solid var(--навигация); }
+.эм-кв.моя b { background: var(--навигация); color: #fff; border-color: var(--навигация); }
 /* Эмоций нет — «😊 0» и пунктир вокруг */
 .эм-кв.ноль { background: none; border-style: dashed; border-color: var(--чёрный-50); }
 .эм-кв.ноль b { background: var(--функц); border-style: dashed; border-color: var(--чёрный-50); color: var(--чёрный-70); }
