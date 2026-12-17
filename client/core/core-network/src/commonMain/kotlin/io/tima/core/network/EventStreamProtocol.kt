@@ -246,10 +246,6 @@ class EventStreamProtocol {
             val eventId: Long?,
         ) : Decision
 
-        /**
-         * Закрепили или сняли закрепление (ПЛАН-(ЗО) ЗО1): [messageId] 0 — сняли. [chatId] —
-         * `chat_id` личной или `group_id` группы, как у [MessageDeleted].
-         */
         /** Группу внесли в сообщество или вынули (2026-12-10, «В2а»): служебная строка в её переписку. */
         data class CommunityLinked(
             val groupId: String,
@@ -259,6 +255,10 @@ class EventStreamProtocol {
             val eventId: Long?,
         ) : Decision
 
+        /**
+         * Закрепили или сняли закрепление (ПЛАН-(ЗО) ЗО1): [messageId] 0 — сняли. [chatId] —
+         * `chat_id` личной или `group_id` группы, как у [MessageDeleted].
+         */
         data class MessagePinned(
             val chatId: String,
             val messageId: Long,

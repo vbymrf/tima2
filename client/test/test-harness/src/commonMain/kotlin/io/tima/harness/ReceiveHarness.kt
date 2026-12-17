@@ -107,6 +107,12 @@ class ReceiveHarness(private val inbox: Inbox) {
                 decision.eventId?.let { sent += protocol.ackFrame(it) }
             }
 
+            // Группу внесли в сообщество или вынули — служебная строка: так же, предмет проверки другой.
+            is EventStreamProtocol.Decision.CommunityLinked -> {
+                aboutKeys += "community:${decision.groupId}:${decision.linked}"
+                decision.eventId?.let { sent += protocol.ackFrame(it) }
+            }
+
             // Файл почтальона (Решения §6): просьба загрузить снова, «получатель забрал».
             is EventStreamProtocol.Decision.MediaEvent -> {
                 aboutKeys += (if (decision.wanted) "media-wanted:" else "media-fetched:") + decision.mediaId
