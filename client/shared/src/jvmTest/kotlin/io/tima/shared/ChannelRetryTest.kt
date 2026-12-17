@@ -30,6 +30,14 @@ class ChannelRetryTest {
     }
 
     @Test
+    fun канал_который_жил_поднимается_сразу_а_стена_со_второй_попытки() {
+        // Беда 2026-12-17: мёртвый канал заметили — и ждали ещё две минуты, потому что «истёк срок»
+        // молчащего сокета неотличим от стены у оператора.
+        for (состояние in LinkState.entries) assertTrue(пауза(состояние, 0) <= 1_000, "$состояние: ждём после живого канала")
+        assertEquals(LinkState.BLOCKED.retryDelayMs, пауза(LinkState.BLOCKED, 1))
+    }
+
+    @Test
     fun неудачи_подряд_разводят_паузу() {
         val первая = пауза(LinkState.NO_NETWORK, 1)
         val вторая = пауза(LinkState.NO_NETWORK, 2)

@@ -50,6 +50,60 @@ class NetworkWaitTest {
     }
 
     @Test
+    fun возврат_в_приложение_обрывает_паузу() = runTest {
+        // Отчёт CLLY 2026-12-17: канал лежал с паузой две минуты, а человек уже смотрел на экран.
+        val возврат = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        launch { waitBeforeRetry(Сеть(NetworkState.AVAILABLE), pauseMs = 120_000, ceilingMs = 60_000, returned = возврат) }
+        runCurrent()
+        advanceTimeBy(3_000)
+        возврат.tryEmit(Unit)
+        runCurrent()
+        assertEquals(0, coroutineContext[kotlinx.coroutines.Job]!!.children.count(), "пауза продолжается")
+        assertEquals(3_000, currentTime)
+    }
+
+    @Test
+    fun глухой_канал_узнаётся_по_молчанию_после_вопроса() = runTest {
+        val возврат = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var спросили = 0
+        var глух = false
+        launch { channelWentDeaf(возврат, live = { true }, heard = { 7 }, waitMs = 4_000) { спросили++ }; глух = true }
+        runCurrent()
+        возврат.tryEmit(Unit)
+        advanceTimeBy(3_999)
+        assertEquals(1, спросили)
+        assertTrue(!глух, "не дождались ответа")
+        advanceTimeBy(2)
+        assertTrue(глух, "канал молчит, а его считают живым")
+    }
+
+    @Test
+    fun живой_канал_после_возврата_не_рвётся() = runTest {
+        val возврат = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var кадров = 0L
+        var глух = false
+        val проверка = launch { channelWentDeaf(возврат, live = { true }, heard = { кадров }, waitMs = 4_000) { кадров++ }; глух = true }
+        runCurrent()
+        repeat(3) { возврат.tryEmit(Unit); advanceTimeBy(5_000) }
+        assertTrue(!глух, "канал ответил, а его порвали")
+        assertEquals(3, кадров)
+        проверка.cancel()
+    }
+
+    @Test
+    fun канал_который_поднимается_не_спрашивают() = runTest {
+        val возврат = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var спросили = 0
+        val проверка = launch { channelWentDeaf(возврат, live = { false }, heard = { 0 }, waitMs = 4_000) { спросили++ } }
+        runCurrent()
+        возврат.tryEmit(Unit)
+        advanceTimeBy(10_000)
+        assertEquals(0, спросили)
+        assertTrue(проверка.isActive)
+        проверка.cancel()
+    }
+
+    @Test
     fun смена_сети_будит_раньше_паузы() = runTest {
         val сеть = Сеть(NetworkState.AVAILABLE)
         var woke = false

@@ -126,6 +126,8 @@ class EventStream(
          * (заказчик 2026-09-26: после включения VPN ПК минутами не держал ни соединения).
          */
         onOpen: suspend () -> Unit = {},
+        /** Пришёл любой кадр — канал слышит. По этому признаку приёмник проверяет его после возврата на экран. */
+        onHeard: () -> Unit = {},
         persist: suspend (EventStreamProtocol.IncomingEvent) -> Unit,
     ): StreamOutcome {
         var last = cursor
@@ -148,6 +150,7 @@ class EventStream(
                 onStateTop(-1)
 
                 for (frame in incoming) {
+                    onHeard()
                     val text = (frame as? Frame.Text)?.readText() ?: continue
                     // Номер полосы поднимается ПО ФАКТУ прихода кадра, а не по факту его
                     // применения. Кадр, который мы пропустили как непонятный, всё равно

@@ -221,6 +221,25 @@ class Receiver(
     private var live = false
         private set
 
+    /** Сколько кадров пришло по каналу — растёт, пока канал слышит ([channelWentDeaf]). */
+    @kotlin.concurrent.Volatile
+    private var heard = 0L
+
+    /** Приложение вернулось на экран. Без повтора: возврат, которого некому проверить, забывается. */
+    private val returned = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    /**
+     * Приложение показалось: канал проверяется сразу, а пауза между подъёмами обрывается.
+     * Отчёт CLLY 2026-12-17: канал умер за ночь, человек открыл приложение посреди входящего — и
+     * телефон не зазвонил, потому что о смерти канала узнал через четверть часа.
+     */
+    fun returned() {
+        returned.tryEmit(Unit)
+    }
+
     /**
      * Ключи подписи по устройству отправителя: память поверх местной базы (план КК, КК13 — «ключи подписи
      * хранить»). В сеть — один раз на устройство, и с отозванными.
@@ -611,6 +630,7 @@ class Receiver(
                 onCallsTop = { top -> callsTop(top) },
                 onStateTop = { top -> liveStates?.top(top) },
                 outgoing = liveStates?.frames,
+                onHeard = { heard++ },
                 onOpen = {
                     live = true
                     // Экономичный режим (заказчик 2026-10-06): журнал отвечает на вопрос,
@@ -683,12 +703,20 @@ class Receiver(
                             if (!live && !lost && msNow() - startedAt > STUCK_MS) throw ChannelStuck()
                         }
                     }
+                    val probe = launch {
+                        channelWentDeaf(returned, live = { live }, heard = { heard }, waitMs = DEAF_MS) {
+                            // Спросить нечем — не судим: иначе тишина без вопроса сошла бы за глухоту.
+                            if (liveStates?.frames?.trySend(PULL_FRAME)?.isSuccess != true) heard++
+                        }
+                        throw ChannelDeaf()
+                    }
                     try {
                         runChannel()
                     } finally {
                         live = false
                         breaker.cancel()
                         guard.cancel()
+                        probe.cancel()
                     }
                 }
             }
@@ -701,6 +729,16 @@ class Receiver(
                     LogCode.NET_CHANNEL,
                     "канал не поднялся за отведённое время — начинаю заново",
                     "ждали с" to STUCK_MS / 1000,
+                )
+                continue
+            }
+            if (outcome.exceptionOrNull() is ChannelDeaf) {
+                streak = 0
+                lastOutcome = "канал молчал после возврата"
+                Journal.trouble(
+                    LogCode.NET_CHANNEL,
+                    "вернулись в приложение, а канал молчит — поднимаю заново",
+                    "жил" to "${(msNow() - startedAt) / 1000} с",
                 )
                 continue
             }
@@ -798,7 +836,7 @@ class Receiver(
             }
             // Ждём паузу ИЛИ событие сети — что раньше (У17). Сеть появилась или
             // сменилась — пробуем сразу: прежние неудачи были про прежнюю сеть.
-            if (waitBeforeRetry(watch, pauseMs = pause, ceilingMs = RETRY_CEILING_MS)) streak = 0
+            if (waitBeforeRetry(watch, pauseMs = pause, ceilingMs = RETRY_CEILING_MS, returned = returned)) streak = 0
         }
     }
 
@@ -1938,8 +1976,13 @@ class Receiver(
          *
          * Потолок не опускает того, что сказало состояние: у `BLOCKED` своя пауза
          * больше потолка, и урезать её значило бы вернуться к долблению в стену.
+         *
+         * **[streak] = 0 — канал жил и умер, и первая попытка идёт сразу** (беда 2026-12-17). Молчащий
+         * сокет кончается тем же «истёк срок», что и стена у оператора, и телефон, заметив смерть
+         * канала, ждал ещё две минуты. Стена ли это, покажет вторая попытка — у неё счёт уже 1.
          */
         internal fun retryPause(link: LinkState, streak: Int): Long {
+            if (streak == 0) return LIVED_RETRY_MS
             val base = link.retryDelayMs
             val grown = base shl (streak - 1).coerceIn(0, 6)
             return maxOf(base, minOf(grown, RETRY_CEILING_MS))
@@ -1952,6 +1995,19 @@ class Receiver(
          * за это время успевает решить, что приложение сломано.
          */
         const val RETRY_CEILING_MS = 60_000L
+
+        /** Пауза после канала, который пожил: поднять почти сразу, но не в тот же миг — сеть может ещё меняться. */
+        const val LIVED_RETRY_MS = 1_000L
+
+        /**
+         * Сколько ждать ответа на проверку после возврата на экран ([channelWentDeaf]). Ответ живого
+         * канала — десятые доли секунды; четыре секунды — запас на медленную сеть, и от звонка в
+         * сорок пять секунд остаётся почти всё.
+         */
+        const val DEAF_MS = 4_000L
+
+        /** Чем спросить канал: сервер обязан ответить `sync.done`, а курсор берёт свой — лишнего не пришлёт. */
+        private val PULL_FRAME: String = io.tima.core.network.EventStreamProtocol().pullFrame(null)
 
         /** Сколько попытка может не открыть канал при живой сети, прежде чем сторож её оборвёт. */
         const val STUCK_MS = 90_000L

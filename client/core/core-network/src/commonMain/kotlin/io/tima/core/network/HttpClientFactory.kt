@@ -237,7 +237,7 @@ fun timaHttpClientWithChannel(
     renewal: TokenRenewal? = null,
     /** Перекличка канала; другая — только в экономичном режиме ([ChannelPing]). */
     pingMs: Long = ChannelPing.NORMAL_MS,
-): HttpClient = HttpClient(httpEngine()) {
+): HttpClient = HttpClient(channelEngine(tuning, pingMs)) {
     timaDefaults(tuning, renewal)
     install(WebSockets) {
         // ── СВОЙ ПИНГ, И ЭТО ОБРАТНОЕ ПРЕЖНЕМУ РЕШЕНИЮ ──────────────────────
@@ -286,6 +286,10 @@ fun timaHttpClientWithChannel(
         //
         // Экономичный режим (заказчик 2026-10-06) задаёт другой интервал **сознательно**, с
         // этой ценой: звонок в слепое окно пропадёт. По умолчанию выключен.
+        //
+        // **Этой строки одной мало** (беда 2026-12-17): движок OkHttp интервал плагина запоминает, а
+        // сокету не передаёт, и с 2026-09-23 по 313 клиент не послал ни одного ping. На JVM перекличку
+        // ведёт сам сокет — [channelEngine]; здесь она нужна движкам, где пингует Ktor (Darwin).
         pingIntervalMillis = pingMs
     }
 }
@@ -318,6 +322,14 @@ object ChannelPing {
  * уважает настройки VPN и доверие к сертификатам, заданные на устройстве.
  */
 expect fun httpEngine(): HttpClientEngineFactory<*>
+
+/**
+ * Движок живого канала: тот же, но **сокет сам шлёт ping раз в [pingMs]** и закрывается, не
+ * дождавшись ответа к следующему. Отдельно от [httpEngine], потому что перекличка у OkHttp —
+ * свойство его клиента, а не сеанса, и обычным запросам она не нужна: те же пинги пошли бы по
+ * простаивающим соединениям HTTP/2 и будили бы радио зря.
+ */
+expect fun channelEngine(tuning: TransportTuning, pingMs: Long): HttpClientEngineFactory<*>
 
 /**
  * Соединение с сервером: адрес и клиент, собранные вместе.

@@ -2,7 +2,10 @@ package io.tima.shared
 
 import io.tima.core.network.NetworkState
 import io.tima.core.network.NetworkWatch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -34,12 +37,19 @@ import kotlinx.coroutines.withTimeoutOrNull
  * @return `true` — нас разбудила сеть (появилась или сменилась): счёт неудач надо
  *   сбросить, потому что прежние неудачи были про прежнюю сеть.
  */
-internal suspend fun waitBeforeRetry(watch: NetworkWatch, pauseMs: Long, ceilingMs: Long): Boolean {
+internal suspend fun waitBeforeRetry(
+    watch: NetworkWatch,
+    pauseMs: Long,
+    ceilingMs: Long,
+    /** Человек вернулся в приложение — пробуем сразу: пауза бережёт батарею, пока на экран никто не смотрит. */
+    returned: Flow<Unit> = emptyFlow(),
+): Boolean {
     val noNetwork = watch.state.value == NetworkState.LOST
     val limit = if (noNetwork) ceilingMs else pauseMs
     val woke = withTimeoutOrNull(limit) {
         merge(
             watch.switched,
+            returned,
             // `drop(1)`: нынешнее значение — не событие. Будит только ПЕРЕХОД в «есть».
             watch.state.drop(1).filter { it == NetworkState.AVAILABLE }.map { },
         ).first()
@@ -65,6 +75,34 @@ internal suspend fun networkBrokeChannel(watch: NetworkWatch) {
         watch.state.drop(1).filter { it == NetworkState.LOST }.map { },
     ).first()
 }
+
+/**
+ * Дождаться, пока канал окажется глухим после возврата на экран (беда 2026-12-17).
+ *
+ * Телефон спал, соединение за это время умерло, а закрыть его некому. Пинг это заметит, но через
+ * два интервала — до тридцати шести секунд, в экономичном режиме до трёх минут, — а звонок звонит
+ * сорок пять. Поэтому на возврат канал спрашивают сразу: [ask] просит у сервера кадр, который он
+ * обязан прислать, и тишина дольше [waitMs] значит, что слать некуда.
+ *
+ * Возвращается, только когда канал глух. [live] ложно — канал и так поднимается, проверять нечего.
+ */
+internal suspend fun channelWentDeaf(
+    returned: Flow<Unit>,
+    live: () -> Boolean,
+    heard: () -> Long,
+    waitMs: Long,
+    ask: () -> Unit,
+) {
+    returned.filter { live() }.first {
+        val before = heard()
+        ask()
+        delay(waitMs)
+        live() && heard() == before
+    }
+}
+
+/** Канал не ответил после возврата на экран — поднимаем заново, не дожидаясь пинга. */
+internal class ChannelDeaf : Exception("канал молчит — поднимается заново")
 
 /** Канал разорван нами самими: сеть сменилась или пропала, и держать его незачем. */
 internal class NetworkSwitched : Exception("сеть сменилась — канал поднимается заново")

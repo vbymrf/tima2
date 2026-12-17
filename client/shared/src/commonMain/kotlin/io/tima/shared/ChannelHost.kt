@@ -141,6 +141,7 @@ object ChannelHost {
         windowUp = visible
         notices()?.windowVisible(visible)
         lock.hold { heldDevice?.let { assemblies[it]?.liveStates } }?.visible(visible)
+        if (visible) lock.hold { heldDevice?.let { assemblies[it]?.receiver } }?.returned()
     }
 
     /** На экране ли окно прямо сейчас — для состава, который соберётся позже: служба поднимает канал и без окна. */

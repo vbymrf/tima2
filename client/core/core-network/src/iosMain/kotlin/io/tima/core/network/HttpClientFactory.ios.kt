@@ -9,3 +9,6 @@ import io.ktor.client.engine.darwin.Darwin
  * означал бы, что корпоративный или личный VPN человека нас не касается.
  */
 actual fun httpEngine(): HttpClientEngineFactory<*> = Darwin
+
+/** Darwin интервал плагина исполняет сам Ktor — отдельной настройки движку не нужно. */
+actual fun channelEngine(tuning: TransportTuning, pingMs: Long): HttpClientEngineFactory<*> = Darwin
