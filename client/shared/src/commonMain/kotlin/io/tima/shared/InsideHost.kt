@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
  * Уведомления внутри приложения на экране — ПЛАН-(ВУ) §3, §4: говорит правилам ([InAppNotices]), где человек и занят ли
  * экран, а из их состояния собирает то, что рисуют эмблема и карточка.
  *
- * @param place ключи места ([insidePlace]); @param move каким был последний переход.
+ * @param place ключи места ([insidePlace]); `null` — окно звонка, это не переход; @param move каким был последний переход.
  * @param busy экран занят: новое ждёт, показанное прячется и вернётся.
  * @return что рисовать; `null` — нечего.
  */
@@ -53,14 +53,14 @@ import kotlin.math.roundToInt
 internal fun rememberInside(
     inside: InAppNotices,
     look: InAppSettings,
-    place: Set<String>,
+    place: Set<String>?,
     move: () -> InAppMove,
     busy: Boolean,
     picture: (InAppNotice) -> String?,
     onOpen: (InAppNotice) -> Unit,
 ): InsideNotice? {
     val state by inside.state.collectAsState()
-    LaunchedEffect(inside, place) { inside.moved(place, move()) }
+    LaunchedEffect(inside, place) { if (place != null) inside.moved(place, move()) }
     LaunchedEffect(inside, busy) { inside.busy(busy) }
     // Ждущее — когда кончатся 10 секунд или освободится экран.
     LaunchedEffect(inside, state.waiting.isNotEmpty(), state.busy, state.banUntilMs) {
@@ -80,10 +80,11 @@ internal fun rememberInside(
             spinning = false
         }
     }
-    if (!look.on || busy || state.busy || state.shown.isEmpty()) return null
+    val here = state.here
+    if (!look.on || busy || state.busy || here.isEmpty()) return null
     val words = Tima.words
     return InsideNotice(
-        items = state.shown.map { (n, _) ->
+        items = here.map { (n, _) ->
             val missed = n.kind == InAppKind.Missed
             InsideItem(
                 key = n.key,
@@ -106,14 +107,14 @@ internal fun rememberInside(
         twoLines = look.twoLines,
         spinning = spinning,
         onToggle = {
-            Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to if (state.open) "свёрнуто" else "раскрыто", "сколько" to state.shown.size)
+            Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to if (state.open) "свёрнуто" else "раскрыто", "сколько" to here.size)
             inside.toggle()
         },
         onClose = {
-            Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to "закрыто", "сколько" to state.shown.size, "дальше" to look.after.wire)
+            Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to "закрыто", "сколько" to here.size, "дальше" to look.after.wire)
             inside.close()
         },
-        onOpen = { key -> state.shown.firstOrNull { it.notice.key == key }?.let { onOpen(it.notice) } },
+        onOpen = { key -> here.firstOrNull { it.notice.key == key }?.let { onOpen(it.notice) } },
     )
 }
 

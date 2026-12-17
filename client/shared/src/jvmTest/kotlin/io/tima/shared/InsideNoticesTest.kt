@@ -165,7 +165,13 @@ class InsideNoticesTest {
         assertTrue(insidePlace(Window.Phone, Where.Nothing) != insidePlace(Window.Social, Where.Nothing))
         // Личное видно в «Телефоне» и в своём чате — на этих самых ключах.
         val m = insideMessage("c-1", 1, "u", "Аня", null, 0)
-        assertEquals(insidePlace(Window.Phone, Where.Nothing) + insidePlace(Window.Social, Where.Chat("c-1", null)), m.seenAt)
+        assertEquals(insidePlace(Window.Phone, Where.Nothing).orEmpty() + insidePlace(Window.Social, Where.Chat("c-1", null)).orEmpty(), m.seenAt)
+    }
+
+    @Test
+    fun окно_звонка_не_переход() {
+        // Живая проверка 2026-12-17: позвонили — и показанное сообщение погасло, хотя человек никуда не ходил.
+        assertEquals(null, insidePlace(Window.Call, Where.Nothing))
     }
 
     // ── Слова и настройки ───────────────────────────────────────────────────

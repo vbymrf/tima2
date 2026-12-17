@@ -98,9 +98,17 @@ data class InAppState(
     val place: Set<String> = emptySet(),
     val trips: List<Set<String>> = emptyList(),
 ) {
-    /** Все показанные — от одного человека: на эмблеме его фото (решение 6). */
-    val onlyFrom: String? get() = shown.map { it.notice.who }.distinct().singleOrNull()
+    /**
+     * Что показывать на этом месте: без того, что здесь видно и так. Оно остаётся в [shown]: ушли по пропущенному в
+     * «Телефон» — сообщения там на вкладке «Чаты», а вернулись — они снова в списке.
+     */
+    val here: List<InAppShown> get() = shown.filterNot { it.notice.visibleAt(place) }
+
+    /** Всё, что показываем, — от одного человека: на эмблеме его фото (решение 6). */
+    val onlyFrom: String? get() = here.map { it.notice.who }.distinct().singleOrNull()
 }
+
+internal fun InAppNotice.visibleAt(place: Set<String>) = seenAt.any { it in place }
 
 /**
  * Уведомления внутри приложения — ПЛАН-(ВУ) §3 (заказчик 2026-12-17).
@@ -149,7 +157,8 @@ class InAppNotices(
      *
      * Обычный переход гасит показанное раньше чем за 2 секунды до него; свежее едет с нами, а ждущее не гаснет никогда:
      * его ещё не видели (решение 12). **Исключение** — переход по самому уведомлению и «назад» оттуда (заказчик
-     * 2026-12-17): список остаётся, уходит только то, что на новом месте видно и так.
+     * 2026-12-17): список остаётся, уходит только увиденное — сообщения открытого чата, ответы открытого обсуждения.
+     * Личное в окне «Телефон» не увидено, а лишь стоит строкой списка — на это время оно прячется ([InAppState.here]).
      */
     fun moved(place: Set<String>, how: InAppMove) {
         change { s ->
@@ -157,7 +166,10 @@ class InAppNotices(
             val at = now()
             val back = how == InAppMove.Back && s.trips.lastOrNull() == s.place
             val keep = how == InAppMove.Entry || back
-            val shown = s.shown.filter { (keep || at - it.shownAtMs < FRESH_MS) && !it.notice.visibleAt(place) }
+            val shown = s.shown.filter { (n, shownAt) ->
+                if (keep) (if (n.kind == InAppKind.Message) n.chat !in place else !n.visibleAt(place))
+                else at - shownAt < FRESH_MS && !n.visibleAt(place)
+            }
             s.copy(
                 place = place,
                 shown = shown,
@@ -178,7 +190,7 @@ class InAppNotices(
     fun taken(key: String) = removeIf { it.key == key }
 
     /** Эмблема: раскрыть список или свернуть. */
-    fun toggle() = change { s -> s.copy(open = !s.open && s.shown.isNotEmpty()) to Unit }
+    fun toggle() = change { s -> s.copy(open = !s.open && s.here.isNotEmpty()) to Unit }
 
     fun fold() = change { s -> s.copy(open = false) to Unit }
 
@@ -230,8 +242,6 @@ class InAppNotices(
 
     private fun InAppState.show(list: List<InAppNotice>, at: Long) =
         copy(shown = shown + list.map { InAppShown(it, at) }, spinUntilMs = at + SPIN_MS)
-
-    private fun InAppNotice.visibleAt(place: Set<String>) = seenAt.any { it in place }
 
     private inline fun <R> change(step: (InAppState) -> Pair<InAppState, R>): R {
         while (true) {

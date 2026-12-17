@@ -143,6 +143,26 @@ class InAppNoticesTest {
     }
 
     @Test
+    fun по_пропущенному_в_телефон_личное_прячется_а_после_назад_снова_в_списке() {
+        // Живая проверка 2026-12-17: сообщение Redmi пропало из списка, хотя открывали пропущенный от realme.
+        box.moved(CHANNEL, InAppMove.Other)
+        val redmi = message("redmi")
+        val call = missed("realme")
+        val other = missed("honor")
+        listOf(redmi, call, other).forEach { box.arrive(it) }
+        box.taken(call.key)
+        box.moved(setOf("window:phone"), InAppMove.Entry)
+        assertTrue(box.state.value.here.isEmpty(), "в «Телефоне» эмблемы личного нет")
+        clock += 30_000
+        box.moved(CHANNEL, InAppMove.Back)
+        assertEquals(listOf(redmi.key), box.state.value.here.map { it.notice.key }, "пропущенные на «Звонках» видели, сообщение — нет")
+        // А обычный переход в «Телефон» — гасит, как и прежде.
+        box.moved(setOf("window:phone"), InAppMove.Other)
+        box.moved(CHANNEL, InAppMove.Back)
+        assertTrue(shown.isEmpty())
+    }
+
+    @Test
     fun из_чата_по_второму_уведомлению_и_два_раза_назад() {
         val petr = message("petr")
         val mama = message("mama")

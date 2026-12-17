@@ -636,7 +636,7 @@ private fun InsideSettings(row: InsideRow) {
     )
     if (!row.on) return
     ChoiceSetting(
-        NoticeSettingTags.LINES, "☰", words.insideLines, words.insideLinesAbout, if (row.twoLines) words.insideLinesTwo else words.insideLinesOne,
+        NoticeSettingTags.LINES, "📄", words.insideLines, words.insideLinesAbout, if (row.twoLines) words.insideLinesTwo else words.insideLinesOne,
         listOf(
             Choice(words.insideLinesTwo, "", row.twoLines) { row.onChange(row.copy(twoLines = true)) },
             Choice(words.insideLinesOne, "", !row.twoLines) { row.onChange(row.copy(twoLines = false)) },
@@ -658,7 +658,7 @@ private fun InsideSettings(row: InsideRow) {
     )
     fun after(to: InsideAfter) = { row.onChange(row.copy(after = to)) }
     ChoiceSetting(
-        NoticeSettingTags.AFTER, "✕", words.insideAfter, words.insideAfterAbout,
+        NoticeSettingTags.AFTER, "⏳", words.insideAfter, words.insideAfterAbout,
         when (row.after) {
             InsideAfter.Ten -> words.insideAfterTen
             InsideAfter.Chat -> words.insideAfterChat

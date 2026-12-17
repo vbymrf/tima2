@@ -44,8 +44,11 @@ internal object InsideKeys {
 /**
  * Ключи места, где сейчас человек, — для [InAppNotices.moved]: по ним видно, перешли ли вообще и не видно ли сообщение
  * и без карточки. Прокрутка к сообщению в том же чате — не переход.
+ *
+ * `null` — окно звонка: оно встаёт само, человек никуда не уходил, и показанное гаснуть от чужого звонка не должно
+ * (живая проверка 2026-12-17). Кончился звонок — вернулись туда же, список на месте.
  */
-internal fun insidePlace(window: Window, where: Where): Set<String> = setOf(
+internal fun insidePlace(window: Window, where: Where): Set<String>? = if (window == Window.Call) null else setOf(
     when (where) {
         Where.Nothing -> windowPlace(window)
         is Where.Chat -> InAppNotices.chatKey(where.chatId)
@@ -137,4 +140,4 @@ internal class InsideReplies(
 
 /** Одна строка журнала на каждое пришедшее: что с ним сделали. Ни текста, ни имени (ПЛАН-(ВУ) §11). */
 internal fun noteInside(n: InAppNotice, out: io.tima.domain.chat.InAppOutcome) =
-    Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to out.word, "вид" to n.kind.name, "чей" to n.chat.substringAfter(':').take(8))
+    Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to out.word, "вид" to n.kind.name, "чей" to n.chat.substringAfterLast(':').take(8))
