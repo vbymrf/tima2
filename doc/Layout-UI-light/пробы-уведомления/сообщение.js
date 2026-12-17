@@ -56,9 +56,12 @@ class NoticeBox {
     this.show(this.waiting.splice(0));
     return n;
   }
-  /** Переход: показанное больше 2 секунд назад гаснет, свежее и ещё не показанное — с нами. */
-  move(place) {
-    const at = this.clock(), keep = this.shown.filter(m => at - m.shownAt < FRESH), gone = this.shown.length - keep.length;
+  /**
+   * Переход: показанное больше 2 секунд назад гаснет, свежее и ещё не показанное — с нами. Исключение (заказчик 2026-12-17) — переход
+   * по самому уведомлению и «назад» оттуда (stay): список остаётся, уходит только открытое.
+   */
+  move(place, stay) {
+    const at = this.clock(), keep = this.shown.filter(m => stay || at - m.shownAt < FRESH), gone = this.shown.length - keep.length;
     this.shown = keep.filter(m => !visibleAt(m, place));
     this.waiting = this.waiting.filter(m => !visibleAt(m, place));
     this.open = false;
@@ -192,15 +195,18 @@ function receive(key) {
   note(`${title(m)}: ${notice.arrive(m, live.place)}`);
   draw();
 }
-function move(to, why) {
-  const gone = notice.move(to);
+let trips = [];
+function move(to, why, how) {
+  const back = how === "back" && trips[trips.length - 1] === live.place;
+  trips = how === "entry" ? trips.concat(to) : back ? trips.slice(0, -1) : [];
+  const gone = notice.move(to, how === "entry" || back);
   live.place = to;
   if (to === "phone" || to.startsWith("chat:")) live.unread.phone = 0;
   if (to === "talk") live.unread.talk = 0;
   note(why + ": " + placeName(to) + (gone ? `; погасло — ${gone}` : "") + (notice.shown.length ? `; переехало с нами — ${notice.shown.length}` : ""));
   draw();
 }
-function enter(to, why) { if (to !== live.place) { live.stack.push(live.place); move(to, why); } }
+function enter(to, why, how) { if (to !== live.place) { live.stack.push(live.place); move(to, why, how); } }
 const target = m => (m.kind === "personal" ? "chat:" + m.who : m.kind === "missed" ? "phone" : m.kind === "reply" ? "channel" : "talk");
 function shut(how) {
   notice.close();
@@ -215,9 +221,12 @@ box.addEventListener("click", e => {
     const a = act.dataset.act, list = notice.shown;
     if (a === "unfold") { notice.open = !notice.open; note(notice.open ? "Эмблема: раскрыто, не больше половины экрана" : "Эмблема: свёрнуто"); return draw(); }
     if (a === "close") return shut("Крестик");
-    if (a === "go") return enter(target(list[list.length - 1]), "Нажатие на текст");
-    if (a === "row") return enter(target(list[+act.dataset.i]), "Нажатие на строку");
-    if (a === "back") return move(live.stack.pop() || "social", "«Назад», откуда ушли");
+    if (a === "go" || a === "row") {
+      const m = a === "go" ? list[list.length - 1] : list[+act.dataset.i];
+      notice.shown = list.filter(x => x !== m);
+      return enter(target(m), a === "go" ? "Нажатие на текст" : "Нажатие на строку", "entry");
+    }
+    if (a === "back") return move(live.stack.pop() || "social", "«Назад», откуда ушли", "back");
   }
   if (go && go.dataset.tab) { if (go.dataset.go !== live.place) { live.stack = []; move(go.dataset.go, "Переход"); } return; }
   if (go) enter(go.dataset.go, "Переход");
@@ -313,10 +322,10 @@ function desktop(v, open, dark) {
 }
 const wide = (h, rec, body, text) => `<div class="широкая"><h3 class="${rec ? "рек" : ""}">${h}</h3>${body}<p>${text}</p></div>`;
 put("pc",
-  wide("ПК1 — карточка справа сверху", true, `<div class="пара">${desktop(1, false)}${desktop(1, true)}</div>`,
+  wide("ПК1 — карточка справа сверху", false, `<div class="пара">${desktop(1, false)}${desktop(1, true)}</div>`,
     "Под шапкой правой колонки, 360 точек, с текстом и во всех окнах: места хватает, логотип не трогаем. Список слева и строка ввода открыты; из ленты закрыт правый край верхних строк. Подсказка Windows — справа снизу, друг друга не закрывают. Раскрывается вниз до половины окна.") +
   wide("ПК2 — внизу колонки списка", false, desktop(2, false), "Рядом со списком чатов, переписку не трогает совсем. Но закрывает низ списка и кнопки внизу колонки, и глаз туда смотрит реже.") +
-  wide("ПК3 — как на телефоне", false, desktop(3, false), "Эмблема на логотипе рейки и карточка во всю правую колонку. Единообразно, но эмблема и текст далеко друг от друга, а карточка закрывает ленту."));
+  wide("ПК3 — как на телефоне", true, desktop(3, false), "Эмблема на месте логотипа и карточка во всю правую колонку. В приложении логотип стоит в шапке колонки списка, а не на рейке, — эмблема там же."));
 
 // ── Настройки ───────────────────────────────────────────────────────────────
 const opt = (n, o, z, cls) => `<div class="наст${cls === "new" ? " новое" : ""}"><span class="т"><span class="н">${n}</span><span class="о">${o}</span></span><span class="з${z === "Нет" || z === "Выключен" || z === "Выключено" ? " нет" : ""}">${z}</span></div>`;

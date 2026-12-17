@@ -107,7 +107,7 @@ button.икона { border: none; cursor: pointer; font-family: inherit; }
 .кусок { position: relative; border: 1px solid var(--чёрный-12); border-radius: 8px; overflow: hidden; margin-top: 8px; }
 .кусок.лента { height: 92px; background: #fff; } .кусок.лента.низкий { height: 76px; }
 .кусок .под { position: absolute; inset: 0; padding: 10px 16px; font-size: 13px; color: var(--чёрный-50); line-height: 1.6; }
-.рек::after { content: "рекомендую"; margin-left: 8px; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #3a7d12; color: #fff; vertical-align: 2px; }
+.рек::after { content: "выбрано"; margin-left: 8px; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #3a7d12; color: #fff; vertical-align: 2px; }
 .лег { display: flex; gap: 10px; font-size: 13px; padding: 3px 0; } .лег > span:first-child { width: 24px; text-align: center; }
 
 /* ── ПК: рамка 1440×900 показана в 0,4 ─────────────────────────────────── */
