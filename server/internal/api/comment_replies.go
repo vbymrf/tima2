@@ -16,6 +16,9 @@ import (
 //
 // С `groups=1` — ещё и ответы и упоминания в переписке групп (ПЛАН-(УО) §4, 4): message_id у них 0 — корня нет, номер
 // самого сообщения — comment_id, у упоминания `mention`. Без параметра их нет: прежний клиент открыл бы «Описание».
+//
+// С `branches=1` — ещё и новое в ветках комментариев канала, где человек писал (ПЛАН-(КВ), решение 34): у строки `branch`.
+// Без параметра их нет: прежний клиент назвал бы их ответами на ваш комментарий.
 func commentReplies(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		me, _ := auth.FromContext(r.Context())
@@ -34,10 +37,19 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 				return
 			}
 			list = append(list, inGroups...)
-			sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAtUnixMs > list[j].CreatedAtUnixMs })
-			if limit > 0 && len(list) > limit {
-				list = list[:limit]
+		}
+		if r.URL.Query().Get("branches") == "1" {
+			news, err := store.BranchNewsFor(r.Context(), st, me.UserID, limit)
+			if err != nil {
+				log.Printf("commentReplies: ветки: %v", err)
+				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+				return
 			}
+			list = append(list, news...)
+		}
+		sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAtUnixMs > list[j].CreatedAtUnixMs })
+		if limit > 0 && len(list) > limit {
+			list = list[:limit]
 		}
 		out := make([]map[string]any, 0, len(list))
 		for _, c := range list {
@@ -48,6 +60,9 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 			}
 			if c.Mention {
 				row["mention"] = true
+			}
+			if c.Branch {
+				row["branch"] = true
 			}
 			out = append(out, row)
 		}

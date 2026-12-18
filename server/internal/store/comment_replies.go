@@ -21,6 +21,8 @@ type CommentReply struct {
 	Text string
 	// Mention — не ответ, а упоминание в группе (GroupAddressedTo).
 	Mention bool
+	// Branch — не ответ, а новое в ветке комментариев, где человек писал (BranchNewsFor).
+	Branch bool
 }
 
 // CommentRepliesTo — последние ответы на комментарии человека, новые сверху.

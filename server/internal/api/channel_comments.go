@@ -129,10 +129,15 @@ func listComments(st ChannelStore) http.HandlerFunc {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		// ПЛАН-(КВ): top=1 — только верхний уровень с числом ответов (страницами по 30); thread=N — ответы под
 		// комментарием N. Без них — все комментарии подряд, как было: API только расширяется.
+		//
+		// ПЛАН-(КВ), решение 34: top=1&branches=1 — ветка (кто-то ответил на ответ) стоит на месте последнего сообщения и
+		// несёт его в `last`; `after` — место последнего показанного: номер его `last`, а без ветки — свой.
 		var comments []store.ChannelPost
+		var last map[uint64]store.ChannelPost
 		var err error
 		q := r.URL.Query()
 		s, isStore := st.(*store.Store)
+		branched := q.Get("top") == "1" && q.Get("branches") == "1" && q.Get("thread") == "" && isStore
 		if v := q.Get("thread"); v != "" && isStore {
 			thread, perr := strconv.ParseUint(v, 10, 64)
 			if perr != nil || thread == 0 {
@@ -140,6 +145,8 @@ func listComments(st ChannelStore) http.HandlerFunc {
 				return
 			}
 			comments, err = store.ListCommentReplies(r.Context(), s, root.ChannelID, root.PostID, thread)
+		} else if branched {
+			comments, last, err = store.ListCommentsBranched(r.Context(), s, root.ChannelID, root.PostID, after, limit)
 		} else if q.Get("top") == "1" && isStore {
 			comments, err = store.ListCommentsTop(r.Context(), s, root.ChannelID, root.PostID, after, limit)
 		} else {
@@ -151,27 +158,90 @@ func listComments(st ChannelStore) http.HandlerFunc {
 			return
 		}
 		out := make([]map[string]any, 0, len(comments))
+		// Последние сообщения веток — в том же запросе тел, что и сами комментарии.
+		withLast := make([]map[string]any, 0, len(comments)+len(last))
 		for _, c := range comments {
-			item := map[string]any{
-				"post_id": c.PostID, "author_id": c.AuthorID, "text": c.Text,
-				"nodes": c.Nodes, "created_at_unix_ms": c.CreatedAtUnixMs,
-				"parent_post_id": c.ParentPostID,
-				"thread_comment_id": c.ThreadCommentID, "reply_to": c.ReplyToPostID, "replies": c.Replies,
-			}
-			if len(c.Markup) > 0 {
-				item["markup"] = json.RawMessage(c.Markup)
+			item := commentJSON(c)
+			if l, ok := last[c.PostID]; ok {
+				inBranch := commentJSON(l)
+				item["last"] = inBranch
+				withLast = append(withLast, inBranch)
 			}
 			out = append(out, item)
+			withLast = append(withLast, item)
 		}
-		attachBodies(r.Context(), st, root.ChannelID, out)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		attachBodies(r.Context(), st, root.ChannelID, withLast)
+		answer := map[string]any{
 			"channel_id": root.ChannelID, "post_id": root.PostID,
 			// Круг разговора — круг корня, и он назван прямо: клиент показывает его
 			// строкой, а не догадывается по контейнеру.
 			"level": root.Level, "comments": out,
-		})
+		}
+		if branched {
+			answer["branches"] = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(answer)
 	}
+}
+
+// commentJSON — комментарий в выдаче.
+func commentJSON(c store.ChannelPost) map[string]any {
+	item := map[string]any{
+		"post_id": c.PostID, "author_id": c.AuthorID, "text": c.Text,
+		"nodes": c.Nodes, "created_at_unix_ms": c.CreatedAtUnixMs,
+		"parent_post_id":    c.ParentPostID,
+		"thread_comment_id": c.ThreadCommentID, "reply_to": c.ReplyToPostID, "replies": c.Replies,
+	}
+	if len(c.Markup) > 0 {
+		item["markup"] = json.RawMessage(c.Markup)
+	}
+	return item
+}
+
+// tellBranch — «новое в ветке» (ПЛАН-(КВ), решение 34): событие `comment.branch` всем, кто писал в ветке. Без текста.
+//
+// Не получают: сам написавший; тот, кому ответили (repliedTo) — у него «вам ответили»; автор записи — ему приходит
+// `channel.comment` о каждом комментарии; тот, кому сама запись уже не видна.
+func tellBranch(r *http.Request, st ChannelStore, n *Notifier, root store.ChannelPost, thread, commentID uint64, sender, repliedTo string, now int64) {
+	s, isStore := st.(*store.Store)
+	if n == nil || !isStore || thread == 0 {
+		return
+	}
+	people, err := store.BranchPeople(r.Context(), s, root.ChannelID, thread)
+	if err != nil {
+		log.Printf("tellBranch: участники: %v", err)
+		return
+	}
+	to := make([]string, 0, len(people))
+	for _, id := range people {
+		if id != sender && id != repliedTo && id != root.AuthorID && mayReadPost(r, st, root, id) {
+			to = append(to, id)
+		}
+	}
+	if len(to) == 0 {
+		return
+	}
+	n.Users(r.Context(), to, "comment.branch", map[string]any{
+		"kind": "channel", "entity_id": root.ChannelID, "message_id": root.PostID, "comment_id": commentID,
+		"thread_comment_id": thread, "author_id": sender, "created_at_unix_ms": now,
+	})
+}
+
+// mayReadPost — видна ли запись человеку: тем же правилом, что у разговора под ней (rootForComments).
+func mayReadPost(r *http.Request, st ChannelStore, root store.ChannelPost, userID string) bool {
+	if root.Level <= levelEveryone {
+		return true
+	}
+	ch, err := st.GetChannel(r.Context(), root.ChannelID)
+	if err != nil {
+		return false
+	}
+	if root.Level <= maxLevelInChannel(r, st, ch, userID) {
+		return true
+	}
+	granted, err := st.FeedGrantActive(r.Context(), root.ChannelID, root.PostID, userID)
+	return err == nil && granted
 }
 
 // addComment — POST /channels/{channelID}/posts/{postID}/comments.
@@ -271,6 +341,7 @@ func addComment(st ChannelStore, n *Notifier) http.HandlerFunc {
 				"created_at_unix_ms": now,
 			})
 		}
+		tellBranch(r, st, n, root, thread, postID, id.UserID, repliedTo, now)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"post_id": postID, "parent_post_id": root.PostID,
