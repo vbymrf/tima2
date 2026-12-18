@@ -69,6 +69,7 @@ class NoticesTest {
         звонок: Boolean = false,
         отключены: Set<String> = emptySet(),
     ) = Notices(
+        repliesMuted = { _, id -> id in отключены },
         notifier = показ,
         me = "u-я",
         entryOf = { id -> книга[id] },
@@ -112,6 +113,18 @@ class NoticesTest {
         уведомления.channelViewed("ch-1", "лента канала просмотрена")
         testScheduler.advanceUntilIdle()
         assertEquals(setOf("ch-2"), io.tima.domain.chat.NoticeCounts(журнал.activeNow()).entities(io.tima.domain.chat.NoticeTab.Channels))
+    }
+
+    /** 2б (заказчик 2026-12-18): «вам ответили» — всегда; новое в ветке — если канал не отключён. Себе и от заблокированного — нет. */
+    @Test
+    fun ответ_мне_виден_и_при_отключённом_канале_а_новое_в_ветке_нет() = runTest {
+        val уведомления = уведомления(отключены = setOf("ch-1"))
+        assertTrue(уведомления.mayShowReply("channel", "ch-1", "u-борис", toMe = true))
+        assertTrue(!уведомления.mayShowReply("channel", "ch-1", "u-борис", toMe = false))
+        assertTrue(уведомления.mayShowReply("channel", "ch-2", "u-борис", toMe = false))
+        assertTrue(!уведомления.mayShowReply("channel", "ch-2", "u-я", toMe = true), "о своём не говорят")
+        val заблокирован = уведомления(книга = mapOf("u-борис" to борис.copy(list = BookList.Blocked)))
+        assertTrue(!заблокирован.mayShowReply("channel", "ch-2", "u-борис", toMe = true))
     }
 
     /** Удалили сообщение, о котором уведомили (2026-12-18): строка и число уходят, у остальных — на месте. */

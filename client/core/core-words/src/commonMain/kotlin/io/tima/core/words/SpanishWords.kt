@@ -223,6 +223,8 @@ object SpanishWords : Words {
     override val comments = object : CommentWords {
         override fun count(n: Int) = if (n == 1) "1 comentario" else "$n comentarios"
         override fun replies(n: Int) = if (n == 1) "↳ 1 respuesta" else "↳ $n respuestas"
+        override fun branch(n: Int) = if (n == 1) "Hilo · 1 mensaje" else "Hilo · $n mensajes"
+        override val branchNews = "Nuevo en el hilo"
         override val hideReplies = "ocultar respuestas"
         override val showMore = "Mostrar más"
         override fun answerTo(name: String) = "Respuesta a $name"

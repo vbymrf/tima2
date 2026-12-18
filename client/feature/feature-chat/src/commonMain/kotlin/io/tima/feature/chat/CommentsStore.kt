@@ -24,6 +24,10 @@ import kotlinx.coroutines.launch
  * **Ответ на комментарий** ложится в его вложение; ответ на ответ — туда же, с цитатой того, кому
  * ответили. Куда — решает сервер: клиент называет только, на что ответ.
  *
+ * **Ветка** (решение 34): кто-то ответил на ответ — комментарий с ответами стоит на месте последнего сообщения, а не
+ * первого ([CommentEntry.place]). Место ставит сервер; здесь оно меняется только вслед за своей отправкой и удалением —
+ * раскрытая ветка сама под пальцем не уезжает.
+ *
  * **Закрытое обсуждение и пустое различаются.** «Здесь пока никто не написал» и «обсуждение
  * закрыто» — разные вещи, и вторая обязана быть сказана словами.
  */
@@ -52,6 +56,15 @@ class CommentsStore(
     private val _state = MutableStateFlow(CommentsState())
     val state: StateFlow<CommentsState> = _state.asStateFlow()
 
+    /** Сервер ставит ветки на место последнего сообщения; прежний — нет, и тогда веток нет и здесь. */
+    private var branches = false
+
+    /**
+     * Место последнего, что отдал сервер, — от него идёт следующая страница. Не последний на экране: своя ветка после
+     * отправки встаёт вниз, за ещё не загруженные страницы.
+     */
+    private var cursor = 0L
+
     /** Первая страница верхнего уровня; раскрытые вложения перечитываются тоже. */
     fun refresh() {
         scope.launch {
@@ -63,11 +76,10 @@ class CommentsStore(
 
     /** «Показать ещё»: следующая страница верхнего уровня. */
     fun more() {
-        val last = _state.value.entries.lastOrNull() ?: return
-        if (_state.value.loadingMore) return
+        if (_state.value.entries.isEmpty() || _state.value.loadingMore) return
         _state.value = _state.value.copy(loadingMore = true)
         scope.launch {
-            _state.value = applyTop(read.top(channelId, rootId, after = last.postId), append = true)
+            _state.value = applyTop(read.top(channelId, rootId, after = cursor), append = true)
         }
     }
 
@@ -76,7 +88,11 @@ class CommentsStore(
         return when (outcome) {
             is CommentsStep.Conversation -> {
                 val page = outcome.entries.filter { it.threadCommentId == 0L }
-                val entries = if (append) (now.entries + page).distinctBy { it.postId } else page
+                branches = outcome.branches
+                page.maxOfOrNull { it.place }?.let { cursor = if (append) maxOf(cursor, it) else it }
+                // Ветка, в которую успели написать, приходит второй раз — уже на новом месте: остаётся свежая.
+                val fresh = page.mapTo(HashSet()) { it.postId }
+                val entries = (if (append) now.entries.filterNot { it.postId in fresh } + page else page).sortedBy { it.place }
                 now.copy(
                     entries = entries,
                     more = page.size >= ReadComments.PAGE,
@@ -107,7 +123,8 @@ class CommentsStore(
         scope.launch { loadReplies(thread) }
     }
 
-    private suspend fun loadReplies(thread: Long) {
+    /** [moved] — своё отправлено или убрано: ветка встаёт на место последнего сообщения. */
+    private suspend fun loadReplies(thread: Long, moved: Boolean = false) {
         _state.value = _state.value.copy(loadingReplies = _state.value.loadingReplies + thread)
         val outcome = read.replies(channelId, rootId, thread)
         val now = _state.value
@@ -118,7 +135,9 @@ class CommentsStore(
                     replies = replies,
                     loadingReplies = now.loadingReplies - thread,
                     // Число под комментарием — то, что пришло: ответы могли появиться с прошлого раза.
-                    entries = now.entries.map { if (it.postId == thread) it.copy(replies = outcome.entries.size) else it },
+                    entries = now.entries
+                        .map { if (it.postId == thread) it.copy(replies = outcome.entries.size, last = lastOfBranch(it, outcome.entries, moved)) else it }
+                        .let { list -> if (moved) list.sortedBy { it.place } else list },
                     trouble = null,
                 ).let { it.copy(total = it.entries.size + it.entries.sumOf { e -> e.replies }) }
             }
@@ -127,6 +146,16 @@ class CommentsStore(
                 now.copy(loadingReplies = now.loadingReplies - thread, trouble = words().trouble.refused(outcome.reason))
             CommentsStep.NoRoot -> now.copy(loadingReplies = now.loadingReplies - thread, gone = true)
         }
+    }
+
+    /**
+     * Последнее сообщение ветки по загруженным ответам. Веткой вложение становится только вместе с переездом ([moved]):
+     * раскрыли «↳ N ответов», а там уже ответ на ответ, — до следующего чтения списка оно остаётся вложением на месте.
+     */
+    private fun lastOfBranch(top: CommentEntry, replies: List<CommentEntry>, moved: Boolean): CommentEntry? = when {
+        !branches || (top.last == null && !moved) -> top.last
+        replies.any { it.replyTo != 0L && it.replyTo != top.postId } -> replies.maxBy { it.postId }
+        else -> null
     }
 
     /** Правка поля ввода. Черновик живёт в состоянии: разговор перечитывается, поле — нет. */
@@ -213,7 +242,7 @@ class CommentsStore(
         } else {
             val thread = target.threadCommentId.takeIf { it != 0L } ?: target.postId
             _state.value = _state.value.copy(open = _state.value.open + thread)
-            loadReplies(thread)
+            loadReplies(thread, moved = true)
         }
         _state.value = _state.value.copy(sentId = postId, sentSeq = _state.value.sentSeq + 1)
     }
@@ -225,10 +254,9 @@ class CommentsStore(
             return
         }
         repeat(CATCH_UP_PAGES) {
-            val last = _state.value.entries.lastOrNull() ?: return
-            val before = _state.value.entries.size
-            _state.value = applyTop(read.top(channelId, rootId, after = last.postId), append = true)
-            if (_state.value.entries.size == before || !_state.value.more) return
+            val before = cursor
+            _state.value = applyTop(read.top(channelId, rootId, after = cursor), append = true)
+            if (cursor == before || !_state.value.more) return
         }
     }
 
@@ -238,7 +266,7 @@ class CommentsStore(
             when (val outcome = comments.remove(channelId, entry.postId)) {
                 is CommentStep.Written -> {
                     val thread = entry.threadCommentId
-                    if (thread != 0L) loadReplies(thread) else refresh()
+                    if (thread != 0L) loadReplies(thread, moved = true) else refresh()
                 }
                 is CommentStep.Offline -> _state.value = _state.value.copy(trouble = words().trouble.offline)
                 is CommentStep.Refused -> _state.value = _state.value.copy(trouble = words().trouble.refused(outcome.reason))
@@ -259,7 +287,7 @@ class CommentsStore(
 
 /** Состояние окна комментариев. */
 data class CommentsState(
-    /** Верхний уровень, старые сверху. */
+    /** Верхний уровень, старые сверху; ветка — на месте последнего сообщения. */
     val entries: List<CommentEntry> = emptyList(),
     /** Подгруженные ответы: комментарий верхнего уровня → его вложение. */
     val replies: Map<Long, List<CommentEntry>> = emptyMap(),

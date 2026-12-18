@@ -888,9 +888,10 @@ class Receiver(
      * показать. Значок и push заводятся вместе с полкой уведомлений, отдельной работой.
      */
     private fun aboutComment(decision: EventStreamProtocol.Decision.CommentArrived) {
-        if (decision.reply) {
-            // Ответ на мой комментарий (ПЛАН-(КВ), решение 8): «Общение → Ответы» перечитывается по этому толчку.
-            io.tima.core.diag.Journal.note(io.tima.core.diag.LogCode.COMMENT, "ответ на ваш комментарий",
+        if (decision.reply || decision.branch) {
+            // Ответ на мой комментарий (ПЛАН-(КВ), решение 8) или новое в ветке, где я писал (34): «Общение → Ответы»
+            // перечитывается по этому толчку.
+            io.tima.core.diag.Journal.note(io.tima.core.diag.LogCode.COMMENT, if (decision.reply) "ответ на ваш комментарий" else "новое в ветке",
                 "вид" to decision.kind, "сущность" to decision.channelId.take(8))
             onComment(decision.channelId, decision.postId)
             return

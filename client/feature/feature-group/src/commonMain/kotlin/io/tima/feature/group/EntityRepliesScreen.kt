@@ -50,7 +50,11 @@ fun EntityRepliesScreen(
     ProvidePlace(TextPlace.LISTS) {
     Column(Modifier.fillMaxSize().background(Tima.colors.surface)) {
         // В группе отвечают в самой переписке: «на ваши комментарии» там было бы неправдой (живая проверка УО, 2026-12-17).
-        val caption = if (replies.orEmpty().any { it.inChat }) w.socium.groupAnswersCaption else w.socium.entityRepliesCaption
+        val caption = when {
+            replies.orEmpty().any { it.inChat } -> w.socium.groupAnswersCaption
+            replies.orEmpty().any { it.branch } -> w.socium.branchRepliesCaption
+            else -> w.socium.entityRepliesCaption
+        }
         SubwindowHeader(title = title.ifBlank { w.socium.answersReplies }, onBack = onBack, caption = caption)
         when {
             replies == null -> Box(Modifier.padding(TimaSpacing.about5)) { Secondary("…") }

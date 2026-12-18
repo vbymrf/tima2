@@ -344,7 +344,7 @@ fun ChatScreen(
         banner?.invoke()
 
         // Блок ответа и вставленное — тем же способом, что в просмотре редактора (заказчик 2026-10-20).
-        val (replyLook, quoteLook) = chatLooks(state, peer, authorLook, words.someone)
+        val (replyLook, quoteLook) = chatLooks(state, peer, authorLook, words.someone, Tima.words.socium.you)
         // Переходы по ответу, вставленному и «Продолжить чтение» — буфер переходов (§11.4, ПЛАН-(БП)).
         val jumps = remember(jumpPlace?.chatId, jumpPlace?.key) { FeedJumps(jumpPlace) }
         jumps.onJump = onJump
@@ -774,6 +774,8 @@ fun chatLooks(
     peer: String,
     authorLook: PersonLook,
     someone: String,
+    /** Моё сообщение в блоке ответа — «Вы» (заказчик 2026-12-18): имя собеседника там было чужим. */
+    you: String,
 ): Pair<(io.tima.domain.chat.RichBlock.Reply) -> ReplyLook, (String, String, Long) -> QuoteLook> {
     val remote: (String, Long) -> ChatLine? = { chat, number ->
         (state.found["$chat/$number"] as? io.tima.domain.chat.FoundMessage.Found)?.line
@@ -786,7 +788,10 @@ fun chatLooks(
         // Пустая переписка у ответа — эта же.
         val chat = reply.chatId.ifEmpty { state.lines.firstOrNull()?.chatId.orEmpty() }
         val found = state.lines.firstOrNull { it.serverId == reply.messageId } ?: remote(chat, reply.messageId)
+        // Чьё исходное, знает оно само; нет его (удалено, давнее) — номер автора в ответе.
+        val mine = found?.outgoing ?: (state.me.isNotEmpty() && reply.userId == state.me)
         val name = when {
+            mine -> you
             !state.group -> peer
             else -> state.names[reply.userId]?.line(authorLook) ?: someone
         }
@@ -820,7 +825,7 @@ fun chatLooks(
 /** Ответ и вставленное по переписке [state] — для того, что показывается вне ленты (просмотр редактора). */
 @Composable
 fun ChatLooks(state: ChatState, peer: String, authorLook: PersonLook, content: @Composable () -> Unit) {
-    val (reply, quote) = chatLooks(state, peer, authorLook, Tima.words.chat.someone)
+    val (reply, quote) = chatLooks(state, peer, authorLook, Tima.words.chat.someone, Tima.words.socium.you)
     androidx.compose.runtime.CompositionLocalProvider(LocalReplyLook provides reply, LocalQuoteLook provides quote, content = content)
 }
 

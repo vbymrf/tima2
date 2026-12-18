@@ -72,6 +72,49 @@ class CommentsFoldTest {
     }
 
     /**
+     * Ветка одним блоком (решение 34, заказчик 2026-12-18, 1а): «Ветка · 4 сообщения», строка из первого, последнее
+     * целиком; раскрытая — теми же строками, что вложение. Снимок — для глаз, а проверяется, что полоса идёт через весь
+     * блок: от «Ветка · N» до последнего сообщения.
+     */
+    @Test
+    fun ветка_одним_блоком_с_полосой_через_весь() {
+        fun say(id: Long, who: String, text: String, replyTo: Long = 0) =
+            CommentEntry(id, who, text, id, 5, threadCommentId = if (replyTo == 0L) 0 else 1, replyTo = replyTo)
+        val replies = listOf(say(2, "u2", "Ровный, но после дождя скользко", 1), say(3, "u1", "А где скользко?", 2), say(5, "u3", "У моста, там глина. Лучше обойти справа, по верхней тропе", 3))
+        val first = say(1, "u1", "Обход ровный? Хотим пойти с коляской").copy(replies = 3, last = replies.last())
+        val state = CommentsState(entries = listOf(say(4, "u4", "Спасибо за схему"), first), loaded = true, total = 5)
+        val names = mapOf("u1" to "Аня", "u2" to "Борис", "u3" to "Вера", "u4" to "Глеб")
+        fun shot(name: String, state: CommentsState, me: String): Bitmap {
+            val scene = ImageComposeScene(width = 360, height = 560, density = Density(1f)) {
+                CompositionLocalProvider(LocalFontFamily provides ReferenceFont.family) {
+                    TimaTheme(colors = TimaColors.light) {
+                        Box(Modifier.fillMaxSize().background(Tima.colors.surface)) {
+                            CommentsScreen(state = state, nameOf = names::getValue, onBack = {}, onDraft = {}, onSend = {}, onReply = {}, myId = me)
+                        }
+                    }
+                }
+            }
+            try {
+                scene.render(0)
+                scene.render(16_000_000)
+                val image = scene.render(32_000_000)
+                File("build/снимки").mkdirs()
+                image.encodeToData()?.bytes?.let { File("build/снимки/$name.png").writeBytes(it) }
+                return Bitmap.makeFromImage(image)
+            } finally {
+                scene.close()
+            }
+        }
+        val folded = shot("comments-branch", state, me = "u1")
+        shot("comments-branch-open", state.copy(open = setOf(1L), replies = mapOf(1L to replies)), me = "u1")
+        val line = TimaColors.light.text.copy(alpha = 0.35f).compositeOver(TimaColors.light.surface).toArgb()
+        fun near(c: Int, d: Int) = listOf(16, 8, 0).all { sh -> kotlin.math.abs(((c shr sh) and 0xff) - ((d shr sh) and 0xff)) <= 3 }
+        // Полоса — в колонке 23: поле ленты 16 и половина колонки полосы 15 минус сдвиг пары 8.
+        val column = (21..25).maxOf { x -> (0 until 560).count { y -> near(folded.getColor(x, y), line) } }
+        assertTrue(column >= 90, "полоса связывает строку первого сообщения и последнее: точек $column")
+    }
+
+    /**
      * Заказчик 2026-12-10: «сделать пузырь для „N ответов“ и „скрыть ответы“ цветом полосы… рамку пузыря, а не поменять
      * цвет его». У закрытого вложения «↳ N ответов» прежде был просто текст — теперь пузырь с рамкой цвета полосы; у
      * раскрытого и у «скрыть ответы» — та же рамка поверх прежней заливки.

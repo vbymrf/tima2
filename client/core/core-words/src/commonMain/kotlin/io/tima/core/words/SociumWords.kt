@@ -217,6 +217,9 @@ interface SociumWords {
     /** Подпись шапки окна ответов в одной сущности (2026-12-09). */
     val entityRepliesCaption: String
 
+    /** То же, когда среди строк есть новое в ветках комментариев (2026-12-18). */
+    val branchRepliesCaption: String
+
     /** То же у группы, где отвечают и упоминают в переписке, а не в комментариях (ПЛАН-(УО)). */
     val groupAnswersCaption: String
 
@@ -547,6 +550,7 @@ object RussianSociumWords : SociumWords {
     override val answersThread = "Переписка"
     override val answersOurs = "наше сообщение"
     override val entityRepliesCaption = "Ответы на ваши комментарии"
+    override val branchRepliesCaption = "Ответы и новое в ветках"
     override val groupAnswersCaption = "Ответы и упоминания"
     override val cardOpen = "Открыть"
     override val cardJoin = "Вступить"
@@ -886,6 +890,7 @@ object EnglishSociumWords : SociumWords {
     override val answersThread = "Conversation"
     override val answersOurs = "our message"
     override val entityRepliesCaption = "Replies to your comments"
+    override val branchRepliesCaption = "Replies and new in threads"
     override val groupAnswersCaption = "Replies and mentions"
     override val cardOpen = "Open"
     override val cardJoin = "Join"
@@ -1217,6 +1222,7 @@ object SpanishSociumWords : SociumWords {
     override val answersThread = "Conversación"
     override val answersOurs = "nuestro mensaje"
     override val entityRepliesCaption = "Respuestas a sus comentarios"
+    override val branchRepliesCaption = "Respuestas y novedades en hilos"
     override val groupAnswersCaption = "Respuestas y menciones"
     override val cardOpen = "Abrir"
     override val cardJoin = "Unirse"

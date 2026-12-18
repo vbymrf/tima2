@@ -235,6 +235,8 @@ object EnglishWords : Words {
         override val loading = "Loading the conversation…"
         override fun count(n: Int) = if (n == 1) "1 comment" else "$n comments"
         override fun replies(n: Int) = if (n == 1) "↳ 1 reply" else "↳ $n replies"
+        override fun branch(n: Int) = if (n == 1) "Thread · 1 message" else "Thread · $n messages"
+        override val branchNews = "New in the thread"
         override val hideReplies = "hide replies"
         override val showMore = "Show more"
         override fun answerTo(name: String) = "Reply to $name"

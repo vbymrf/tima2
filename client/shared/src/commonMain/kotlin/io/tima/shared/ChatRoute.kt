@@ -689,8 +689,9 @@ internal fun Chat(
     var chosenDelete by remember { mutableStateOf(false) }
     // Копия целиком (заказчик 2026-10-22): вставленное и подкладка — по этой переписке, как на экране.
     val copyWords = Tima.words.chat
+    val copyYou = Tima.words.socium.you
     val fullText: (ChatLine) -> String = { line ->
-        val quoteLook = io.tima.feature.chat.chatLooks(state, name ?: copyWords.someone, authorLook, copyWords.someone).second
+        val quoteLook = io.tima.feature.chat.chatLooks(state, name ?: copyWords.someone, authorLook, copyWords.someone, copyYou).second
         io.tima.feature.chat.copyText(line, quoteLook, copyWords.copyUnavailable, copyWords.deleted)
     }
     var chosenForward by remember { mutableStateOf(false) }
@@ -1995,6 +1996,7 @@ internal object ChatAssembly {
     ): ChatStore =
         ChatStore(
             chatId = chatId,
+            me = myUserId,
             observe = environment.chat,
             send = environment.send,
             scope = scope,

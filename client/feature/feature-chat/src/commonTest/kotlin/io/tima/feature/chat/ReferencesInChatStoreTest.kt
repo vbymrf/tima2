@@ -80,7 +80,7 @@ class ReferencesInChatStoreTest {
     fun ответ_на_удалённое_знает_что_оно_удалено() = runTest {
         val s = store(backgroundScope)
         val reply = RichBlock.Reply("u-1", "", 1)
-        fun look() = chatLooks(s.state.value, "Аня", io.tima.domain.chat.PersonLook(), "Участник").first(reply)
+        fun look() = chatLooks(s.state.value, "Аня", io.tima.domain.chat.PersonLook(), "Участник", "Вы").first(reply)
         // Исходное старше ленты — ответ получен по номеру; потом лента доросла до него.
         stream.value = listOf(line(2, reply))
         runCurrent()
@@ -91,6 +91,25 @@ class ReferencesInChatStoreTest {
         stream.value = listOf(line(2, reply))
         runCurrent()
         assertEquals(ReplyLook("Аня", null, deleted = true), look())
+    }
+
+    /** Ответ на моё сообщение подписан «Вы» (заказчик 2026-12-18): стояло имя собеседника, в группе — «Участник». */
+    @Test
+    fun ответ_на_моё_сообщение_подписан_вы() {
+        val mine = line(1).copy(outgoing = true, senderId = null)
+        val toMe = RichBlock.Reply("u-я", "", 1)
+        val toPeer = RichBlock.Reply("u-1", "", 2)
+        val personal = ChatState(lines = listOf(line(2), mine), me = "u-я")
+        val group = personal.copy(group = true, names = mapOf("u-1" to io.tima.domain.chat.ChatPerson(name = "Боря")))
+        fun name(state: ChatState, reply: RichBlock.Reply) =
+            chatLooks(state, "Аня", io.tima.domain.chat.PersonLook(), "Участник", "Вы").first(reply).name
+        assertEquals("Вы", name(personal, toMe))
+        assertEquals("Вы", name(group, toMe))
+        assertEquals("Аня", name(personal, toPeer), "на сообщение собеседника — его имя")
+        assertEquals("Боря", name(group, toPeer))
+        // Исходного в ленте нет — удалено или старше: узнаётся по автору, названному в самом ответе.
+        assertEquals("Вы", name(personal.copy(lines = listOf(line(2))), toMe))
+        assertEquals("Аня", name(personal.copy(lines = listOf(mine)), toPeer))
     }
 
     @Test

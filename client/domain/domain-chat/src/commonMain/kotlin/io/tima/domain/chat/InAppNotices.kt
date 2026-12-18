@@ -41,6 +41,8 @@ data class InAppNotice(
     val seenAt: Set<String>,
     val text: String? = null,
     val place: String? = null,
+    /** Не ответ мне, а новое в ветке комментариев, где я писал (ПЛАН-(КВ), решение 34). */
+    val branch: Boolean = false,
 )
 
 /** Что делать с новым после того, как уведомление закрыли (решения 10, 11). 10 секунд тишины — всегда. */

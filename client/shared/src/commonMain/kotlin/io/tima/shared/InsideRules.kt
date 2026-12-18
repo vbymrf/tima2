@@ -106,20 +106,21 @@ internal class InsideReplies(
     private val network: Network,
     private val inside: InAppNotices,
     private val enabled: () -> Boolean,
-    private val mayShow: suspend (kind: String, entityId: String, authorId: String) -> Boolean,
+    /** Можно ли сказать; [toMe] — обратились лично: ответ мне показывается и при отключённом канале (заказчик 2026-12-18, 2б). */
+    private val mayShow: suspend (kind: String, entityId: String, authorId: String, toMe: Boolean) -> Boolean,
     private val nameOf: suspend (String) -> String,
 ) {
     private val titles = mutableMapOf<String, String>()
 
     suspend fun comment(d: EventStreamProtocol.Decision.CommentArrived) {
-        if (!enabled() || !mayShow(d.kind, d.channelId, d.authorId)) return
+        if (!enabled() || !mayShow(d.kind, d.channelId, d.authorId, d.reply)) return
         // Ответ на комментарий — за текстом и номером вложения; комментарий под своей записью уже с текстом.
-        val row = if (d.reply) network.threads.commentReplies(limit = RECENT)?.firstOrNull { it.kind == d.kind && it.commentId == d.commentId } else null
+        val row = if (d.reply || d.branch) network.threads.commentReplies(limit = RECENT)?.firstOrNull { it.kind == d.kind && it.commentId == d.commentId } else null
         show(
             InAppNotice(
                 key = "comment/${d.kind}/${d.channelId}/${d.commentId}", kind = InAppKind.Reply, chat = "reply:${d.kind}:${d.channelId}",
                 who = d.authorId, name = nameOf(d.authorId), place = titleOf(d.kind, d.channelId),
-                text = (row?.text ?: d.text).ifBlank { null }, atMs = row?.atMs ?: d.atMs,
+                text = (row?.text ?: d.text).ifBlank { null }, atMs = row?.atMs ?: d.atMs, branch = d.branch,
                 target = InAppTarget.Comment(d.kind, d.channelId, d.postId, d.commentId, row?.threadCommentId ?: 0),
                 seenAt = setOf(commentsPlace(d.kind, d.channelId, d.postId), "replies:${d.kind}:${d.channelId}"),
             ),
@@ -128,7 +129,7 @@ internal class InsideReplies(
 
     /** Ответила сущность — канал, группа, сообщество: имя её, автора из команды сервер не называет. */
     suspend fun thread(d: EventStreamProtocol.Decision.ThreadAnswered) {
-        if (!enabled() || !mayShow(d.kind, d.entityId, "")) return
+        if (!enabled() || !mayShow(d.kind, d.entityId, "", false)) return
         val row = network.threads.mine()?.firstOrNull { it.kind.wire == d.kind && it.entityId == d.entityId }
         val title = row?.title?.ifBlank { null } ?: titleOf(d.kind, d.entityId).orEmpty()
         show(

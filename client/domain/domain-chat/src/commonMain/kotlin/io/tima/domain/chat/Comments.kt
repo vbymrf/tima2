@@ -16,6 +16,9 @@ package io.tima.domain.chat
  * **Вложение одно** (ПЛАН-(КВ), решение 5). Комментарии к записи — верхний уровень; ответ на
  * комментарий ложится под него, во вложение; ответ на ответ — туда же, с цитатой того, кому
  * ответили. Третьего уровня нет: на телефоне он не читается.
+ *
+ * **Ветка** (решение 34, заказчик 2026-12-18): кто-то ответил на ответ — это уже разговор. Такой комментарий несёт
+ * последнее сообщение ветки ([last]) и стоит в списке на его месте ([place]), а не на своём.
  */
 data class CommentEntry(
     val postId: Long,
@@ -35,11 +38,16 @@ data class CommentEntry(
      * он сообщение группы, и содержимое только в теле.
      */
     val body: ByteArray? = null,
+    /** Последнее сообщение ветки под комментарием верхнего уровня; `null` — ветки нет. */
+    val last: CommentEntry? = null,
 ) {
+    /** Место в списке: по нему стоит комментарий и от него идут страницы. */
+    val place: Long get() = last?.postId ?: postId
+
     override fun equals(other: Any?): Boolean =
         other is CommentEntry && postId == other.postId && authorId == other.authorId && text == other.text &&
             atMs == other.atMs && parentPostId == other.parentPostId && threadCommentId == other.threadCommentId &&
-            replyTo == other.replyTo && replies == other.replies && body.contentEqualsOrBothNull(other.body)
+            replyTo == other.replyTo && replies == other.replies && body.contentEqualsOrBothNull(other.body) && last == other.last
 
     override fun hashCode(): Int = (postId * 31 + atMs).hashCode() * 31 + text.hashCode()
 }
@@ -130,6 +138,8 @@ sealed interface CommentsStep {
          * ответ ветки уровня 0, подписанный устройством).
          */
         val postVia: String = "",
+        /** Сервер ставит ветки на место последнего сообщения (решение 34); `false` — прежний порядок, веток нет. */
+        val branches: Boolean = false,
     ) : CommentsStep
 
     /**
@@ -261,6 +271,8 @@ data class CommentReplyRow(
     val text: String = "",
     /** Не ответ, а упоминание в группе. */
     val mention: Boolean = false,
+    /** Не ответ, а новое в ветке комментариев, где я писал (ПЛАН-(КВ), решение 34). */
+    val branch: Boolean = false,
 ) {
     /** Сообщение переписки группы, а не комментарий: [commentId] — его номер, корня нет. */
     val inChat: Boolean get() = kind == "group" && messageId == 0L

@@ -118,7 +118,7 @@ class ThreadsOverHttp(
      * `groups=1` — с ответами и упоминаниями в группах (ПЛАН-(УО) §4, 4); сервер старше параметра его не заметит.
      */
     suspend fun commentReplies(limit: Int = 200): List<io.tima.domain.chat.CommentReplyRow>? =
-        getJson("/api/v1/comments/replies?limit=$limit&groups=1")?.get("replies")?.jsonArrayOrNull()?.mapNotNull { el ->
+        getJson("/api/v1/comments/replies?limit=$limit&groups=1&branches=1")?.get("replies")?.jsonArrayOrNull()?.mapNotNull { el ->
             val o = el.jsonObjectOrNull() ?: return@mapNotNull null
             io.tima.domain.chat.CommentReplyRow(
                 kind = o.str("kind") ?: return@mapNotNull null,
@@ -131,6 +131,7 @@ class ThreadsOverHttp(
                 atMs = o.long("created_at_unix_ms") ?: 0,
                 text = o.str("text").orEmpty(),
                 mention = o.bool("mention") ?: false,
+                branch = o.bool("branch") ?: false,
             )
         }
 

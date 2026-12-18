@@ -6191,7 +6191,7 @@ private fun App(
                         commentsSeen = runCatching { environment.settings.all().first()[seenKey]?.toLongOrNull() }.getOrNull() ?: 0L
                     }
                     val newestSeen by rememberUpdatedState(
-                        (commentsState.entries + commentsState.replies.values.flatten()).maxOfOrNull { it.postId } ?: 0L,
+                        (commentsState.entries + commentsState.replies.values.flatten()).maxOfOrNull { it.place } ?: 0L,
                     )
                     DisposableEffect(current) {
                         onDispose {

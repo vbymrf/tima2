@@ -78,6 +78,9 @@ import io.tima.domain.chat.CommentEntry
  * ответы на месте. Слева от них — полоса до конца вложения, отступ маленький: полоса и сразу ответ.
  * Внизу вложения — плашка «скрыть ответы»; пока последний ответ не на экране, она круглая и едет по
  * полосе внизу экрана, догнала последний ответ — снова плашка с текстом.
+ *
+ * **Ветка** (решение 34): ответили на ответ — комментарий с ответами стоит одним блоком на месте последнего сообщения:
+ * «Ветка · N сообщений», строка из первого, последнее целиком. Нажатие раскрывает ветку здесь же.
  */
 @Composable
 fun CommentsScreen(
@@ -140,11 +143,8 @@ fun CommentsScreen(
     // Цвет полосы — по порядку появления автора, как в переписке группы.
     val order = remember(state.entries, state.replies) {
         val seen = LinkedHashMap<String, Int>()
-        (state.entries + state.replies.values.flatten()).forEach { seen.getOrPut(it.authorId) { seen.size } }
+        (state.entries + state.replies.values.flatten() + state.entries.mapNotNull { it.last }).forEach { seen.getOrPut(it.authorId) { seen.size } }
         seen
-    }
-    val all = remember(state.entries, state.replies) {
-        (state.entries + state.replies.values.flatten()).associateBy { it.postId }
     }
 
     Box(modifier.fillMaxSize().background(colors.surface)) {
@@ -176,7 +176,7 @@ fun CommentsScreen(
                     state.entries.isEmpty() && state.loaded -> EmptyArea(title = words.comments.nobodyWroteYet)
                     state.entries.isEmpty() -> EmptyArea(title = words.comments.loading)
                     else -> CommentsFeed(
-                        state = state, nameOf = nameOf, myId = myId, order = order, all = all, textOf = textOf, richOf = richOf,
+                        state = state, nameOf = nameOf, myId = myId, order = order, textOf = textOf, richOf = richOf,
                         onMenu = { menuFor = it }, onToggle = onToggle, onMore = onMore,
                         seenUpTo = seenUpTo, focus = focus, focusThread = focusThread,
                     )
@@ -286,7 +286,7 @@ private fun repliesInk() = Tima.colors.text.copy(alpha = 0.7f)
 private val REPLIES_FRAME = 1.dp
 
 /**
- * Строка ленты комментариев: комментарий верхнего уровня, «↳ N ответов», ответ во вложении, «загрузка», «скрыть
+ * Строка ленты комментариев: комментарий верхнего уровня, «↳ N ответов», свёрнутая ветка, ответ во вложении, «загрузка», «скрыть
  * ответы», «Показать ещё», приписка «обсуждение закрыто». Вложение — строками той же ленты, а не колонкой внутри:
  * список общий ([FeedList]), и прокрутка, переход и «вниз» у комментариев те же, что у ленты.
  */
@@ -295,6 +295,10 @@ internal sealed interface CommentRow {
 
     data class Top(val entry: CommentEntry) : CommentRow { override val key = "c:${entry.postId}" }
     data class Toggle(val entry: CommentEntry, val count: Int, val open: Boolean) : CommentRow { override val key = "t:${entry.postId}" }
+    /** Свёрнутая ветка одним блоком; [count] — сообщений вместе с первым, [quote] — на что ответили последним, если не на первое. */
+    data class Branch(val entry: CommentEntry, val last: CommentEntry, val count: Int, val quote: CommentEntry?) : CommentRow {
+        override val key = branchKey(entry.postId)
+    }
     data class Reply(val entry: CommentEntry, val thread: Long, val quote: CommentEntry?) : CommentRow { override val key = "c:${entry.postId}" }
     data class Loading(val thread: Long) : CommentRow { override val key = "l:$thread" }
     data class Hide(val thread: Long) : CommentRow { override val key = "h:$thread" }
@@ -302,15 +306,27 @@ internal sealed interface CommentRow {
     data object ClosedNote : CommentRow { override val key = "closed" }
 }
 
+/** Ключ свёрнутой ветки. */
+private fun branchKey(id: Long) = "b:$id"
+
+/** Ключ строки, с которой начинается комментарий верхнего уровня: свёрнутая ветка — своя. */
+internal fun topKey(entry: CommentEntry, state: CommentsState): String =
+    if (entry.last != null && entry.postId !in state.open) branchKey(entry.postId) else "c:${entry.postId}"
+
 /** Строки ленты из состояния — сверху вниз. */
 internal fun commentRows(state: CommentsState): List<CommentRow> {
     val all = (state.entries + state.replies.values.flatten()).associateBy { it.postId }
     val out = mutableListOf<CommentRow>()
     for (entry in state.entries) {
-        out += CommentRow.Top(entry)
         val loaded = state.replies[entry.postId]
         val open = entry.postId in state.open
         val count = loaded?.size ?: entry.replies
+        val last = entry.last
+        if (last != null && !open) {
+            out += CommentRow.Branch(entry, last, count + 1, all[last.replyTo]?.takeIf { it.postId != entry.postId })
+            continue
+        }
+        out += CommentRow.Top(entry)
         if (count > 0 || open) out += CommentRow.Toggle(entry, count, open)
         if (open) {
             if (loaded == null) out += CommentRow.Loading(entry.postId)
@@ -337,7 +353,6 @@ private fun CommentsFeed(
     nameOf: (String) -> String,
     myId: String,
     order: Map<String, Int>,
-    all: Map<Long, CommentEntry>,
     textOf: (CommentEntry) -> String,
     richOf: (CommentEntry) -> io.tima.domain.chat.RichContent?,
     onMenu: (CommentEntry) -> Unit,
@@ -352,25 +367,38 @@ private fun CommentsFeed(
     val rows = remember(state.entries, state.replies, state.open, state.more, state.closed, state.gone) { commentRows(state) }
     val keys = remember(rows) { rows.map { it.key } }
     // С первого нового: страницы верхнего уровня дочитываются до него (или до конца — тогда внизу).
+    // Ветка с новым сообщением — новая: её место — последнее сообщение.
     val wantNew = seenUpTo > 0 && focus == null
-    val firstNew = if (wantNew) state.entries.firstOrNull { it.postId > seenUpTo } else null
+    val firstNew = if (wantNew) state.entries.firstOrNull { it.place > seenUpTo } else null
     LaunchedEffect(state.entries.size, state.more, state.loadingMore, wantNew) {
         if (wantNew && firstNew == null && state.more && !state.loadingMore) onMore()
     }
-    // К комментарию из «Ответов»: вложение раскрывается один раз.
+    // К комментарию из «Ответов»: вложение или ветка раскрывается один раз. Ветка стоит на месте последнего сообщения и
+    // может быть на следующей странице — страницы дочитываются до неё.
     var asked by remember(focus) { mutableStateOf(false) }
-    LaunchedEffect(focus, state.loaded) {
+    LaunchedEffect(focus, state.loaded, state.entries.size, state.loadingMore) {
         if (focus == null || asked || !state.loaded) return@LaunchedEffect
+        val top = state.entries.firstOrNull { it.postId == (focusThread.takeIf { t -> t > 0 } ?: focus) }
+        if (top == null && state.more) {
+            if (!state.loadingMore) onMore()
+            return@LaunchedEffect
+        }
         asked = true
-        if (focusThread > 0 && focusThread != focus && focusThread !in state.open) onToggle(focusThread)
+        val nested = focusThread > 0 && focusThread != focus
+        if ((nested || top?.last != null) && (top?.postId ?: focusThread) !in state.open) onToggle(top?.postId ?: focusThread)
+    }
+    // Моё — «Вы», как в блоке ответа переписки (заказчик 2026-12-18).
+    val you = words.socium.you
+    val quoted: (CommentEntry) -> String = { e ->
+        "${if (e.authorId == myId && myId.isNotEmpty()) you else nameOf(e.authorId)}: ${textOf(e).replace('\n', ' ').take(60)}"
     }
     FeedList(
         keys = keys,
         modifier = Modifier.fillMaxSize().testTag("comments:list"),
         ready = seenUpTo >= 0 && state.loaded && (!wantNew || firstNew != null || !state.more),
-        openAt = firstNew?.let { "c:${it.postId}" },
+        openAt = firstNew?.let { topKey(it, state) },
         openAtBottom = wantNew && firstNew == null,
-        newBefore = firstNew?.let { "c:${it.postId}" },
+        newBefore = firstNew?.let { topKey(it, state) },
         newLabel = words.comments.newComments,
         focus = focus?.let { "c:$it" },
         follow = state.sentId.takeIf { it != 0L }?.let { "c:$it" },
@@ -388,18 +416,30 @@ private fun CommentsFeed(
                 )
             }
             is CommentRow.Toggle -> Box(Modifier.padding(bottom = 10.dp)) {
-                Box(
-                    Modifier.offset(y = (-6).dp).clip(RoundedCornerShape(50))
-                        .background(if (row.open) repliesFill() else colors.surface)
-                        .border(REPLIES_FRAME, nestLine(), RoundedCornerShape(50))
-                        .clickable { onToggle(row.entry.postId) }
-                        .padding(horizontal = 11.dp, vertical = 4.dp)
-                        .testTag("comments:replies.${row.entry.postId}"),
-                ) {
-                    Caption(
-                        words.comments.replies(row.count) + if (row.open) " ▴" else " ▾",
-                        fontSize = TimaType.sz6, weight = FontWeight.Bold, color = repliesInk(),
-                    )
+                NestPill(
+                    // Раскрытая ветка подписана так же, как свёрнутая: это та же ветка.
+                    if (row.entry.last != null) words.comments.branch(row.count + 1) else words.comments.replies(row.count),
+                    open = row.open, tag = "comments:replies.${row.entry.postId}", modifier = Modifier.offset(y = (-6).dp),
+                ) { onToggle(row.entry.postId) }
+            }
+            is CommentRow.Branch -> androidx.compose.foundation.layout.Column(
+                litBg.clickable { onToggle(row.entry.postId) }.padding(bottom = 10.dp).testTag("comments:branch.${row.entry.postId}"),
+            ) {
+                NestPill(words.comments.branch(row.count), open = false, tag = "comments:replies.${row.entry.postId}") { onToggle(row.entry.postId) }
+                // Полоса связывает блок: от «Ветка · N» через строку первого сообщения до последнего.
+                NestLine(row.entry.postId) {
+                    // Аватар последнего выступает над его пузырём вверх — место под него, иначе он ложится на строку.
+                    Box(Modifier.padding(top = 8.dp, bottom = 12.dp)) { QuoteLine(quoted(row.entry)) }
+                }
+                NestLine(row.entry.postId) {
+                    Box(Modifier.padding(vertical = 6.dp)) {
+                        CommentBubble(
+                            entry = row.last, name = nameOf(row.last.authorId),
+                            mine = row.last.authorId == myId && myId.isNotEmpty(), order = order[row.last.authorId] ?: 0,
+                            text = textOf(row.last), rich = richOf(row.last), quote = row.quote?.let(quoted),
+                            onClick = { onToggle(row.entry.postId) },
+                        )
+                    }
                 }
             }
             is CommentRow.Reply -> NestLine(row.thread) {
@@ -408,7 +448,7 @@ private fun CommentsFeed(
                         entry = row.entry, name = nameOf(row.entry.authorId),
                         mine = row.entry.authorId == myId && myId.isNotEmpty(), order = order[row.entry.authorId] ?: 0,
                         text = textOf(row.entry), rich = richOf(row.entry),
-                        quote = row.quote?.let { "${nameOf(it.authorId)}: ${textOf(it).take(60)}" },
+                        quote = row.quote?.let(quoted),
                         onClick = { onMenu(row.entry) },
                     )
                 }
@@ -442,6 +482,31 @@ private fun CommentsFeed(
             // Закрытое обсуждение с уже написанным: старые видны, и это сказано словом.
             CommentRow.ClosedNote -> Box(Modifier.padding(vertical = 8.dp)) { Tertiary(words.comments.closedButOldStay) }
         }
+    }
+}
+
+/** «↳ N ответов» и «Ветка · N сообщений» — пузырём с рамкой цвета полосы (решение 32). */
+@Composable
+private fun NestPill(text: String, open: Boolean, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.clip(RoundedCornerShape(50))
+            .background(if (open) repliesFill() else Tima.colors.surface)
+            .border(REPLIES_FRAME, nestLine(), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 4.dp)
+            .testTag(tag),
+    ) {
+        Caption(text + if (open) " ▴" else " ▾", fontSize = TimaType.sz6, weight = FontWeight.Bold, color = repliesInk())
+    }
+}
+
+/** Чьё сообщение и что в нём — одной строкой: цитата в ответе на ответ и начало свёрнутой ветки. */
+@Composable
+private fun QuoteLine(text: String) {
+    val colors = Tima.colors
+    Row(Modifier.background(colors.functional, RoundedCornerShape(6.dp)).padding(end = 8.dp)) {
+        Box(Modifier.width(3.dp).height(18.dp).background(colors.border))
+        Caption(text, modifier = Modifier.padding(start = 6.dp), fontSize = TimaType.sz6, lineOne = true, color = colors.text.copy(alpha = 0.7f))
     }
 }
 
@@ -522,13 +587,7 @@ private fun CommentBubble(
             surface = Modifier.clickable(onClick = onClick),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                quote?.let { q ->
-                    Row(Modifier.background(colors.functional, RoundedCornerShape(6.dp)).padding(end = 8.dp)) {
-                        Box(Modifier.width(3.dp).height(18.dp).background(colors.border))
-                        Caption(q, modifier = Modifier.padding(start = 6.dp), fontSize = TimaType.sz6, lineOne = true,
-                            color = colors.text.copy(alpha = 0.7f))
-                    }
-                }
+                quote?.let { QuoteLine(it) }
                 // Оформленное тело — тем же рисованием, что сообщение группы: фото, файл, голосовое (решение 1).
                 if (rich != null) ProvidePlace(TextPlace.MESSAGES) { RichBody(rich, Modifier.widthIn(max = 260.dp)) }
                 // Простой текст — как в переписке: адрес уходит под текст кнопкой, ссылка на сущность — карточкой (302, 2б а).

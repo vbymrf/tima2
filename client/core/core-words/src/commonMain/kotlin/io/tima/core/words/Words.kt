@@ -2745,6 +2745,10 @@ interface CommentWords {
     fun count(n: Int): String
     /** Под комментарием: «↳ N ответов». */
     fun replies(n: Int): String
+    /** Ветка комментариев (решение 34): «Ветка · N сообщений» — вместе с первым. */
+    fun branch(n: Int): String
+    /** Новое в ветке, где я писал: карточка и «Общение → Ответы». */
+    val branchNews: String
     val hideReplies: String
     val showMore: String
     /** Над строкой ввода: «Ответ: имя». */
@@ -2995,6 +2999,8 @@ object RussianWords : Words {
         override val loading = "Загружаем разговор…"
         override fun count(n: Int) = "$n " + ruPlural(n, "комментарий", "комментария", "комментариев")
         override fun replies(n: Int) = "↳ $n " + ruPlural(n, "ответ", "ответа", "ответов")
+        override fun branch(n: Int) = "Ветка · $n " + ruPlural(n, "сообщение", "сообщения", "сообщений")
+        override val branchNews = "Новое в ветке"
         override val hideReplies = "скрыть ответы"
         override val showMore = "Показать ещё"
         override fun answerTo(name: String) = "Ответ: $name"

@@ -89,10 +89,11 @@ fun groupReplies(replies: List<io.tima.domain.chat.CommentReplyRow>, seenMs: Lon
         .map { list -> ReplyGroup(list.maxBy { it.atMs }, list.size, list.count { it.atMs > seenMs }) }
         .sortedByDescending { it.last.atMs }
 
-/** Что это за ответ, одной строкой: на комментарий, в переписке группы или упоминание там (ПЛАН-(УО)). */
+/** Что это за ответ, одной строкой: на комментарий, новое в его ветке, в переписке группы или упоминание там (ПЛАН-(УО)). */
 internal fun replyAbout(r: io.tima.domain.chat.CommentReplyRow, words: io.tima.core.words.Words): String = when {
     r.mention -> words.notices.mentionedYou
     r.inChat -> words.notices.repliedToYou
+    r.branch -> words.comments.branchNews
     else -> words.comments.replyToYou
 }
 

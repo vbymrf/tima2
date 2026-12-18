@@ -25,6 +25,7 @@ class AnswersMergeTest {
         assertEquals("Вам ответили", replyAbout(inChat, words))
         assertEquals("Вас упомянули", replyAbout(inChat.copy(mention = true), words))
         assertEquals("Ответ на ваш комментарий", replyAbout(inChat.copy(messageId = 3), words), "«Описание» группы — комментарий")
+        assertEquals("Новое в ветке", replyAbout(reply("c", 3, 5, 10).copy(branch = true), words), "ответили не мне, но в моём разговоре")
     }
 
     @Test

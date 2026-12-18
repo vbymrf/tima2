@@ -172,6 +172,11 @@ class EventStreamProtocol {
              * (канал, сообщество, группа), [postId] — корень. Ложится в «Общение → Ответы».
              */
             val reply: Boolean = false,
+            /**
+             * Новое в ветке комментариев, где я писал (ПЛАН-(КВ), решение 34, кадр `comment.branch`): ответили не мне, но в
+             * моём разговоре. Поля — как у ответа.
+             */
+            val branch: Boolean = false,
             val kind: String = "channel",
             /** Текст — есть у комментария под своей записью; у ответа его в событии нет. */
             val text: String = "",
@@ -945,11 +950,11 @@ class EventStreamProtocol {
                 }
             }
 
-            "comment.reply" -> {
+            "comment.reply", "comment.branch" -> {
                 val entityId = json.string("entity_id")
                 val messageId = json["message_id"]?.jsonPrimitive?.longOrNull
                 if (entityId == null || messageId == null) {
-                    Decision.Skip("comment.reply без обязательных полей", eventId)
+                    Decision.Skip("$event без обязательных полей", eventId)
                 } else {
                     Decision.CommentArrived(
                         channelId = entityId,
@@ -957,7 +962,8 @@ class EventStreamProtocol {
                         commentId = json["comment_id"]?.jsonPrimitive?.longOrNull ?: 0,
                         authorId = json.string("author_id") ?: "",
                         eventId = eventId,
-                        reply = true,
+                        reply = event == "comment.reply",
+                        branch = event == "comment.branch",
                         kind = json.string("kind") ?: "channel",
                         atMs = json["created_at_unix_ms"]?.jsonPrimitive?.longOrNull ?: 0,
                     )

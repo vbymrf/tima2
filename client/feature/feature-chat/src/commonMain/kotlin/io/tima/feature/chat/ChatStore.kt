@@ -80,6 +80,8 @@ import kotlinx.coroutines.withContext
  */
 class ChatStore(
     private val chatId: String,
+    /** Кто я — чтобы в блоке ответа на моё сообщение стояло «Вы»; пусто — не сказано. */
+    me: String = "",
     observe: ObserveChat,
     private val send: SendMessage,
     private val scope: CoroutineScope,
@@ -278,7 +280,7 @@ class ChatStore(
     // Признак берётся из наличия случая, а не задаётся отдельно: два источника одной
     // правды разошлись бы, и кнопка появилась бы там, где нажимать её нечем.
     private val _state = MutableStateFlow(
-        ChatState(keyAskMay = requestKeys != null, group = names != null, chatKeysMay = askChatKeys != null),
+        ChatState(keyAskMay = requestKeys != null, group = names != null, chatKeysMay = askChatKeys != null, me = me),
     )
     val state: StateFlow<ChatState> = _state.asStateFlow()
 
@@ -1331,6 +1333,8 @@ class ChatStore(
 data class ChatState(
     /** Новое сверху — так же, как отдаёт запрос к базе. */
     val lines: List<ChatLine> = emptyList(),
+    /** Кто я; пусто — не сказано. */
+    val me: String = "",
     /** Первое непрочитанное при открытии — над ним черта «Новые сообщения» (ПЛАН-(МП) М2); 0 — нет. */
     val firstUnread: Long = 0,
     /** С какого сообщения открыть: первое непрочитанное, иначе где остановились; 0 — внизу. */

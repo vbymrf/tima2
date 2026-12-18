@@ -293,10 +293,13 @@ class Notices(
         noteInside(n, inside.arrive(n))
     }
 
-    /** Чей это ответ, можно ли о нём сказать внутри приложения: заблокирован, отключено, «Не беспокоить». */
-    internal suspend fun mayShowReply(kind: String, entityId: String, authorId: String): Boolean =
+    /**
+     * Чей это ответ, можно ли о нём сказать внутри приложения: заблокирован, отключено, «Не беспокоить». Ответ лично мне
+     * ([toMe]) отключённая сущность не прячет — как в группах (заказчик 2026-12-18, 2б: «вам ответили» — всегда).
+     */
+    internal suspend fun mayShowReply(kind: String, entityId: String, authorId: String, toMe: Boolean): Boolean =
         authorId != me && (authorId.isEmpty() || entryOf(authorId)?.list != BookList.Blocked) &&
-            !repliesMuted(kind, entityId) && !quiet().messagesMuted()
+            (toMe || !repliesMuted(kind, entityId)) && !quiet().messagesMuted()
 
     /** Как звать человека в карточке: тем же правилом, что в строке шторки; не знаем — «без имени». */
     internal suspend fun nameForInside(userId: String): String = nameOf(userId) ?: words().chat.nameless

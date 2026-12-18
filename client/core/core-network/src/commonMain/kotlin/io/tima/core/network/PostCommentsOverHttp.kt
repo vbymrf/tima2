@@ -42,8 +42,9 @@ class PostCommentsOverHttp(
         conversation(channelId, postId, if (after > 0) "?after=$after" else "")
 
     // ПЛАН-(КВ): верхний уровень страницей с числом ответов и ответы под одним комментарием — по нажатию.
+    // Ветка — на месте последнего сообщения и вместе с ним (решение 34); прежний сервер параметра не знает — веток нет.
     override suspend fun top(channelId: String, postId: Long, after: Long, limit: Int): CommentsStep =
-        conversation(channelId, postId, "?top=1&limit=$limit" + if (after > 0) "&after=$after" else "")
+        conversation(channelId, postId, "?top=1&branches=1&limit=$limit" + if (after > 0) "&after=$after" else "")
 
     override suspend fun replies(channelId: String, postId: Long, thread: Long): CommentsStep =
         conversation(channelId, postId, "?thread=$thread")
@@ -63,6 +64,7 @@ class PostCommentsOverHttp(
                 // Круг разговора — круг корня. Сервер называет его прямо, чтобы экран
                 // показал его строкой, а не вычислял из контейнера.
                 level = body?.int("level") ?: 1,
+                branches = body?.bool("branches") ?: false,
             )
 
             response.status == HttpStatusCode.NotFound -> CommentsStep.NoRoot
@@ -145,4 +147,5 @@ internal fun commentEntryOf(row: JsonObject, id: Long, parent: Long): CommentEnt
     replyTo = row.long("reply_to") ?: 0,
     replies = row.int("replies") ?: 0,
     body = row.str("body")?.takeIf { it.isNotEmpty() }?.let { decodeBase64Url(it) },
+    last = row["last"]?.jsonObjectOrNull()?.let { l -> l.long("post_id")?.let { commentEntryOf(l, it, parent) } },
 )

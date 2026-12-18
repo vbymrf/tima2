@@ -166,8 +166,12 @@ private fun rememberInside(
                 title = listOfNotNull(n.name, n.place?.takeIf { it.isNotBlank() && it != n.name }).joinToString(" · "),
                 // Пропущенный назван и в режиме «только имя»: иначе не понять, что случилось.
                 // Ответ в группе без текста — ключа нет: сказано хотя бы, что это ответ.
-                text = if (missed) words.call.missedCall
-                else (insideText(n.text, words) ?: words.notices.repliedToYou.takeIf { n.kind == InAppKind.Group }).takeIf { look.showText },
+                // Новое в ветке названо всегда: иначе карточка читалась бы как ответ лично мне.
+                text = when {
+                    missed -> words.call.missedCall
+                    n.branch -> listOfNotNull(words.comments.branchNews, insideText(n.text, words)?.takeIf { look.showText }).joinToString(": ")
+                    else -> (insideText(n.text, words) ?: words.notices.repliedToYou.takeIf { n.kind == InAppKind.Group }).takeIf { look.showText }
+                },
                 letters = lettersOf(n.name),
                 picture = picture(n),
                 time = if (n.atMs > 0) sociumTime(n.atMs) else "",
