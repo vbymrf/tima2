@@ -11,9 +11,10 @@ class InAppNoticesTest {
 
     private var clock = 1_000_000L
     private var settings = InAppSettings(replies = true)
-    private val box = InAppNotices({ settings }, { clock }).apply {
+    private var skew = 0L
+    private val box = InAppNotices({ settings }, { skew }, { clock }).apply {
         visible(true)
-        moved(SOCIAL, InAppMove.Other)
+        go(SOCIAL, InAppMove.Switch)
     }
     private val shown get() = box.state.value.shown.map { it.notice.key }
     private val waiting get() = box.state.value.waiting.map { it.key }
@@ -23,18 +24,18 @@ class InAppNoticesTest {
         val id = ++number
         return InAppNotice(
             key = InAppNotices.messageKey(from, id), kind = InAppKind.Message, chat = InAppNotices.chatKey(from), who = from, name = from, atMs = at,
-            target = InAppTarget.Chat(from, id), seenAt = setOf(InAppNotices.chatKey(from), "window:phone"), text = "текст $id",
+            target = InAppTarget.Chat(from, id), seenAt = setOf(InAppNotices.chatKey(from)), text = "текст $id",
         )
     }
 
     private fun missed(from: String) = InAppNotice(
         key = "call-${++number}", kind = InAppKind.Missed, chat = InAppNotices.chatKey(from), who = from, name = from, atMs = clock,
-        target = InAppTarget.Calls, seenAt = setOf("window:phone"),
+        target = InAppTarget.Calls, seenAt = emptySet(),
     )
 
     private fun reply() = InAppNotice(
         key = "reply-${++number}", kind = InAppKind.Reply, chat = "reply:channel:n", who = "anya", name = "Аня", atMs = clock,
-        target = InAppTarget.Comment("channel", "n", 1, 2, 0), seenAt = setOf("window:talk", "comments:channel:n:1"), place = "Новости",
+        target = InAppTarget.Comment("channel", "n", 1, 2, 0), seenAt = setOf("comments:channel:n:1"), place = "Новости",
     )
 
     // ── Пришло ──────────────────────────────────────────────────────────────
@@ -79,21 +80,31 @@ class InAppNoticesTest {
     }
 
     @Test
+    fun часы_телефона_спешат_и_сверились_уже_после_открытия_первое_сообщение_показано() {
+        // Samsung спешил на 1 мин 32 с (2026-12-18): окно показалось до ответа сервера, и полторы минуты всё было «без окна».
+        skew = -92_000
+        clock += 5_000
+        assertEquals(InAppOutcome.Shown, box.arrive(message("petr", at = clock + skew)))
+        assertEquals(InAppOutcome.Outside, box.arrive(message("mama", at = clock + skew - 60_000)), "а старое — по-прежнему без окна")
+    }
+
+    @Test
     fun обрыв_связи_при_открытом_окне_показывается_хоть_и_написано_раньше() {
         clock += 60_000
         assertEquals(InAppOutcome.Shown, box.arrive(message("petr", at = clock - 40_000)))
     }
 
     @Test
-    fun открытый_чат_и_окно_телефон_карточки_не_дают() {
-        box.moved(setOf("chat:petr"), InAppMove.Other)
+    fun открытый_чат_карточки_не_даёт_а_окна_дают_все() {
+        box.go(setOf("chat:petr"), InAppMove.Other)
         assertEquals(InAppOutcome.Visible, box.arrive(message("petr")))
         assertEquals(InAppOutcome.Shown, box.arrive(message("mama")), "другой чат — показываем")
         assertEquals(InAppOutcome.Shown, box.arrive(missed("petr")), "звонок в чате не виден")
-        box.moved(setOf("window:phone"), InAppMove.Other)
-        assertEquals(InAppOutcome.Visible, box.arrive(message("mama")))
-        assertEquals(InAppOutcome.Visible, box.arrive(missed("petr")))
-        assertEquals(InAppOutcome.Shown, box.arrive(reply()), "ответ в «Телефоне» не виден")
+        // Заказчик 2026-12-18: «находимся в Телефон, Чаты — уведомление приходит в шапку».
+        box.go(PHONE, InAppMove.Switch)
+        assertEquals(InAppOutcome.Shown, box.arrive(message("mama")))
+        assertEquals(InAppOutcome.Shown, box.arrive(missed("petr")))
+        assertEquals(InAppOutcome.Shown, box.arrive(reply()))
     }
 
     @Test
@@ -107,65 +118,104 @@ class InAppNoticesTest {
     // ── Переходы ────────────────────────────────────────────────────────────
 
     @Test
-    fun переход_гасит_показанное_раньше_двух_секунд_а_свежее_едет_с_нами() {
-        val old = message("petr")
-        box.arrive(old)
-        clock += 1_500
-        val fresh = message("mama")
-        box.arrive(fresh)
-        clock += 600
-        box.moved(CHANNEL, InAppMove.Other)
-        assertEquals(listOf(fresh.key), shown)
-        clock += 2_000
-        box.moved(SOCIAL, InAppMove.Back)
-        assertTrue(shown.isEmpty(), "обычное «назад» — тоже переход")
+    fun вход_в_переписку_или_сущность_снимает_показанное_раньше_двух_секунд_а_свежее_едет_с_нами() {
+        for (entity in listOf(CHANNEL, setOf("chat:olya"))) {
+            box.close()
+            clock += 10_000
+            box.go(SOCIAL, InAppMove.Back)
+            val old = message("petr")
+            box.arrive(old)
+            clock += 1_500
+            val fresh = message("mama")
+            box.arrive(fresh)
+            clock += 600
+            box.go(entity, InAppMove.Other)
+            assertEquals(listOf(fresh.key), shown, "$entity")
+        }
+    }
+
+    @Test
+    fun окна_вкладки_звонок_настройки_и_назад_не_снимают() {
+        val petr = message("petr")
+        box.arrive(petr)
+        val walk = listOf(
+            PHONE to InAppMove.Switch, setOf("window:activity") to InAppMove.Switch, setOf("settings") to InAppMove.Other,
+            PHONE to InAppMove.Back, setOf("person:olya") to InAppMove.Other,
+            // Окно, где осталась открытой переписка: сменили окно, а не вошли в неё.
+            setOf("chat:olya") to InAppMove.Switch, SOCIAL to InAppMove.Switch, CHANNEL to InAppMove.Back,
+        )
+        for ((place, how) in walk) {
+            clock += 30_000
+            box.go(place, how)
+            assertEquals(listOf(petr.key), shown, "$place, $how")
+        }
+        // Звонок места не меняет: экран занят, потом всё на месте.
+        box.busy(true)
+        clock += 60_000
+        box.busy(false)
+        assertEquals(listOf(petr.key), shown)
+    }
+
+    @Test
+    fun свайп_и_назад_мимо_своей_переписки_не_снимают_а_прочтение_снимает() {
+        // Заказчик 2026-12-18: «свайп влево и вправо может переместить на чат — тоже не снимаем… и стрелка назад».
+        val petr = message("petr")
+        box.arrive(petr)
+        for (how in listOf(InAppMove.Switch, InAppMove.Back)) {
+            clock += 30_000
+            box.go(setOf("chat:petr"), how)
+            assertTrue(box.state.value.here.isEmpty(), "сообщение перед глазами — карточки о нём нет")
+            box.go(PHONE, InAppMove.Switch)
+            assertEquals(listOf(petr.key), box.state.value.here.map { it.notice.key }, "$how: проскочили мимо — уведомление на месте")
+        }
+        box.go(setOf("chat:petr"), InAppMove.Switch)
+        box.read("chat:petr")
+        assertTrue(shown.isEmpty(), "задержались и прочитали")
+        box.arrive(message("petr").also { box.go(PHONE, InAppMove.Switch) })
+        box.go(setOf("chat:petr"), InAppMove.Other)
+        assertTrue(shown.isEmpty(), "открыли сами — снято сразу")
     }
 
     @Test
     fun то_же_место_переходом_не_считается() {
         box.arrive(message("petr"))
         clock += 10_000
-        box.moved(SOCIAL, InAppMove.Other)
+        box.go(SOCIAL, InAppMove.Other)
         assertEquals(1, shown.size)
     }
 
     @Test
     fun по_уведомлению_и_назад_список_остаётся_без_открытого() {
-        box.moved(CHANNEL, InAppMove.Other)
+        box.go(CHANNEL, InAppMove.Other)
         val petr = message("petr")
         val mama = message("mama")
         val olya = message("olya")
         listOf(petr, mama, olya).forEach { box.arrive(it) }
         clock += 30_000
         box.taken(mama.key)
-        box.moved(setOf("chat:mama"), InAppMove.Entry)
+        box.go(setOf("chat:mama"), InAppMove.Entry)
         assertEquals(listOf(petr.key, olya.key), shown, "ушли в чат — минус одно")
         clock += 30_000
-        box.moved(CHANNEL, InAppMove.Back)
+        box.go(CHANNEL, InAppMove.Back)
         assertEquals(listOf(petr.key, olya.key), shown, "вернулись — список на месте")
         clock += 30_000
-        box.moved(SOCIAL, InAppMove.Back)
-        assertTrue(shown.isEmpty(), "дальше — обычный переход")
+        box.go(SOCIAL, InAppMove.Back)
+        assertEquals(listOf(petr.key, olya.key), shown, "и дальше «назад» — тоже")
     }
 
     @Test
-    fun по_пропущенному_в_телефон_личное_прячется_а_после_назад_снова_в_списке() {
+    fun по_пропущенному_на_звонки_уходят_только_пропущенные() {
         // Живая проверка 2026-12-17: сообщение Redmi пропало из списка, хотя открывали пропущенный от realme.
-        box.moved(CHANNEL, InAppMove.Other)
+        box.go(CHANNEL, InAppMove.Other)
         val redmi = message("redmi")
         val call = missed("realme")
         val other = missed("honor")
         listOf(redmi, call, other).forEach { box.arrive(it) }
         box.taken(call.key)
-        box.moved(setOf("window:phone"), InAppMove.Entry)
-        assertTrue(box.state.value.here.isEmpty(), "в «Телефоне» эмблемы личного нет")
-        clock += 30_000
-        box.moved(CHANNEL, InAppMove.Back)
-        assertEquals(listOf(redmi.key), box.state.value.here.map { it.notice.key }, "пропущенные на «Звонках» видели, сообщение — нет")
-        // А обычный переход в «Телефон» — гасит, как и прежде.
-        box.moved(setOf("window:phone"), InAppMove.Other)
-        box.moved(CHANNEL, InAppMove.Back)
-        assertTrue(shown.isEmpty())
+        box.go(PHONE, InAppMove.Entry)
+        assertEquals(listOf(redmi.key, other.key), shown)
+        box.missedSeen()
+        assertEquals(listOf(redmi.key), shown, "пропущенные на «Звонках» видели, сообщение — нет")
     }
 
     @Test
@@ -175,27 +225,72 @@ class InAppNoticesTest {
         val olya = message("olya")
         listOf(petr, mama, olya).forEach { box.arrive(it) }
         box.taken(petr.key)
-        box.moved(setOf("chat:petr"), InAppMove.Entry)
+        box.go(setOf("chat:petr"), InAppMove.Entry)
         box.taken(mama.key)
-        box.moved(setOf("chat:mama"), InAppMove.Entry)
+        box.go(setOf("chat:mama"), InAppMove.Entry)
         clock += 30_000
-        box.moved(setOf("chat:petr"), InAppMove.Back)
-        box.moved(SOCIAL, InAppMove.Back)
+        box.go(setOf("chat:petr"), InAppMove.Back)
+        box.go(SOCIAL, InAppMove.Back)
         assertEquals(listOf(olya.key), shown)
     }
 
     @Test
-    fun из_чата_уведомления_пошли_дальше_сами_список_гаснет() {
-        box.arrive(message("petr"))
+    fun из_чата_уведомления_на_человека_список_держится_а_в_другую_переписку_гаснет() {
+        val petr = message("petr")
+        box.arrive(petr)
         box.arrive(message("mama"))
-        box.moved(setOf("chat:mama"), InAppMove.Entry)
+        box.go(setOf("chat:mama"), InAppMove.Entry)
         clock += 30_000
-        box.moved(setOf("person:mama"), InAppMove.Other)
+        box.go(setOf("person:mama"), InAppMove.Other)
+        assertEquals(listOf(petr.key), shown)
+        box.go(setOf("chat:olya"), InAppMove.Other)
         assertTrue(shown.isEmpty())
-        box.arrive(message("petr"))
+    }
+
+    // ── «Только крестиком» (заказчик 2026-12-18) ────────────────────────────
+
+    @Test
+    fun только_крестиком_ни_переход_ни_прочтение_ни_уход_из_приложения_не_снимают() {
+        settings = InAppSettings(hold = true)
+        val petr = message("petr")
+        val mama = message("mama")
+        val call = missed("olya")
+        listOf(petr, mama, call).forEach { box.arrive(it) }
+        val all = listOf(petr.key, mama.key, call.key)
         clock += 30_000
-        box.moved(setOf("chat:mama"), InAppMove.Back)
-        assertTrue(shown.isEmpty(), "«назад» сюда — уже не с уведомления")
+        box.taken(petr.key)
+        box.go(setOf("chat:petr"), InAppMove.Entry)
+        box.read("chat:petr")
+        assertEquals(listOf(mama.key, call.key), box.state.value.here.map { it.notice.key }, "в самой переписке её сообщение перед глазами")
+        box.go(SOCIAL, InAppMove.Back)
+        assertEquals(all, box.state.value.here.map { it.notice.key }, "вышли — список прежний")
+        box.go(CHANNEL, InAppMove.Other)
+        box.missedSeen()
+        assertEquals(all, shown)
+        box.visible(false)
+        assertEquals(InAppOutcome.Away, box.arrive(message("olya")), "пришедшее без окна — дело шторки")
+        box.visible(true)
+        assertEquals(all, shown)
+        val olya = message("olya")
+        box.arrive(olya)
+        assertEquals(all + olya.key, shown, "копится")
+        box.gone(mama.key)
+        assertEquals(listOf(petr.key, call.key, olya.key), shown, "удалённое автором показывать нечего")
+        box.close()
+        assertTrue(shown.isEmpty())
+    }
+
+    @Test
+    fun только_крестиком_ждущее_но_уже_увиденное_не_встаёт() {
+        settings = InAppSettings(hold = true)
+        box.close()
+        box.arrive(message("petr"))
+        val mama = message("mama")
+        box.arrive(mama)
+        box.read("chat:petr")
+        clock += 10_000
+        box.tick()
+        assertEquals(listOf(mama.key), shown)
     }
 
     @Test
@@ -205,7 +300,7 @@ class InAppNoticesTest {
         val petr = message("petr")
         listOf(first, petr, second).forEach { box.arrive(it) }
         box.taken(second.key)
-        box.moved(setOf("chat:mama"), InAppMove.Entry)
+        box.go(setOf("chat:mama"), InAppMove.Entry)
         assertEquals(listOf(petr.key), shown, "в открытом чате видны оба")
     }
 
@@ -236,9 +331,9 @@ class InAppNoticesTest {
         box.arrive(petr)
         box.arrive(mama)
         clock += 5_000
-        box.moved(CHANNEL, InAppMove.Other)
+        box.go(CHANNEL, InAppMove.Other)
         assertEquals(listOf(petr.key, mama.key), waiting)
-        box.moved(setOf("chat:mama"), InAppMove.Other)
+        box.go(setOf("chat:mama"), InAppMove.Other)
         assertEquals(listOf(petr.key), waiting)
     }
 
@@ -252,8 +347,8 @@ class InAppNoticesTest {
         assertEquals(InAppOutcome.Muted, box.arrive(message("petr")))
         assertEquals(InAppOutcome.Muted, box.arrive(message("mama")), "закрыт весь список — оба чата")
         assertEquals(InAppOutcome.Shown, box.arrive(message("olya")))
-        box.moved(setOf("chat:petr"), InAppMove.Other)
-        box.moved(SOCIAL, InAppMove.Back)
+        box.go(setOf("chat:petr"), InAppMove.Other)
+        box.go(SOCIAL, InAppMove.Back)
         assertEquals(InAppOutcome.Shown, box.arrive(message("petr")), "чат открывали — запрет снят")
         assertEquals(InAppOutcome.Muted, box.arrive(message("mama")))
     }
@@ -333,8 +428,13 @@ class InAppNoticesTest {
         assertTrue(shown.isEmpty() && waiting.isEmpty())
     }
 
+    /** Переход; переписка ли это или сущность, решает `insideEntity` в `shared` — здесь по ключу. */
+    private fun InAppNotices.go(place: Set<String>, how: InAppMove) =
+        moved(place, how, entity = place.any { it.substringBefore(':') in setOf("chat", "channel", "comments") })
+
     private companion object {
         val SOCIAL = setOf("window:social")
+        val PHONE = setOf("window:phone")
         val CHANNEL = setOf("channel:news")
     }
 }

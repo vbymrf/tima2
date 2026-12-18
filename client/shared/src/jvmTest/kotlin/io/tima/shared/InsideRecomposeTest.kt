@@ -71,7 +71,7 @@ class InsideRecomposeTest {
                         WindowHeader(current.name, logo = "Т")
                         SideEffect { headers++ }
                         InsideLayer(
-                            inside = inside, now = now, settings = settings, place = insidePlace(current, Where.Nothing), move = { InAppMove.Other },
+                            inside = inside, now = now, settings = settings, place = insidePlace(current, Where.Nothing), entity = false, move = { InAppMove.Other },
                             covered = { false }, cards = remember { MutableStateFlow(emptyMap<String, Any>()) }, want = {}, picture = { null },
                             edges = edges, sub = false, onOpen = {},
                         )

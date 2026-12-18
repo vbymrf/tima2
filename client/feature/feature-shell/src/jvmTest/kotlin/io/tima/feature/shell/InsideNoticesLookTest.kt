@@ -132,7 +132,7 @@ class InsideNoticesLookTest {
     @Test
     fun настройка_групп_стоит_под_ответами() {
         val s = scene {
-            NotificationsScreen(inside = InsideRow(on = true, twoLines = true, showText = true, replies = false, groups = true, after = InsideAfter.Ten) {})
+            NotificationsScreen(inside = InsideRow(on = true, twoLines = true, showText = true, replies = false, groups = true, hold = true, after = InsideAfter.Ten) {})
         }
         try {
             val shot = s.shot("notices-groups")

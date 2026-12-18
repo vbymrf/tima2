@@ -39,8 +39,8 @@ internal class Navigator(
     var arriveBy: (Via) -> Arrive = { it.arrive }
 
     /**
-     * Каким был последний переход — уведомлениям внутри приложения (ПЛАН-(ВУ) §3): обычный гасит показанное, переход по
-     * самому уведомлению и «назад» оттуда — нет.
+     * Каким был последний переход — уведомлениям внутри приложения (ПЛАН-(ВУ) §3): открыли переписку или сущность — показанное
+     * снимается; другое окно, вкладка, «назад» и переход по самому уведомлению — нет.
      */
     var lastMove: io.tima.domain.chat.InAppMove = io.tima.domain.chat.InAppMove.Other
         private set
@@ -113,6 +113,7 @@ internal class Navigator(
      */
     fun switchTab(target: Where) {
         val id = target.pageOf ?: return open(target)
+        lastMove = io.tima.domain.chat.InAppMove.Switch
         val next = (chain().dropLastWhile { it.pageOf == id } + target).takeLast(LIMIT)
         chains[window] = next
         note("вкладка", listOf("что" to whereCode(target), "звеньев" to next.size))
@@ -131,7 +132,8 @@ internal class Navigator(
      * Вкладку начального положения ставит вызывающий: вкладки живут у окон, а не здесь. Возвращает, куда пришли.
      */
     fun enter(target: Window, by: Via): Arrive {
-        lastMove = if (by == Via.InApp) io.tima.domain.chat.InAppMove.Entry else io.tima.domain.chat.InAppMove.Other
+        // Окно бывает с открытой в нём перепиской — это всё равно смена окна, а не вход в переписку.
+        lastMove = if (by == Via.InApp) io.tima.domain.chat.InAppMove.Entry else io.tima.domain.chat.InAppMove.Switch
         val arrive = arriveBy(by)
         val before = window
         // Уведомление внутри приложения ведёт и в то же окно (читаем чат в «Телефоне», пропущенный — на «Звонки»): точку
@@ -147,7 +149,7 @@ internal class Navigator(
     /** Звонок — поверх всего; откуда ушли — запоминается, конец звонка возвращает туда (М10). */
     fun toCall() {
         if (window == Window.Call) return
-        lastMove = io.tima.domain.chat.InAppMove.Other
+        lastMove = io.tima.domain.chat.InAppMove.Switch
         remember()
         window = Window.Call
         note("окно", listOf("как" to Via.Call.code, "куда" to Window.Call.name))

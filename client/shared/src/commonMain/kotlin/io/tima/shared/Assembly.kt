@@ -319,7 +319,7 @@ fun buildAssembled(
         val insideSettings = kotlinx.coroutines.flow.MutableStateFlow(io.tima.domain.chat.InAppSettings())
         val insideScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
         insideScope.launch { environment.settings.all().collect { insideSettings.value = InsideKeys.settings(it) } }
-        val inside = io.tima.domain.chat.InAppNotices({ insideSettings.value }) { io.tima.core.network.ServerClock.now() }
+        val inside = io.tima.domain.chat.InAppNotices({ insideSettings.value }, skew = { io.tima.core.network.ServerClock.offsetMillis }) { msNow() }
         val notices = Notices(
             notifier = platformNotifier(),
             inside = inside,

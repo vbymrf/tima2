@@ -27,7 +27,8 @@ sealed interface InAppTarget {
  * @param place где ответили: «Новости района». У личного — `null`.
  * @param text само сообщение; `null` — текста нет (пропущенный, ответ с зашифрованным телом).
  * @param atMs когда принял сервер: пришедшее, пока окна на экране не было, внутри не показывается.
- * @param seenAt места, где это видно и без карточки ([InAppNotices.moved]).
+ * @param seenAt места, где само это открыто: своя переписка, своё обсуждение. Окон здесь нет — строка в списке «Чатов» ещё
+ *   не открытое сообщение, и уведомление в «Телефоне» показывается, как везде (заказчик 2026-12-18).
  */
 data class InAppNotice(
     val key: String,
@@ -62,14 +63,16 @@ data class InAppSettings(
     val replies: Boolean = false,
     /** «Группы»: только ответ мне или упоминание, по умолчанию — нет (ПЛАН-(УО) §5). */
     val groups: Boolean = false,
+    /** Снимает только крестик или смахивание: ни переход, ни прочтение, ни уход из приложения (заказчик 2026-12-18). */
+    val hold: Boolean = false,
     val after: InAppAfter = InAppAfter.Ten,
 )
 
 /** Показанное — и когда показали: от этого считаются 2 секунды при переходе. */
 data class InAppShown(val notice: InAppNotice, val shownAtMs: Long)
 
-/** Каким был переход: обычный, по нажатию на уведомление, назад. */
-enum class InAppMove { Other, Entry, Back }
+/** Каким был переход: открыли что-то, по нажатию на уведомление, назад, другое окно или вкладка. */
+enum class InAppMove { Other, Entry, Back, Switch }
 
 /** Что сделали с пришедшим — слово для журнала. */
 enum class InAppOutcome(val word: String) {
@@ -87,7 +90,6 @@ enum class InAppOutcome(val word: String) {
  * Состояние уведомлений внутри приложения — целиком, чтобы карточка рисовалась из одного значения.
  *
  * @param waiting пришло, пока шли 10 секунд тишины или был занят экран: ещё не показывали.
- * @param trips места, куда ушли нажатием на уведомление: «назад» оттуда список не гасит.
  */
 data class InAppState(
     val shown: List<InAppShown> = emptyList(),
@@ -101,11 +103,10 @@ data class InAppState(
     val mutedAll: Boolean = false,
     val muted: Set<String> = emptySet(),
     val place: Set<String> = emptySet(),
-    val trips: List<Set<String>> = emptyList(),
 ) {
     /**
-     * Что показывать на этом месте: без того, что здесь видно и так. Оно остаётся в [shown]: ушли по пропущенному в
-     * «Телефон» — сообщения там на вкладке «Чаты», а вернулись — они снова в списке.
+     * Что показывать на этом месте: без того, что здесь открыто. В [shown] оно остаётся, если в переписку попали свайпом или
+     * «назад» либо снимает один крестик: вышли, не прочитав, — её сообщения снова в списке.
      */
     val here: List<InAppShown> get() = shown.filterNot { it.notice.visibleAt(place) }
 
@@ -123,10 +124,16 @@ internal fun InAppNotice.visibleAt(place: Set<String>) = seenAt.any { it in plac
  *
  * Часы приходят снаружи, экрана здесь нет — правила проверяются тестом построчно. Состояние меняется сравнением с
  * обменом: сообщения приходят из приёмника, нажатия — с экрана, и ждать друг друга им нечего.
+ *
+ * @param now часы телефона: ими меряется всё своё — секунды показа, запрет, «окно на экране с…».
+ * @param skew «сервер минус телефон», поправка на сейчас. Нужна одному сравнению: время сообщения — серверное. Записывать
+ *   «окно на экране с…» сразу по серверу нельзя: после запуска поправка ещё неизвестна, и у телефона, который спешит, первые
+ *   минуты всё пришедшее считалось бы пришедшим без окна (Samsung спешил на 1 мин 32 с, 2026-12-18).
  */
 class InAppNotices(
     private val settings: () -> InAppSettings = { InAppSettings() },
-    private val now: () -> Long,
+    private val skew: () -> Long = { 0 },
+    val now: () -> Long,
 ) {
     private val _state = MutableStateFlow(InAppState())
     val state: StateFlow<InAppState> = _state.asStateFlow()
@@ -144,7 +151,7 @@ class InAppNotices(
         when {
             !set.on || (n.kind == InAppKind.Reply && !set.replies) || (n.kind == InAppKind.Group && !set.groups) -> s to InAppOutcome.Off
             !s.active -> s to InAppOutcome.Away
-            n.atMs in 1 until s.visibleSinceMs -> s to InAppOutcome.Outside
+            n.atMs in 1 until s.visibleSinceMs + skew() - SKEW_ERROR_MS -> s to InAppOutcome.Outside
             s.shown.any { it.notice.key == n.key } || s.waiting.any { it.key == n.key } -> s to InAppOutcome.Repeat
             n.visibleAt(s.place) -> s to InAppOutcome.Visible
             s.mutedAll || n.chat in s.muted -> s to InAppOutcome.Muted
@@ -163,39 +170,34 @@ class InAppNotices(
     /**
      * Перешли на новое место. [place] — его ключи: окно `window:phone`, чат `chat:<номер>`, комментарии…
      *
-     * Обычный переход гасит показанное раньше чем за 2 секунды до него; свежее едет с нами, а ждущее не гаснет никогда:
-     * его ещё не видели (решение 12). **Исключение** — переход по самому уведомлению и «назад» оттуда (заказчик
-     * 2026-12-17): список остаётся, уходит только увиденное — сообщения открытого чата, ответы открытого обсуждения.
-     * Личное в окне «Телефон» не увидено, а лишь стоит строкой списка — на это время оно прячется ([InAppState.here]).
+     * **Снимает только вход в переписку или сущность** ([entity], [InAppMove.Other]) — показанное раньше чем за 2 секунды до
+     * него; свежее едет с нами, а ждущее не гаснет: его ещё не видели. Другое окно, вкладка, звонок, настройки, «назад» и
+     * переход по самому уведомлению не снимают ничего (заказчик 2026-12-18; до него гасил любой переход).
+     *
+     * Своё уходит, только если переписку открыли сами — выбрали или пришли по уведомлению. Свайп окон и «назад» могут
+     * привести в неё мимоходом: тогда своё здесь не показывается ([InAppState.here]), но снимет его прочтение ([read]), а не
+     * переход. С [InAppSettings.hold] не уходит ничего.
      */
-    fun moved(place: Set<String>, how: InAppMove) {
+    fun moved(place: Set<String>, how: InAppMove, entity: Boolean) {
         change { s ->
             if (place == s.place) return@change s to Unit
             val at = now()
-            val back = how == InAppMove.Back && s.trips.lastOrNull() == s.place
-            val keep = how == InAppMove.Entry || back
-            val shown = s.shown.filter { (n, shownAt) ->
-                if (keep) (if (n.kind == InAppKind.Message) n.chat !in place else !n.visibleAt(place))
-                else at - shownAt < FRESH_MS && !n.visibleAt(place)
-            }
+            val clears = entity && how == InAppMove.Other
+            val chosen = how == InAppMove.Other || how == InAppMove.Entry
             s.copy(
                 place = place,
-                shown = shown,
-                waiting = s.waiting.filterNot { it.visibleAt(place) },
+                shown = if (settings().hold) s.shown
+                else s.shown.filter { (n, shownAt) -> !(chosen && n.visibleAt(place)) && (!clears || at - shownAt < FRESH_MS) },
+                waiting = if (chosen) s.waiting.filterNot { it.visibleAt(place) } else s.waiting,
                 open = false,
                 // Открыли сам чат — «не показывать этот чат» своё отслужило.
                 muted = s.muted - place,
-                trips = when {
-                    how == InAppMove.Entry -> s.trips + listOf(place)
-                    back -> s.trips.dropLast(1)
-                    else -> emptyList()
-                },
             ) to Unit
         }
     }
 
     /** Нажали на уведомление: это одно уходит из списка, остальные остаются. */
-    fun taken(key: String) = removeIf { it.key == key }
+    fun taken(key: String) = seen { it.key == key }
 
     /** Эмблема: раскрыть список или свернуть. */
     fun toggle() = change { s -> s.copy(open = !s.open && s.here.isNotEmpty()) to Unit }
@@ -214,14 +216,15 @@ class InAppNotices(
     }
 
     /**
-     * Окно показалось или ушло (решение 16). Ушло — гаснет всё, и показанное, и ждущее; вернулось — это «следующее
-     * открытие приложения», запреты сняты.
+     * Окно показалось или ушло (решение 16). Ушло — гаснет всё, и показанное, и ждущее, — кроме [InAppSettings.hold];
+     * вернулось — это «следующее открытие приложения», запреты сняты.
      */
     fun visible(on: Boolean) = change { s ->
         when {
             on == s.active -> s
             on -> s.copy(active = true, visibleSinceMs = now(), mutedAll = false, muted = emptySet(), banUntilMs = 0)
-            else -> s.copy(active = false, shown = emptyList(), waiting = emptyList(), open = false, trips = emptyList())
+            settings().hold -> s.copy(active = false, open = false)
+            else -> s.copy(active = false, shown = emptyList(), waiting = emptyList(), open = false)
         } to Unit
     }
 
@@ -229,18 +232,23 @@ class InAppNotices(
     fun busy(on: Boolean) = change { s -> (if (on == s.busy) s else s.copy(busy = on, open = s.open && !on)) to Unit }
 
     /** Чат прочитан — здесь или на другом устройстве, по нынешнему обмену отметками. */
-    fun read(chat: String) = removeIf { it.chat == chat }
+    fun read(chat: String) = seen { it.chat == chat }
 
-    /** Сообщение удалено автором. */
+    /** Сообщение удалено автором: показывать больше нечего, настройка «только крестиком» его не держит. */
     fun gone(key: String) = removeIf { it.key == key }
 
     /** Пропущенные просмотрены: все — открыли «Звонки»; один — на другом устройстве. */
-    fun missedSeen(key: String? = null) = removeIf { it.kind == InAppKind.Missed && (key == null || it.key == key) }
+    fun missedSeen(key: String? = null) = seen { it.kind == InAppKind.Missed && (key == null || it.key == key) }
 
     /** Сообщение поправили: меняется текст, дуга не бежит. */
     fun edited(key: String, text: String?) = change { s ->
         fun InAppNotice.fixed() = if (key == this.key) copy(text = text) else this
         s.copy(shown = s.shown.map { it.copy(notice = it.notice.fixed()) }, waiting = s.waiting.map { it.fixed() }) to Unit
+    }
+
+    /** Увидено — снять. [InAppSettings.hold] держит показанное и после этого; ждущее, которое уже увидели, показывать незачем. */
+    private fun seen(out: (InAppNotice) -> Boolean) {
+        if (settings().hold) change { s -> s.copy(waiting = s.waiting.filterNot(out), open = false) to Unit } else removeIf(out)
     }
 
     private fun removeIf(out: (InAppNotice) -> Boolean) = change { s ->
@@ -260,6 +268,9 @@ class InAppNotices(
     }
 
     companion object {
+        /** Поправка часов считается по заголовку с точностью до секунды — на столько ей и не верим. */
+        const val SKEW_ERROR_MS = 2_000L
+
         /** Моложе этого пришедшее переезжает вместе с переходом. */
         const val FRESH_MS = 2_000L
 

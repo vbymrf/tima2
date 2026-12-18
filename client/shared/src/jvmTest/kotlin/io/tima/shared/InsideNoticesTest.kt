@@ -46,7 +46,7 @@ class InsideNoticesTest {
     private var settings = InAppSettings()
     private val inside = InAppNotices({ settings }) { clock }.apply {
         visible(true)
-        moved(setOf("window:social"), InAppMove.Other)
+        moved(setOf("window:social"), InAppMove.Switch, entity = false)
     }
     private val shown get() = inside.state.value.shown.map { it.notice }
 
@@ -163,9 +163,23 @@ class InsideNoticesTest {
         assertEquals(insidePlace(Window.Phone, Where.Settings()), insidePlace(Window.Phone, Where.Settings(io.tima.feature.shell.SettingsItem.NOTIFICATIONS)))
         assertEquals(setOf("window:phone"), insidePlace(Window.Phone, Where.Nothing))
         assertTrue(insidePlace(Window.Phone, Where.Nothing) != insidePlace(Window.Social, Where.Nothing))
-        // Личное видно в «Телефоне» и в своём чате — на этих самых ключах.
+        // Личное открыто только в своём чате — на этом самом ключе; в «Телефоне» уведомление показывается, как везде.
         val m = insideMessage("c-1", 1, "u", "Аня", null, 0)
-        assertEquals(insidePlace(Window.Phone, Where.Nothing).orEmpty() + insidePlace(Window.Social, Where.Chat("c-1", null)).orEmpty(), m.seenAt)
+        assertEquals(insidePlace(Window.Social, Where.Chat("c-1", null)), m.seenAt)
+        assertEquals(emptySet(), insideMissed("call-1", "u", "Аня", 0).seenAt)
+    }
+
+    @Test
+    fun снимает_вход_в_переписку_или_сущность_а_смена_окна_нет() {
+        assertTrue(listOf(Where.Chat("c", null), Where.ChannelFeed("n", "Новости"), Where.Community("s"), Where.Showcase("group", "g", "Г")).all(::insideEntity))
+        assertFalse(listOf(Where.Nothing, Where.Settings(), Where.Person("u"), Where.Members("g", null), Where.Manage("group", "g", "Г")).any(::insideEntity))
+        // В «Социуме» осталась открытой лента канала: вернулись в окно — это окно, а не вход в канал.
+        val nav = Navigator(mutableStateOf(Window.Social))
+        nav.open(Where.ChannelFeed("news", "Новости"))
+        nav.enter(Window.Phone, Via.Rail)
+        assertEquals(InAppMove.Switch, nav.lastMove)
+        nav.toCall()
+        assertEquals(InAppMove.Switch, nav.lastMove)
     }
 
     @Test
@@ -189,7 +203,7 @@ class InsideNoticesTest {
         assertEquals(1, InsideKeys.seenSeconds(emptyMap()))
         assertEquals(5, InsideKeys.seenSeconds(mapOf(InsideKeys.SEEN to "5")))
         assertEquals(1, InsideKeys.seenSeconds(mapOf(InsideKeys.SEEN to "0")), "нуля нет: мелькнувшее — не прочитанное")
-        val set = InsideKeys.settings(mapOf(InsideKeys.ON to "0", InsideKeys.LINES to "1", InsideKeys.TEXT to "0", InsideKeys.REPLIES to "1", InsideKeys.AFTER to "chat"))
-        assertEquals(InAppSettings(on = false, twoLines = false, showText = false, replies = true, after = InAppAfter.Chat), set)
+        val set = InsideKeys.settings(mapOf(InsideKeys.ON to "0", InsideKeys.LINES to "1", InsideKeys.TEXT to "0", InsideKeys.REPLIES to "1", InsideKeys.HOLD to "1", InsideKeys.AFTER to "chat"))
+        assertEquals(InAppSettings(on = false, twoLines = false, showText = false, replies = true, hold = true, after = InAppAfter.Chat), set)
     }
 }

@@ -424,6 +424,18 @@ interface SettingsListWords {
     val insideGroups: String
     val insideGroupsAbout: String
     val insideGroupsOn: String
+
+    /** «Когда снимать» (заказчик 2026-12-18): вход в переписку или только крестик. */
+    val insideHold: String
+    val insideHoldAbout: String
+    val insideHoldOpen: String
+
+    /** То же справа от названия: длинное сжимало пояснение до переноса по буквам (Samsung, 2026-12-18). */
+    val insideHoldOpenNow: String
+    val insideHoldCrossNow: String
+    val insideHoldOpenAbout: String
+    val insideHoldCross: String
+    val insideHoldCrossAbout: String
     val insideAfter: String
     val insideAfterAbout: String
     val insideAfterTen: String
@@ -3421,6 +3433,14 @@ object RussianWords : Words {
         override val insideGroups = "Группы"
         override val insideGroupsAbout = "Ответ на ваше сообщение или упоминание, даже если уведомления группы отключены"
         override val insideGroupsOn = "Только ответ вам или упоминание"
+        override val insideHold = "Когда снимать"
+        override val insideHoldAbout = "Другое окно и звонок уведомление не снимают"
+        override val insideHoldOpen = "При входе в переписку"
+        override val insideHoldOpenNow = "При входе"
+        override val insideHoldCrossNow = "Крестиком"
+        override val insideHoldOpenAbout = "Или в группу, канал, сообщество"
+        override val insideHoldCross = "Только крестиком"
+        override val insideHoldCrossAbout = "Или смахнув; до этого список копится, даже если всё прочитано"
         override val insideAfter = "После закрытия"
         override val insideAfterAbout = "Когда показывать новое, если уведомление закрыли"
         override val insideAfterTen = "Через 10 секунд"

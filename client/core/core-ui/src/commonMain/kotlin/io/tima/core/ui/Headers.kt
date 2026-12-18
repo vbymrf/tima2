@@ -111,7 +111,8 @@ fun WindowHeader(
             }
             Caption(
                 text = title,
-                modifier = Modifier.weight(1f),
+                // Название дальше от логотипа (заказчик 2026-12-18, +70 %): на его месте эмблема уведомлений, она крупнее.
+                modifier = Modifier.weight(1f).padding(start = if (logo == null) 0.dp else TITLE_AWAY),
                 // Цвет названия — от заливки, а не свой токен. С 2026-09-02 это
                 // белый в обеих темах, то есть ровно `.имя-окна` макета.
                 fontSize = TimaType.sz3,
@@ -275,6 +276,9 @@ fun SubwindowHeader(
     }
     }
 }
+
+/** Сколько прибавлено к промежутку между логотипом и названием окна: 70 % от общего промежутка плашки. */
+private val TITLE_AWAY = TimaSpacing.about3 * 0.7f
 
 /**
  * Нижний предел ширины имени в шапке.

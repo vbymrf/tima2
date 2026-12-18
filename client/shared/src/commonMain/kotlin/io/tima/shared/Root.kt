@@ -7401,6 +7401,7 @@ private fun App(
         now = insideNow,
         settings = environment.settings,
         place = insidePlace(window, where),
+        entity = insideEntity(where),
         move = { navigator.lastMove },
         covered = { !looking || innerPopups.top != null || screenHold?.held == true },
         cards = people.cards,

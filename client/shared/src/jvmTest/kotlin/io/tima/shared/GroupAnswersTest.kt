@@ -59,7 +59,7 @@ class GroupAnswersTest {
     private var settings = InAppSettings(groups = true)
     private val inside = InAppNotices({ settings }) { clock }.apply {
         visible(true)
-        moved(setOf("window:social"), InAppMove.Other)
+        moved(setOf("window:social"), InAppMove.Switch, entity = false)
     }
     private val shown get() = inside.state.value.shown.map { it.notice }
 
@@ -175,11 +175,13 @@ class GroupAnswersTest {
     }
 
     @Test
-    fun открытая_группа_и_окно_общения_карточки_не_ждут() = runTest {
+    fun открытая_группа_карточки_не_ждёт_а_окно_общения_ждёт() = runTest {
         val n = notices()
-        inside.moved(setOf("window:activity"), InAppMove.Other)
+        inside.moved(setOf("window:activity"), InAppMove.Switch, entity = false)
         answers(n).arrived(event(7))
-        assertTrue(shown.isEmpty(), "в «Общении» видно и так")
+        assertEquals(1, shown.size, "на всех окнах (заказчик 2026-12-18)")
+        inside.moved(setOf("chat:g1"), InAppMove.Entry, entity = true)
+        assertTrue(shown.isEmpty(), "группа открыта")
         n.watching("g1")
         shade.rows.clear()
         answers(n).arrived(event(8))

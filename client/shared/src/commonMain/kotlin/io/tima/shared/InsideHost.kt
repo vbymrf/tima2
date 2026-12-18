@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
-import io.tima.core.network.ServerClock
 import io.tima.core.ui.HeaderEdges
 import io.tima.core.ui.Tima
 import io.tima.core.ui.words
@@ -72,6 +71,7 @@ internal fun InsideLayer(
     now: InsideNow,
     settings: io.tima.domain.chat.Settings,
     place: Set<String>?,
+    entity: Boolean,
     move: () -> InAppMove,
     covered: () -> Boolean,
     cards: StateFlow<Map<String, *>>,
@@ -84,7 +84,7 @@ internal fun InsideLayer(
     val look by remember(settings) { settings.all().map { InsideKeys.settings(it) }.distinctUntilChanged() }.collectAsState(InAppSettings())
     // Аватар приезжает вместе с карточкой человека — позже сообщения.
     val known by cards.collectAsState()
-    val notice = rememberInside(inside, look, place, move, covered(), picture = { n -> known.size.let { picture(n) } }, onOpen = onOpen)
+    val notice = rememberInside(inside, look, place, entity, move, covered(), picture = { n -> known.size.let { picture(n) } }, onOpen = onOpen)
     SideEffect { if (now.notice !== notice) now.notice = notice }
     LaunchedEffect(notice?.items?.size) {
         inside.state.value.shown.map { it.notice.who }.filter { ':' !in it }.distinct().takeIf { it.isNotEmpty() }?.let(want)
@@ -96,7 +96,8 @@ internal fun InsideLayer(
  * Уведомления внутри приложения на экране — ПЛАН-(ВУ) §3, §4: говорит правилам ([InAppNotices]), где человек и занят ли
  * экран, а из их состояния собирает то, что рисуют эмблема и карточка. Зовётся только из [InsideLayer].
  *
- * @param place ключи места ([insidePlace]); `null` — окно звонка, это не переход; @param move каким был последний переход.
+ * @param place ключи места ([insidePlace]); `null` — окно звонка, это не переход; @param entity переписка или сущность
+ *   ([insideEntity]): вход в неё снимает показанное; @param move каким был последний переход.
  * @param busy экран занят: новое ждёт, показанное прячется и вернётся.
  * @return что рисовать; `null` — нечего.
  */
@@ -105,26 +106,27 @@ private fun rememberInside(
     inside: InAppNotices,
     look: InAppSettings,
     place: Set<String>?,
+    entity: Boolean,
     move: () -> InAppMove,
     busy: Boolean,
     picture: (InAppNotice) -> String?,
     onOpen: (InAppNotice) -> Unit,
 ): InsideNotice? {
     val state by inside.state.collectAsState()
-    LaunchedEffect(inside, place) { if (place != null) inside.moved(place, move()) }
+    LaunchedEffect(inside, place) { if (place != null) inside.moved(place, move(), entity) }
     LaunchedEffect(inside, busy) { inside.busy(busy) }
     // Ждущее — когда кончатся 10 секунд или освободится экран.
     LaunchedEffect(inside, state.waiting.isNotEmpty(), state.busy, state.banUntilMs) {
         if (state.busy) return@LaunchedEffect
         while (inside.state.value.waiting.isNotEmpty()) {
-            delay((state.banUntilMs - ServerClock.now()).coerceIn(0, InAppNotices.BAN_MS))
+            delay((state.banUntilMs - inside.now()).coerceIn(0, InAppNotices.BAN_MS))
             val n = inside.tick()
             if (n > 0) Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to "показано то, что ждало", "сколько" to n) else delay(TICK_MS)
         }
     }
     var spinning by remember { mutableStateOf(false) }
     LaunchedEffect(state.spinUntilMs) {
-        val left = state.spinUntilMs - ServerClock.now()
+        val left = state.spinUntilMs - inside.now()
         spinning = left > 0
         if (left > 0) {
             delay(left)

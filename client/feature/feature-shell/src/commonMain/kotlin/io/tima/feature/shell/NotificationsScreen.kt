@@ -568,6 +568,8 @@ data class InsideRow(
     val replies: Boolean,
     /** Ответ или упоминание в группе (ПЛАН-(УО) §5). */
     val groups: Boolean,
+    /** Снимать только крестиком или смахиванием (заказчик 2026-12-18). */
+    val hold: Boolean,
     val after: InsideAfter,
     val onChange: (InsideRow) -> Unit,
 )
@@ -580,6 +582,7 @@ object NoticeSettingTags {
     const val TEXT = "notices:inside.text"
     const val REPLIES = "notices:inside.replies"
     const val GROUPS = "notices:inside.groups"
+    const val HOLD = "notices:inside.hold"
     const val AFTER = "notices:inside.after"
 }
 
@@ -664,6 +667,13 @@ private fun InsideSettings(row: InsideRow) {
         listOf(
             Choice(words.insideGroupsOn, "", row.groups) { row.onChange(row.copy(groups = true)) },
             Choice(words.insideOff, "", !row.groups) { row.onChange(row.copy(groups = false)) },
+        ),
+    )
+    ChoiceSetting(
+        NoticeSettingTags.HOLD, "📌", words.insideHold, words.insideHoldAbout, if (row.hold) words.insideHoldCrossNow else words.insideHoldOpenNow,
+        listOf(
+            Choice(words.insideHoldOpen, words.insideHoldOpenAbout, !row.hold) { row.onChange(row.copy(hold = false)) },
+            Choice(words.insideHoldCross, words.insideHoldCrossAbout, row.hold) { row.onChange(row.copy(hold = true)) },
         ),
     )
     fun after(to: InsideAfter) = { row.onChange(row.copy(after = to)) }

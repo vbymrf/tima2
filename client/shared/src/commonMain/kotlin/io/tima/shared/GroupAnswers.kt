@@ -103,12 +103,12 @@ class GroupAnswers(
     }
 }
 
-/** Карточка ответа в группе: видна и без неё в самой группе и в окне «Общение»; нажатие — к сообщению. */
+/** Карточка ответа в группе: без неё он открыт в самой группе и в списке её ответов; нажатие — к сообщению. */
 internal fun insideAddressed(d: EventStreamProtocol.Decision.GroupAnswered, name: String, title: String?, text: String?) = InAppNotice(
     key = InAppNotices.messageKey(d.groupId, d.messageId), kind = InAppKind.Group, chat = InAppNotices.chatKey(d.groupId),
     who = d.authorId, name = name, place = title, text = text, atMs = d.atMs,
     target = InAppTarget.Group(d.groupId, d.messageId, title),
-    seenAt = setOf(InAppNotices.windowKey(Window.Activity.name.lowercase()), InAppNotices.chatKey(d.groupId), "replies:group:${d.groupId}"),
+    seenAt = setOf(InAppNotices.chatKey(d.groupId), "replies:group:${d.groupId}"),
 )
 
 /**

@@ -22,6 +22,7 @@ internal object InsideKeys {
     const val TEXT = "notice.inside.text"
     const val REPLIES = "notice.inside.replies"
     const val GROUPS = "notice.inside.groups"
+    const val HOLD = "notice.inside.hold"
     const val AFTER = "notice.inside.after"
 
     /** Сколько секунд смотреть, чтобы считалось «прочитано»; нет записи — [SEEN_DEFAULT]. */
@@ -37,6 +38,7 @@ internal object InsideKeys {
         showText = all[TEXT] != "0",
         replies = all[REPLIES] == "1",
         groups = all[GROUPS] == "1",
+        hold = all[HOLD] == "1",
         after = InAppAfter.of(all[AFTER]),
     )
 
@@ -64,19 +66,30 @@ internal fun insidePlace(window: Window, where: Where): Set<String>? = if (windo
     },
 )
 
+/**
+ * Переписка или сущность — группа, канал, сообщество, их обсуждения: вход сюда снимает показанное (заказчик 2026-12-18).
+ * Окна, настройки, человек, «Участники», «Управление» и прочие подокна — нет.
+ */
+internal fun insideEntity(where: Where): Boolean = when (where) {
+    is Where.Chat, is Where.ChannelFeed, is Where.Community, is Where.Showcase, is Where.Comments, is Where.Thread,
+    is Where.EntityReplies, is Where.Voice,
+    -> true
+    else -> false
+}
+
 private fun windowPlace(window: Window) = InAppNotices.windowKey(window.name.lowercase())
 private fun commentsPlace(kind: String, entityId: String, postId: Long) = "comments:$kind:$entityId:$postId"
 private fun threadPlace(kind: String, entityId: String) = "thread:$kind:$entityId"
 
-/** Личное и пропущенный видно и без карточки в окне «Телефон»; личное — ещё и в самом чате. */
+/** Личное открыто только в самом чате; пропущенный — нигде: его снимает просмотр «Звонков» ([InAppNotices.missedSeen]). */
 internal fun insideMessage(chatId: String, messageId: Long, who: String, name: String, text: String?, atMs: Long) = InAppNotice(
     key = InAppNotices.messageKey(chatId, messageId), kind = InAppKind.Message, chat = InAppNotices.chatKey(chatId), who = who, name = name, atMs = atMs,
-    target = InAppTarget.Chat(chatId, messageId), seenAt = setOf(windowPlace(Window.Phone), InAppNotices.chatKey(chatId)), text = text,
+    target = InAppTarget.Chat(chatId, messageId), seenAt = setOf(InAppNotices.chatKey(chatId)), text = text,
 )
 
 internal fun insideMissed(callId: String, who: String, name: String, atMs: Long) = InAppNotice(
     key = missedKey(callId), kind = InAppKind.Missed, chat = "call:$who", who = who, name = name, atMs = atMs,
-    target = InAppTarget.Calls, seenAt = setOf(windowPlace(Window.Phone)),
+    target = InAppTarget.Calls, seenAt = emptySet(),
 )
 
 internal fun missedKey(callId: String) = "call/$callId"
@@ -106,7 +119,7 @@ internal class InsideReplies(
                 who = d.authorId, name = nameOf(d.authorId), place = titleOf(d.kind, d.channelId),
                 text = (row?.text ?: d.text).ifBlank { null }, atMs = row?.atMs ?: d.atMs,
                 target = InAppTarget.Comment(d.kind, d.channelId, d.postId, d.commentId, row?.threadCommentId ?: 0),
-                seenAt = setOf(windowPlace(Window.Activity), commentsPlace(d.kind, d.channelId, d.postId), "replies:${d.kind}:${d.channelId}"),
+                seenAt = setOf(commentsPlace(d.kind, d.channelId, d.postId), "replies:${d.kind}:${d.channelId}"),
             ),
         )
     }
@@ -121,7 +134,7 @@ internal class InsideReplies(
                 key = "thread/${d.kind}/${d.entityId}/${d.messageId}", kind = InAppKind.Reply, chat = threadPlace(d.kind, d.entityId),
                 who = "${d.kind}:${d.entityId}", name = title, text = row?.preview?.ifBlank { null }, atMs = row?.lastAtMs ?: 0,
                 target = InAppTarget.Thread(d.kind, d.entityId, title),
-                seenAt = setOf(windowPlace(Window.Activity), threadPlace(d.kind, d.entityId)),
+                seenAt = setOf(threadPlace(d.kind, d.entityId)),
             ),
         )
     }

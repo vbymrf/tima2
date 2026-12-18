@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import io.tima.core.ui.Avatar
 import io.tima.core.ui.AvatarSize
 import io.tima.core.ui.Caption
+import io.tima.core.ui.IconButton
 import io.tima.core.ui.ProvidePlace
 import io.tima.core.ui.TextPlace
 import io.tima.core.ui.Tima
@@ -198,7 +199,7 @@ fun InsideCard(n: InsideNotice, maxHeight: Dp, modifier: Modifier = Modifier) {
         Column(modifier.paper(shift, maxHeight).swipeAway(shift, any = false, n.onClose).testTag(InsideTags.CARD)) {
             val pad = if (n.twoLines) 8.dp else 5.dp
             Row(
-                Modifier.fillMaxWidth().swipeAway(shift, any = true, n.onClose).padding(start = 12.dp, end = 4.dp, top = pad, bottom = pad),
+                Modifier.fillMaxWidth().swipeAway(shift, any = true, n.onClose).padding(start = 12.dp, end = 8.dp, top = pad, bottom = pad),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -255,7 +256,7 @@ private fun Rows(n: InsideNotice, items: List<InsideItem>, crossed: Boolean) {
                     }
                     Caption(item.time, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = colors.text3, lineOne = true, modifier = Modifier.align(Alignment.Top))
                 }
-                if (crossed && i == 0) Cross(n.onClose)
+                if (crossed && i == 0) Cross(n.onClose, Modifier.padding(top = 6.dp, end = 8.dp))
             }
         }
     }
@@ -276,13 +277,11 @@ private fun Words(text: String, alarm: Boolean, lines: Int) {
     Caption(text, fontSize = TimaType.sz5, color = if (alarm) colors.alarm else colors.text2, lineOne = lines == 1, maxLines = lines)
 }
 
+/** Крестик — той же кнопкой, что «•••» в шапке (заказчик 2026-12-18): круг темнее бумаги в светлой теме и светлее в тёмной. */
 @Composable
-private fun Cross(onClose: () -> Unit) {
+private fun Cross(onClose: () -> Unit, modifier: Modifier = Modifier) {
     val label = Tima.words.settings2.insideClose
-    Box(
-        Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClose).semantics { contentDescription = label }.testTag(InsideTags.CLOSE),
-        contentAlignment = Alignment.Center,
-    ) { Caption("✕", fontSize = 14.sp, color = Tima.colors.text3, lineOne = true) }
+    IconButton(glyph = "✕", onClick = onClose, modifier = modifier.semantics { contentDescription = label }.testTag(InsideTags.CLOSE))
 }
 
 // ── Рисование ───────────────────────────────────────────────────────────────
