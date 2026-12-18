@@ -621,7 +621,7 @@ private fun SeenSetting(row: SeenRow) {
 private fun LookSetting(look: InsideLook, onPick: (InsideLook) -> Unit) {
     val words = Tima.words.settings2
     var open by remember { mutableStateOf(false) }
-    val side = Modifier.padding(start = TimaSpacing.about4, end = TimaSpacing.about4, top = TimaSpacing.about2, bottom = TimaSpacing.about3)
+    val around = Modifier.padding(vertical = 4.dp)
     ListLine(
         modifier = Modifier.testTag(NoticeSettingTags.LOOK),
         onClick = { open = !open },
@@ -629,10 +629,11 @@ private fun LookSetting(look: InsideLook, onPick: (InsideLook) -> Unit) {
         right = { io.tima.core.ui.ExpandMark(open) },
         middle = {
             Caption(words.insideLook, fontSize = TimaType.sz4, weight = FontWeight.Bold, maxLines = 2)
+            // Выбранное — картинкой сразу под названием, пояснение — ниже (заказчик 2026-12-18).
+            InsideLookSample(look, { open = !open }, around)
             Tertiary(words.insideLookAbout)
         },
     )
-    InsideLookSample(look, { open = !open }, side)
     if (!open) return
     Column(Modifier.fillMaxWidth().background(Tima.colors.softAccent)) {
         InsideLook.entries.forEachIndexed { i, l ->
@@ -640,17 +641,24 @@ private fun LookSetting(look: InsideLook, onPick: (InsideLook) -> Unit) {
                 onPick(l)
                 open = false
             }
-            Box(Modifier.testTag("${NoticeSettingTags.LOOK}.$i")) {
-                SoundChoice(
-                    when (l) {
-                        InsideLook.Face -> words.insideLookFace
-                        InsideLook.One -> words.insideLookOne
-                        InsideLook.Two -> words.insideLookTwo
-                    },
-                    "", l == look, pick,
-                )
-            }
-            InsideLookSample(l, pick, side)
+            // Название и картинка — одной строкой списка: черта строки встаёт под ними, перед следующим вариантом, а не
+            // подчёркивает название.
+            ListLine(
+                modifier = Modifier.padding(start = TimaSpacing.about5).testTag("${NoticeSettingTags.LOOK}.$i"),
+                onClick = pick,
+                left = { RadioMark(l == look) },
+                middle = {
+                    Caption(
+                        when (l) {
+                            InsideLook.Face -> words.insideLookFace
+                            InsideLook.One -> words.insideLookOne
+                            InsideLook.Two -> words.insideLookTwo
+                        },
+                        fontSize = TimaType.sz4, weight = if (l == look) FontWeight.Bold else FontWeight.Normal, maxLines = 2,
+                    )
+                    InsideLookSample(l, pick, around)
+                },
+            )
         }
     }
 }

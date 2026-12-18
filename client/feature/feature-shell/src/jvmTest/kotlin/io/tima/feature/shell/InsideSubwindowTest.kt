@@ -213,6 +213,8 @@ class InsideSubwindowTest {
                 if (open) {
                     s.click(200f, one.minOf { it.second } + 10f)
                     val all = s.shot("inside-look-${look.name.lowercase()}-${if (dark) "dark" else "light"}").dots(amber, 0..399, 0..1499)
+                    // Образец мельче настоящего, и стрелка справа от него помещается.
+                    assertTrue(all.maxOf { it.first } < 360, "образец на месте стрелки: ${all.maxOf { it.first }}")
                     assertTrue(all.size > one.size * 3, "три вида не раскрылись: ${one.size} → ${all.size}")
                 }
                 return one.maxOf { it.second } - one.minOf { it.second }

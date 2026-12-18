@@ -44,6 +44,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlin.random.Random
 
 /**
  * Приём по живому каналу.
@@ -626,11 +627,13 @@ class Receiver(
                 outgoing = liveStates?.frames,
                 onHeard = {
                     heard++
+                    network.guard?.changed()
                     links.channelHeard()
                 },
                 onOpen = {
                     live = true
                     links.channelOpened()
+                    network.guard?.linkBack()
                     // Сервер слышит — ждавшие после отказа сети идут сейчас (ПЛАН-(СВ) §2).
                     val kicked = environment.queue.networkBack()
                     if (kicked > 0) Journal.note(LogCode.QUEUE_PASS, "канал поднялся — очередь срока не ждёт", "сообщений" to kicked)
@@ -661,7 +664,15 @@ class Receiver(
     private suspend fun holdChannel() {
         /** Сколько подъёмов подряд кончились ничем. Сбрасывается, когда канал пожил. */
         var streak = 0
+        val pace = RaisePace()
+        /** Отказ по токену сразу после обновления: дело не в сроке, и кружить незачем. */
+        var refusedAgain = false
         while (true) {
+            val hold = pace.next(SleepClock.now())
+            if (hold > 0) {
+                Journal.trouble(LogCode.NET_CHANNEL, "подъёмы слишком часты — придерживаю", "ждём" to "${hold / 1000} с")
+                delay(hold)
+            }
             // ── СЕТИ НЕТ — НЕ ПРОБУЕМ ВОВСЕ (У17) ───────────────────────────
             //
             // Система сказала, что сети нет: попытка кончится `UnknownHost`, разбудит
@@ -757,6 +768,8 @@ class Receiver(
                     "жил" to "${(msNow() - startedAt) / 1000} с",
                 )
             }
+            // Канал умер молча — запасные соединения запросов, скорее всего, тоже («Д»).
+            if (outcome.isFailure || (outcome.getOrNull() as? StreamOutcome.Disconnected)?.byServer == false) network.idle.drop()
             if (outcome.exceptionOrNull() is ChannelDeaf) continue
             if (outcome.exceptionOrNull() is NetworkSwitched) {
                 // Прежние неудачи были про прежнюю сеть: считать их против новой нечестно.
@@ -799,10 +812,13 @@ class Receiver(
             if (outcome.getOrNull() is StreamOutcome.TokenRefused) {
                 val fresh = network.tokenKeeper?.renew() == true
                 Journal.trouble(LogCode.NET_CHANNEL, "канал отказал по токену — обновляю", "обновлён" to fresh)
-                if (fresh) {
+                if (fresh && !refusedAgain) {
+                    refusedAgain = true
                     streak = 0
                     continue
                 }
+            } else {
+                refusedAgain = false
             }
             // ── ПАДЕНИЕ КАНАЛА ПИШЕТСЯ В ЖУРНАЛ ─────────────────────────────
             //
@@ -824,7 +840,13 @@ class Receiver(
             // ловит его сам и отдаёт `Disconnected` с уже определённой связью.
             val link = (outcome.getOrNull() as? StreamOutcome.Disconnected)?.link
                 ?: classifyFailure(outcome.exceptionOrNull())
-            val pause = retryPause(link, streak)
+            // Закрыл сервер — он перезапускается, и вместе с нами об этом узнали все телефоны разом: возвращаемся вразброс.
+            val byServer = when (val o = outcome.getOrNull()) {
+                is StreamOutcome.Closed -> true
+                is StreamOutcome.Disconnected -> o.byServer
+                else -> false
+            }
+            val pause = retryPause(link, streak, byServer)
             // ── ВТОРОЙ ОБРЫВ ПОДРЯД — БЕДА, И ОНА ЛОЖИТСЯ НА ДИСК СРАЗУ ──────
             //
             // Одиночный обрыв — жизнь сети, запись о нём ждёт своей пачки. Второй подряд
@@ -2000,12 +2022,17 @@ class Receiver(
          * сокет кончается тем же «истёк срок», что и стена у оператора, и телефон, заметив смерть
          * канала, ждал ещё две минуты. Стена ли это, покажет вторая попытка — у неё счёт уже 1.
          */
-        internal fun retryPause(link: LinkState, streak: Int): Long {
-            if (streak == 0) return LIVED_RETRY_MS
+        internal fun retryPause(link: LinkState, streak: Int, byServer: Boolean = false, random: Random = Random): Long {
+            if (streak == 0) return if (byServer) random.nextLong(LIVED_RETRY_MS, SPREAD_MS) else LIVED_RETRY_MS
             val base = link.retryDelayMs
             val grown = base shl (streak - 1).coerceIn(0, 6)
-            return maxOf(base, minOf(grown, RETRY_CEILING_MS))
+            // До пятой части сверху — чтобы телефоны, потерявшие сервер в один миг, не приходили к нему в один миг.
+            val pause = maxOf(base, minOf(grown, RETRY_CEILING_MS))
+            return pause + random.nextLong(pause / 5 + 1)
         }
+
+        /** Во столько растягивается возврат после перезапуска сервера (ПЛАН-(ЗШ), «Г»). */
+        const val SPREAD_MS = 10_000L
 
         /**
          * Потолок паузы между подъёмами — У11.

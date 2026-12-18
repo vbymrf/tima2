@@ -1,6 +1,7 @@
 package io.tima.shared
 
 import io.tima.core.network.LinkState
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -17,8 +18,42 @@ import kotlin.test.assertTrue
  */
 class ChannelRetryTest {
 
+    /** Случайная добавка — наименьшая: проверяется сама лестница, разброс — отдельно. */
+    private val ноль = object : Random() {
+        override fun nextBits(bitCount: Int) = 0
+    }
+
     private fun пауза(состояние: LinkState, подряд: Int) =
-        Receiver.retryPause(состояние, подряд)
+        Receiver.retryPause(состояние, подряд, random = ноль)
+
+    @Test
+    fun сервер_перезапустился_телефоны_возвращаются_вразброс_а_обрыв_сети_сразу() {
+        val паузы = (1..500).map { Receiver.retryPause(LinkState.NO_NETWORK, 0, byServer = true) }
+        assertTrue(паузы.all { it in 1_000..10_000 } && паузы.min() < 2_000 && паузы.max() > 9_000, "${паузы.min()}…${паузы.max()}")
+        val заСекунду = паузы.groupingBy { it / 1_000 }.eachCount().values.max()
+        assertTrue(заСекунду < 120, "в одну секунду пришли $заСекунду из 500")
+        assertEquals(1_000, Receiver.retryPause(LinkState.NO_NETWORK, 0), "сеть моргнула у одного — ждать незачем: звонок звонит сорок пять секунд")
+        // И дальше врозь: до пятой части сверху.
+        val третья = (1..200).map { Receiver.retryPause(LinkState.NO_NETWORK, 3) }
+        assertTrue(третья.min() >= пауза(LinkState.NO_NETWORK, 3) && третья.max() <= пауза(LinkState.NO_NETWORK, 3) * 6 / 5 && третья.toSet().size > 50)
+    }
+
+    @Test
+    fun канал_не_поднимают_чаще_десяти_раз_в_минуту_по_какой_бы_причине() {
+        // Отказ по токену сразу после обновления, мигающая сеть, глухой канал: каждый поднимает «сразу», и без общего предела
+        // цикл молотил бы сервер со скоростью ответа.
+        val темп = RaisePace()
+        var часы = 0L
+        val подъёмы = mutableListOf<Long>()
+        while (часы < 10 * 60_000L) {
+            часы += темп.next(часы)
+            подъёмы += часы
+            часы += 40
+        }
+        assertTrue(подъёмы.take(10).last() < 1_000, "первые десять — без задержки")
+        assertTrue(подъёмы.size in 95..105, "за десять минут ${подъёмы.size}")
+        assertEquals(0, темп.next(часы + 120_000), "минута прошла — снова сразу")
+    }
 
     @Test
     fun первая_попытка_идёт_по_состоянию_связи() {

@@ -35,6 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -195,6 +197,9 @@ fun InsideHeaderEmblem(n: InsideNotice) {
     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { InsideEmblem(n, Modifier.requiredSize(36.dp)) }
 }
 
+/** Во сколько образец мельче настоящего. */
+private const val SAMPLE = 0.68f
+
 /**
  * Как будет выглядеть в чате — образец к настройке: настоящие шапка, эмблема и карточка, только без нажатий. В дереве экрана
  * его нет: иначе сценарий принял бы его за пришедшее.
@@ -209,14 +214,18 @@ fun InsideLookSample(look: InsideLook, onClick: () -> Unit, modifier: Modifier =
             oneFace = false, open = false, look = look, spinning = false, onToggle = {}, onClose = {}, onOpen = {},
         )
     }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
+    val real = LocalDensity.current
     Box(modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.border, shape)) {
+        // Мельче настоящего целиком, вместе с буквами: рядом в строке ещё значок и стрелка (заказчик 2026-12-18).
+        CompositionLocalProvider(LocalDensity provides Density(real.density * SAMPLE, real.fontScale)) {
         Column(Modifier.clearAndSetSemantics { }) {
             CompositionLocalProvider(
                 LocalHeaderEdges provides null,
                 LocalSubwindowEmblem provides if (look == InsideLook.Face) SubwindowEmblem({ true }) { InsideEmblem(n) } else null,
             ) { SubwindowHeader(words.insideSampleChat, onBack = {}, onMore = {}) }
             if (look != InsideLook.Face) InsideCard(n, 120.dp, Modifier.padding(6.dp))
+        }
         }
         Box(Modifier.matchParentSize().clickable(onClick = onClick))
     }

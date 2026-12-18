@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.height
@@ -3693,6 +3694,9 @@ private fun App(
     // Сведения сущности по ссылке — с сервера один раз, пока жив корень (одна ссылка в ленте не спрашивается заново);
     // «внутри ли я» — каждый раз из списков «Социума»: подписался — кнопка сразу «Открыть».
     val cardFacts = remember { mutableMapOf<String, Triple<io.tima.core.network.LinkLookup.Found, String, Int?>>() }
+    // Что уже спрашивается: в группе одна ссылка стоит в десятке сообщений, и каждая карточка спрашивала сама — восемнадцать
+    // одинаковых запросов за секунду (2026-12-18). Живёт дольше карточки: прокрутка её убирает, а ответ пригодится.
+    val cardLoads = remember { mutableMapOf<String, kotlinx.coroutines.Deferred<Triple<io.tima.core.network.LinkLookup.Found, String, Int?>?>>() }
     // Сбой запроса — пусто. Отмена (карточка ушла из композиции) — не сбой: она идёт дальше, и неполный ответ не
     // запоминается (живая проверка 303: отменённый запрос числа запомнился как «числа нет», карточка — без подписчиков).
     suspend fun <T> softly(block: suspend () -> T): T? = try {
@@ -3709,12 +3713,19 @@ private fun App(
             override suspend fun info(url: String): io.tima.feature.chat.EntityCardInfo? {
                 val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
                     ?.takeIf { io.tima.domain.chat.EntityInvites.validLinkKey(it) } ?: return null
-                val facts = cardFacts[key] ?: run {
-                    val got = network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found ?: return null
-                    val about = if (got.secret) "" else softly { network.invites.abouts(got.kind, listOf(got.id))[got.id] }.orEmpty()
-                    val count = softly { network.invites.counts(got.kind, listOf(got.id))[got.id] }
-                    Triple(got, about, count).also { cardFacts[key] = it }
-                }
+                val facts = cardFacts[key] ?: cardLoads.getOrPut(key) {
+                    scope.async {
+                        try {
+                            (network.invites.entityByKey(key) as? io.tima.core.network.LinkLookup.Found)?.let { got ->
+                                val about = if (got.secret) "" else softly { network.invites.abouts(got.kind, listOf(got.id))[got.id] }.orEmpty()
+                                val count = softly { network.invites.counts(got.kind, listOf(got.id))[got.id] }
+                                Triple(got, about, count).also { cardFacts[key] = it }
+                            }
+                        } finally {
+                            cardLoads.remove(key)
+                        }
+                    }
+                }.await() ?: return null
                 val (found, about, n) = facts
                 val kind = found.kind
                 val type = io.tima.domain.chat.EntityType(

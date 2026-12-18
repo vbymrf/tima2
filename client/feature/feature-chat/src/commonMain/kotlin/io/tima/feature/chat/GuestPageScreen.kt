@@ -1,6 +1,5 @@
 package io.tima.feature.chat
 
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
@@ -19,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import io.tima.core.ui.ActionPanel
+import io.tima.core.ui.LineIcons
+import io.tima.core.ui.PanelCell
 import io.tima.core.ui.TextPlace
 import io.tima.core.ui.ProvidePlace
 import io.tima.core.ui.Avatar
@@ -161,22 +163,18 @@ fun GuestPageScreen(
 
             // Ряд действий — сразу под аватаром: страница отвечает на вопрос «кто это»,
             // а действия с человеком — первое, зачем её открывают.
-            if (onCall != null || onVideoCall != null || onGroupCall != null || onWrite != null) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about2),
-                    horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
-                    verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
-                ) {
-                    // Кнопки — по «Вкладкам окон» (заказчик 2026-10-24).
-                    ProvidePlace(TextPlace.TABS) {
-                    onCall?.let { Button(label = words.call, onClick = it) }
-                    onVideoCall?.let { Button(label = words.videoCall, kind = ButtonKind.Quiet, onClick = it) }
-                    onGroupCall?.let { Button(label = words.groupCall, kind = ButtonKind.Quiet, onClick = it) }
-                    onWrite?.let { Button(label = words.write, kind = ButtonKind.Quiet, onClick = it, modifier = Modifier.testTag(PAGE_WRITE_TAG)) }
-                    }
-                }
+            //
+            // Одной плашкой, как у группы (заказчик 2026-12-18): по две в строке; чего нет — нет и ячейки, строка уходит сама.
+            val cells = listOfNotNull(
+                onCall?.let { PanelCell(words.call, LineIcons.call, PersonPageTags.CALL, it) },
+                onVideoCall?.let { PanelCell(words.videoCall, LineIcons.video, PersonPageTags.VIDEO, it) },
+                onGroupCall?.let { PanelCell(words.groupCall, LineIcons.people, PersonPageTags.GROUP_CALL, it) },
+                onWrite?.let { PanelCell(words.write, LineIcons.write, PersonPageTags.WRITE, it) },
+                onAddToContacts?.takeIf { !inContacts }?.let { PanelCell(Tima.words.chat.addToContacts, LineIcons.addPerson, PersonPageTags.CONTACT, it, main = true) },
+            )
+            // Размер подписей — по «Шапкам», как у панели группы (заказчик 2026-12-09).
+            ProvidePlace(TextPlace.HEADERS) {
+                ActionPanel(cells, Modifier.padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about2), perRow = 2)
             }
 
             // «Имя» при возможности правки показывается и пустым: иначе ✎ негде поставить,
@@ -276,11 +274,7 @@ fun GuestPageScreen(
                         color = colors.text2,
                     )
                 } else if (onAddToContacts != null) {
-                    Button(
-                        label = Tima.words.chat.addToContacts,
-                        onClick = onAddToContacts,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    // Сама кнопка — в плашке наверху, здесь — что она значит.
                     Caption(words.contactMeansFriend, fontSize = TimaType.sz6, color = colors.text3)
                 }
             }
@@ -288,5 +282,11 @@ fun GuestPageScreen(
     }
 }
 
-/** «Написать» на странице человека — для сценариев на телефонах (ПЛАН-(МС)). */
-const val PAGE_WRITE_TAG: String = "page:write"
+/** Действия страницы человека — для сценариев на телефонах (ПЛАН-(МС)). */
+object PersonPageTags {
+    const val CALL = "page:call"
+    const val VIDEO = "page:video"
+    const val GROUP_CALL = "page:group.call"
+    const val WRITE = "page:write"
+    const val CONTACT = "page:contact"
+}

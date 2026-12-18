@@ -280,7 +280,12 @@ fun timaHttpClientWithChannel(
     /** Раз во сколько спрашивать сервер, жив ли канал; другое — только в проверках. */
     pingMs: Long = CHANNEL_PING_MS,
     onReply: ReplyHeard? = null,
-): HttpClient = HttpClient(channelEngine(tuning, pingMs)) {
+    /** Страж запросов (ПЛАН-(ЗШ)); `null` — только в проверках. */
+    guard: RequestGuard? = null,
+    idle: IdleConnections = IdleConnections(),
+): HttpClient = HttpClient(channelEngine(tuning, pingMs, idle)) {
+    // Первым: ждать очереди — не за счёт срока запроса.
+    guard?.let { installGuard(it) }
     timaDefaults(tuning, renewal, onReply)
     install(WebSockets) {
         // ── СВОЙ ПИНГ, И ЭТО ОБРАТНОЕ ПРЕЖНЕМУ РЕШЕНИЮ ──────────────────────
@@ -356,7 +361,21 @@ expect fun httpEngine(): HttpClientEngineFactory<*>
  * свойство его клиента, а не сеанса, и обычным запросам она не нужна: те же пинги пошли бы по
  * простаивающим соединениям HTTP/2 и будили бы радио зря.
  */
-expect fun channelEngine(tuning: TransportTuning, pingMs: Long): HttpClientEngineFactory<*>
+expect fun channelEngine(tuning: TransportTuning, pingMs: Long, idle: IdleConnections): HttpClientEngineFactory<*>
+
+/**
+ * Запасные соединения запросов (ПЛАН-(ЗШ), «Д»). Они открыты про запас минут на пять и сами не проверяются: умер канал событий —
+ * умерли, скорее всего, и они, а узнал бы об этом только следующий запрос, прождав свои пятнадцать секунд (2026-12-18 это стоило
+ * семи секунд звонка). Занятых запросом это не касается.
+ */
+class IdleConnections {
+    @kotlin.concurrent.Volatile
+    internal var close: (() -> Unit)? = null
+
+    fun drop() {
+        close?.invoke()
+    }
+}
 
 /**
  * Движок файлов: тот же, но с небольшим буфером отправки. Записанное в буфер системы для приложения уже «отправлено», и ответа
@@ -372,7 +391,13 @@ expect fun filesEngine(): HttpClientEngineFactory<*>
  * берёт готовое соединение и передаёт его дальше, ни разу не называя ни `HttpClient`,
  * ни движок: смена того и другого остаётся правкой одного модуля.
  */
-class ServerLink(val route: ServerRoute, val client: HttpClient) {
+class ServerLink(
+    val route: ServerRoute,
+    val client: HttpClient,
+    /** Страж запросов этой связи; у клиента без канала (вход) его нет: там спрашивает человек. */
+    val guard: RequestGuard? = null,
+    val idle: IdleConnections = IdleConnections(),
+) {
 
     /** Клиент байтов файлов — свои сроки, см. [timaFilesClient]. Не нужен, пока не попросили первый файл. */
     val files: HttpClient by lazy { timaFilesClient() }
@@ -388,10 +413,12 @@ class ServerLink(val route: ServerRoute, val client: HttpClient) {
             /** Чем обновлять токен при `401`; `null` — не обновлять (вход, проверки). */
             renewal: TokenRenewal? = null,
             onReply: ReplyHeard? = null,
-        ): ServerLink = ServerLink(
-            route = ServerRoute.from(RouteConfig(host = host)),
-            client = if (liveChannel) timaHttpClientWithChannel(renewal = renewal, onReply = onReply)
-            else timaHttpClient(renewal = renewal),
-        )
+        ): ServerLink {
+            val route = ServerRoute.from(RouteConfig(host = host))
+            if (!liveChannel) return ServerLink(route, timaHttpClient(renewal = renewal))
+            val guard = RequestGuard(SleepClock::now)
+            val idle = IdleConnections()
+            return ServerLink(route, timaHttpClientWithChannel(renewal = renewal, onReply = onReply, guard = guard, idle = idle), guard, idle)
+        }
     }
 }

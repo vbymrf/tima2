@@ -450,6 +450,10 @@ class Network(
     /** Взаимный подъём соединений этой сессии (ПЛАН-(СВ)): сюда говорят канал, запросы, файлы и разговор. */
     val links: io.tima.core.network.LinkWatch = io.tima.core.network.LinkWatch(io.tima.core.network.SleepClock::now),
 ) : ChatPorts, GroupPorts, DevicePorts {
+    /** Страж запросов и запасные соединения — к ним обращается приёмник (ПЛАН-(ЗШ)). */
+    val guard: io.tima.core.network.RequestGuard? get() = link.guard
+    val idle: io.tima.core.network.IdleConnections get() = link.idle
+
 
     /** Тот токен, которым подписывается ЭТОТ вызов. */
     private fun token(): String = tokens?.access ?: session.accessToken

@@ -1,6 +1,5 @@
 package io.tima.feature.group
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,13 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.tima.core.ui.ActionPanel
 import io.tima.core.ui.Avatar
 import io.tima.core.ui.AvatarSize
 import io.tima.core.ui.Button
@@ -50,6 +43,7 @@ import io.tima.core.ui.CheckMark
 import io.tima.core.ui.Counter
 import io.tima.core.ui.ExpandMark
 import io.tima.core.ui.ListLine
+import io.tima.core.ui.LineGlyph
 import io.tima.core.ui.ProvidePlace
 import io.tima.core.ui.Secondary
 import io.tima.core.ui.SubwindowHeader
@@ -276,7 +270,7 @@ fun EntityAboutTop(
 }
 
 /** Ячейка панели «Описания» или строка листа «Ещё». [main] — зелёная: вступить, подписаться. */
-internal class PageAction(val label: String, val glyph: PageGlyph, val tag: String, val onClick: () -> Unit, val main: Boolean = false)
+internal typealias PageAction = io.tima.core.ui.PanelCell
 
 /**
  * Ячейки панели — порядок всегда один (заказчик 2026-12-09): вступить или подписаться, а если уже внутри — выйти
@@ -318,33 +312,6 @@ private fun StateStrip(parts: List<Pair<String, NotifyState>>, bleed: Dp) {
     }
 }
 
-/** Панель кнопок (вариант А): одна плашка, ячейки поровну, значок над подписью. */
-@Composable
-private fun ActionPanel(cells: List<PageAction>) {
-    if (cells.isEmpty()) return
-    val colors = Tima.colors
-    val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(colors.quiet)) {
-        cells.forEachIndexed { i, cell ->
-            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.line))
-            val ink = if (cell.main) colors.confirmed else colors.text
-            Column(
-                Modifier.weight(1f).fillMaxHeight().clickable(onClick = cell.onClick)
-                    .padding(start = 2.dp, end = 2.dp, top = 9.dp, bottom = 8.dp).testTag(cell.tag),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                LineGlyph(cell.glyph, ink, 22.dp)
-                // Одной строкой: не поместилось — обрезается многоточием, ячейка не растёт (заказчик 2026-12-09).
-                Caption(
-                    cell.label, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = ink, lineOne = true,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
-        }
-    }
-}
-
 /** Лист «Ещё» под панелью: остальные действия страницы строками; нажатие закрывает лист. */
 @Composable
 internal fun MoreList(items: List<PageAction>, onClose: () -> Unit) {
@@ -380,8 +347,7 @@ private fun Modifier.bleed(side: Dp): Modifier = layout { measurable, constraint
     layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
-/** Значок линией — контуры пути (24×24), как в макете (lucide). */
-internal class PageGlyph(vararg val paths: String)
+internal typealias PageGlyph = io.tima.core.ui.LineIcon
 
 internal object PageGlyphs {
     val join = PageGlyph("M12 5v14", "M5 12h14")
@@ -399,27 +365,8 @@ internal object PageGlyphs {
         "M12 10.7a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6Z",
         "M19 10.7a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6Z",
     )
-    val write = PageGlyph("M4 5h16v11H9l-5 4z")
+    val write = io.tima.core.ui.LineIcons.write
     val find = PageGlyph("M10.5 4.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12Z", "M15 15l5 5")
-}
-
-/** Значок [glyph] линией цветом [color]: вектор строится этим цветом, а не перекрашивается. */
-@Composable
-private fun LineGlyph(glyph: PageGlyph, color: Color, size: Dp) {
-    val vector = remember(glyph, color) {
-        val b = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        for (d in glyph.paths) {
-            b.addPath(
-                pathData = addPathNodes(d),
-                stroke = SolidColor(color),
-                strokeLineWidth = 1.9f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-        b.build()
-    }
-    Image(painter = rememberVectorPainter(vector), contentDescription = null, modifier = Modifier.size(size))
 }
 
 /** Раздел «Управления» (§3): у каждого — кому он открыт; закрытые не показываются вовсе. */

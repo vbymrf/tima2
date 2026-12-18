@@ -78,6 +78,23 @@ internal suspend fun waitBeforeRetry(
     }
 }
 
+/**
+ * Темп подъёмов канала (ПЛАН-(ЗШ), «Г»): не больше [limit] за [windowMs], по какой бы причине ни поднимали. Паузы у каждой
+ * причины свои, а «сеть сменилась», «токен обновлён» и «канал глух» поднимают сразу — и ошибка в любой из них без общего
+ * предела крутилась бы без остановки.
+ */
+internal class RaisePace(private val limit: Int = 10, private val windowMs: Long = 60_000) {
+    private val at = ArrayDeque<Long>()
+
+    /** Отметить подъём и сказать, сколько подождать перед ним. */
+    fun next(now: Long): Long {
+        while (at.isNotEmpty() && now - at.first() >= windowMs) at.removeFirst()
+        val wait = if (at.size < limit) 0 else windowMs - (now - at[at.size - limit])
+        at.addLast(now + wait)
+        return wait
+    }
+}
+
 /** Что кончило паузу перед подъёмом канала. */
 internal sealed interface RetryWake {
     /** Вышел срок. */

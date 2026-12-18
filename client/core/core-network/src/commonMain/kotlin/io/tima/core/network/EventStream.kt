@@ -422,7 +422,10 @@ sealed interface StreamOutcome {
     data object TokenRefused : StreamOutcome
 
     /** Обрыв связи. Пауза берётся из состояния связи, снятого в живой сети v1. */
-    data class Disconnected(val link: LinkState, val lastCursor: Long?, val cause: String = "") : StreamOutcome
+    data class Disconnected(val link: LinkState, val lastCursor: Long?, val cause: String = "") : StreamOutcome {
+        /** Соединение закрыла та сторона (перезапуск сервера), а не пропала сеть и не промолчал ping. */
+        val byServer: Boolean get() = cause.startsWith("EOFException")
+    }
 
     /** Беда на сервере: повторить позже. */
     data class ServerTrouble(val code: String) : StreamOutcome
