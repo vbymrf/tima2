@@ -53,6 +53,16 @@ func (b *Bus) Publish(ctx context.Context, deviceID string, frame map[string]any
 	return b.rdb.Publish(ctx, channel(deviceID), raw).Err()
 }
 
+// Listeners — сколько соединений слушает события устройства прямо сейчас; ноль — канала у него нет (ПЛАН-(СВ) §3).
+//
+// Спрашивается у Redis, а не у памяти процесса: второй экземпляр сервера держал бы часть каналов у себя, и первый
+// называл бы их отсутствующими.
+func (b *Bus) Listeners(ctx context.Context, deviceID string) (int64, error) {
+	name := channel(deviceID)
+	n, err := b.rdb.PubSubNumSub(ctx, name).Result()
+	return n[name], err
+}
+
 // Subscription — подписка устройства; Frames закрывается при Close/обрыве.
 type Subscription struct {
 	ps *redis.PubSub

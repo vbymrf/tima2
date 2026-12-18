@@ -135,6 +135,11 @@ func (s *Server) requireActiveDevice(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
+		// Ответ на любой запрос говорит телефону, жив ли его канал событий (ПЛАН-(СВ) §3). Проверка на nil — здесь: в
+		// интерфейсе пустой указатель nil-ом уже не выглядит.
+		if s.Events != nil {
+			hintChannel(r, w.Header(), s.Events, s.Store, id.UserID, id.DeviceID)
+		}
 		next(w, r)
 	})
 }
