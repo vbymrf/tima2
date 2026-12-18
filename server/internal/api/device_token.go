@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"tima/server/internal/ratelimit"
 	"tima/server/internal/store"
 )
 
@@ -77,7 +78,7 @@ func deviceTokenSigningBytes(userID, deviceID string, issuedAt int64) []byte {
 //
 // Ручка публичная по необходимости: её зовут ровно тогда, когда прежний токен уже не
 // принимается. Требовать для неё токен значило бы требовать то, за чем сюда и пришли.
-func RegisterDeviceToken(mux *http.ServeMux, st DeviceTokenStore, tokens func() TokenIssuer) {
+func RegisterDeviceToken(mux *http.ServeMux, st DeviceTokenStore, limiter func() *ratelimit.Limiter, tokens func() TokenIssuer) {
 	mux.HandleFunc("POST /api/v1/auth/device/token", func(w http.ResponseWriter, r *http.Request) {
 		var req deviceTokenRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8*1024)).Decode(&req); err != nil {
@@ -86,6 +87,16 @@ func RegisterDeviceToken(mux *http.ServeMux, st DeviceTokenStore, tokens func() 
 		}
 		if req.UserID == "" || req.DeviceID == "" || req.Signature == "" {
 			writeErr(w, http.StatusBadRequest, "bad_request", "нужны user_id, device_id и signature")
+			return
+		}
+
+		// Предел — первым: именно сюда били 687 раз в минуту (ПЛАН-(ЗШ)). Вместе с адресом: номер устройства здесь назвал сам
+		// просящий, и по одному номеру посторонний запер бы чужое обновление.
+		if n, left, ok := countDevice(limiter(), r, "devtoken:"+req.DeviceID+":"+clientIP(r)); ok && n > rlTokenPerMin {
+			if stormStep(n, rlTokenPerMin) {
+				log.Printf("ШКВАЛ устройство=%s за минуту=%d обновление токена", shortID(req.DeviceID), n)
+			}
+			tooOften(w, left)
 			return
 		}
 

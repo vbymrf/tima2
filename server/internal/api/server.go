@@ -56,6 +56,8 @@ type Server struct {
 	// Переопределение лимитов auth (0 → прод-дефолт). Для dev/тестов, где с одного
 	// IP регистрируется много устройств (иначе rate limit ложно срабатывает).
 	SMSPerPhone, SMSPerIP, VerifyPerCode int
+	// DevicePerMin — предел запросов с одного устройства в минуту; 0 — [rlDevicePerMin].
+	DevicePerMin int
 
 	// Звонки: LiveKit-токены (nil → /calls отвечает 503). LiveKitURL клиент получает
 	// для подключения к SFU.
@@ -101,6 +103,10 @@ func (s *Server) requireActiveDevice(next http.HandlerFunc) http.HandlerFunc {
 		id, ok := auth.FromContext(r.Context())
 		if !ok {
 			writeErr(w, http.StatusUnauthorized, "unauthorized", "нужна авторизация")
+			return
+		}
+		// До базы: шквал не должен до неё доходить (ПЛАН-(ЗШ)).
+		if !devicePace(s.Limit, orDefault(s.DevicePerMin, rlDevicePerMin), w, r, id.DeviceID) {
 			return
 		}
 		active, err := s.Store.IsActiveDevice(r.Context(), id.UserID, id.DeviceID)
@@ -272,7 +278,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Обновление токена доступа подписью устройства. Публичная по необходимости: её
 	// зовут ровно тогда, когда прежний токен уже не принимается, и требовать для неё
 	// токен значило бы требовать то, за чем сюда и пришли.
-	RegisterDeviceToken(mux, s.Store, func() TokenIssuer { return s.Auth })
+	RegisterDeviceToken(mux, s.Store, func() *ratelimit.Limiter { return s.Limit }, func() TokenIssuer { return s.Auth })
 
 	// Отчёты о проблеме (ПЛАН-(Б)-ОТЛАДКИ.md, Б4). Ручка публичная: токен разбирается
 	// внутри и необязателен — «не могу войти» самая частая жалоба, и требовать для неё

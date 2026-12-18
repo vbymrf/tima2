@@ -144,6 +144,15 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	deviceID := claims.DeviceID
 
+	// Каждое подключение — с десяток обращений к базе. Сборка 72 поднимала канал раз в две секунды (ПЛАН-(ЗШ)).
+	if n, _, ok := countDevice(s.Limit, r, "ws:"+deviceID); ok && n > rlDeviceWSPerMin {
+		if stormStep(n, rlDeviceWSPerMin) {
+			log.Printf("ШКВАЛ устройство=%s за минуту=%d подключений канала", shortID(deviceID), n)
+		}
+		conn.Close(websocket.StatusTryAgainLater, "слишком часто — попробуйте позже")
+		return
+	}
+
 	// ── «ВАШЕ ПРИЛОЖЕНИЕ УСТАРЕЛО» ──────────────────────────────────────────
 	//
 	// Сказать это обязан канал, а не только ручка версии. Ручку спрашивают при запуске

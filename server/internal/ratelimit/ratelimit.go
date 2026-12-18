@@ -37,22 +37,32 @@ func (l *Limiter) Close() error { return l.rdb.Close() }
 // Allow регистрирует попытку по ключу и говорит, укладывается ли она в
 // limit за window. При отказе retryAfter — сколько ждать до сброса окна.
 func (l *Limiter) Allow(ctx context.Context, key string, limit int64, window time.Duration) (allowed bool, retryAfter time.Duration, err error) {
-	full := "rl:" + l.Prefix + key
-	n, err := l.rdb.Incr(ctx, full).Result()
+	n, left, err := l.Count(ctx, key, window)
 	if err != nil {
 		return false, 0, err
-	}
-	if n == 1 {
-		if err := l.rdb.Expire(ctx, full, window).Err(); err != nil {
-			return false, 0, err
-		}
 	}
 	if n <= limit {
 		return true, 0, nil
 	}
-	ttl, err := l.rdb.TTL(ctx, full).Result()
-	if err != nil || ttl < 0 {
-		ttl = window
+	return false, left, nil
+}
+
+// Count считает попытку: какая она по счёту в окне и сколько до его конца. Решает вызывающий.
+func (l *Limiter) Count(ctx context.Context, key string, window time.Duration) (n int64, left time.Duration, err error) {
+	full := "rl:" + l.Prefix + key
+	pipe := l.rdb.Pipeline()
+	count := pipe.Incr(ctx, full)
+	ttl := pipe.TTL(ctx, full)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, 0, err
 	}
-	return false, ttl, nil
+	left = ttl.Val()
+	// Срока нет — окно только началось; или прошлый раз сорвался между счётом и сроком, и без этой строки ключ жил бы вечно.
+	if left < 0 {
+		left = window
+		if err := l.rdb.Expire(ctx, full, window).Err(); err != nil {
+			return 0, 0, err
+		}
+	}
+	return count.Val(), left, nil
 }

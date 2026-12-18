@@ -229,6 +229,7 @@ func serve() {
 			SMSPerPhone:   atoiOr("TIMA_RL_SMS_PER_PHONE", 0),
 			SMSPerIP:      atoiOr("TIMA_RL_SMS_PER_IP", 0),
 			VerifyPerCode: atoiOr("TIMA_RL_VERIFY_PER_CODE", 0),
+			DevicePerMin:  atoiOr("TIMA_RL_DEVICE_PER_MIN", 0),
 		}
 		if redisURL := os.Getenv("REDIS_URL"); redisURL != "" {
 			bus, err := events.New(ctx, redisURL)

@@ -19,6 +19,12 @@ import (
 func setupWithLimiter(t *testing.T) (*httptest.Server, *Server) {
 	t.Helper()
 	ts, srv := setup(t)
+	withLimiter(t, srv)
+	return ts, srv
+}
+
+func withLimiter(t *testing.T, srv *Server) {
+	t.Helper()
 	redisURL := os.Getenv("TIMA_TEST_REDIS_URL")
 	if redisURL == "" {
 		redisURL = "redis://:tima-dev-only@localhost:6379"
@@ -34,7 +40,6 @@ func setupWithLimiter(t *testing.T) (*httptest.Server, *Server) {
 	}
 	limiter.Prefix = "test:" + hex.EncodeToString(pfx[:]) + ":"
 	srv.Limit = limiter
-	return ts, srv
 }
 
 func TestAuthRateLimits(t *testing.T) {
