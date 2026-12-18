@@ -18,15 +18,19 @@ import io.tima.core.ui.HeaderEdges
 import io.tima.core.ui.LocalFontFamily
 import io.tima.core.ui.LocalHeaderEdges
 import io.tima.core.ui.LocalHeaderEmblem
+import io.tima.core.ui.LocalSubwindowEmblem
 import io.tima.core.ui.Stage
+import io.tima.core.ui.SubwindowEmblem
 import io.tima.core.ui.SubwindowHeader
 import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaColors
 import io.tima.core.ui.TimaTheme
 import io.tima.core.ui.WindowHeader
 import io.tima.core.ui.headerEdge
+import io.tima.feature.shell.InsideEmblem
 import io.tima.feature.shell.InsideHeaderEmblem
 import io.tima.feature.shell.InsideItem
+import io.tima.feature.shell.InsideLook
 import io.tima.feature.shell.InsideNotice
 import io.tima.feature.shell.InsideSign
 import io.tima.testui.ReferenceFont
@@ -46,17 +50,18 @@ class InsideHostTest {
     private var folded = 0
     private val amber = TimaColors.light.activity.toArgb()
 
-    private fun notice(open: Boolean) = InsideNotice(
+    private fun notice(open: Boolean, look: InsideLook = InsideLook.Two) = InsideNotice(
         items = (1..30).map { InsideItem("k$it", InsideSign.Letter, "Пётр Громов", "Встречаемся в семь у входа", "ПГ", time = "14:05") },
-        oneFace = false, open = open, twoLines = true, spinning = false, onToggle = {}, onClose = {}, onOpen = {},
+        oneFace = false, open = open, look = look, spinning = false, onToggle = {}, onClose = {}, onOpen = {},
     )
 
-    private fun scene(width: Int, height: Int, n: InsideNotice, sub: Boolean, pinned: Boolean): ImageComposeScene {
+    private fun scene(width: Int, height: Int, n: InsideNotice, sub: Boolean, pinned: Boolean, talk: Boolean = sub): ImageComposeScene {
         val edges = HeaderEdges()
         return ImageComposeScene(width = width, height = height, density = Density(1f)) {
             CompositionLocalProvider(
                 LocalFontFamily provides ReferenceFont.family, LocalHeaderEdges provides edges,
                 LocalHeaderEmblem provides { _ -> InsideHeaderEmblem(n) },
+                LocalSubwindowEmblem provides SubwindowEmblem({ !talk || n.look == InsideLook.Face }) { InsideEmblem(n) },
             ) {
                 TimaTheme(colors = TimaColors.light) {
                     Box(Modifier.fillMaxSize().background(Tima.colors.surface)) {
@@ -70,7 +75,7 @@ class InsideHostTest {
                                 }
                             }),
                         )
-                        InsideHost(n, edges, sub = sub, onFold = { folded++ })
+                        InsideHost(n, edges, sub = sub, talk = talk, onFold = { folded++ })
                     }
                 }
             }
@@ -123,6 +128,30 @@ class InsideHostTest {
             assertEquals(1, folded)
         } finally {
             open.close()
+        }
+    }
+
+    @Test
+    fun телефон_настройки_и_только_аватар_эмблема_в_шапке_справа_а_карточки_нет() {
+        for ((look, talk) in listOf(InsideLook.Two to false, InsideLook.Face to true)) {
+            val closed = scene(360, 700, notice(open = false, look), sub = true, pinned = true, talk = talk)
+            try {
+                val dots = closed.ambers("inside-host-sub-$look")
+                assertTrue(dots.isNotEmpty() && dots.all { (x, y) -> x > 300 && y < 56 }, "вид $look, разговор $talk: не только в шапке справа")
+            } finally {
+                closed.close()
+            }
+            folded = 0
+            val open = scene(360, 700, notice(open = true, look), sub = true, pinned = true, talk = talk)
+            try {
+                open.ambers("inside-host-sub-open-$look")
+                open.sendPointerEvent(PointerEventType.Press, Offset(180f, 600f))
+                open.sendPointerEvent(PointerEventType.Release, Offset(180f, 600f))
+                open.render(48_000_000)
+                assertEquals(1, folded, "раскрытый список — из-под шапки, нажатие мимо сворачивает")
+            } finally {
+                open.close()
+            }
         }
     }
 

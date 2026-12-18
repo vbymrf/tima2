@@ -1,5 +1,20 @@
 package io.tima.core.ui
 
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +32,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -142,32 +161,114 @@ fun WindowHeader(
  * не ниже `sz5`: мельче — уже не заголовок.
  */
 @Composable
-private fun HeaderTitle(title: String) {
-    val colors = Tima.colors
-    val scale = LocalTextScale.current
-    val largest = TimaType.sz3 * scale
-    if (title.trim().contains(' ')) {
-        Caption(title, fontSize = TimaType.sz3, weight = FontWeight.ExtraBold, maxLines = 2)
-    } else {
-        BasicText(
-            text = title,
-            style = TextStyle(
-                color = colors.text,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = LocalFontFamily.current,
-            ),
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(
-                minFontSize = TimaType.sz5,
-                maxFontSize = largest,
-                stepSize = STEP,
-            ),
-        )
-    }
+private fun HeaderTitle(title: String, beside: Dp) {
+    val fit = TextAutoSize.StepBased(minFontSize = TimaType.sz5, maxFontSize = TimaType.sz3 * LocalTextScale.current, stepSize = STEP)
+    val words = title.trim().contains(' ')
+    if (beside == 0.dp) return TitleText(title, words, fit, TextOverflow.Clip)
+    val same = remember { SameSize() }
+    Layout(
+        content = {
+            Box(Modifier.clearAndSetSemantics { }) { TitleText(title, words, fit, TextOverflow.Clip) { same.size = it.layoutInput.style.fontSize } }
+            TitleText(title, words, same, TextOverflow.Ellipsis)
+        },
+        measurePolicy = remember(beside, words) { ShorterInPlace(beside, words) },
+    )
 }
+
+@Composable
+private fun TitleText(title: String, words: Boolean, fit: TextAutoSize, overflow: TextOverflow, onLayout: ((TextLayoutResult) -> Unit)? = null) = BasicText(
+    text = title,
+    style = TextStyle(
+        color = Tima.colors.text,
+        fontSize = if (words) TimaType.sz3 * LocalTextScale.current else TextUnit.Unspecified,
+        fontWeight = FontWeight.ExtraBold,
+        fontFamily = LocalFontFamily.current,
+    ),
+    maxLines = if (words) 2 else 1,
+    overflow = overflow,
+    autoSize = if (words) null else fit,
+    onTextLayout = onLayout,
+)
 
 /** Шаг подбора кегля: мельче точки разница не видна, а проб становится втрое больше. */
 private val STEP = 1.sp
+
+/**
+ * Кегль полного названия — укороченному: рядом с эмблемой слово кончается многоточием, а не мельчает. Полное меряется первым
+ * ([ShorterInPlace]), поэтому кегль к этому мигу известен.
+ */
+private class SameSize : TextAutoSize {
+    var size: TextUnit = TimaType.sz3
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit = size
+    override fun equals(other: Any?) = this === other
+    override fun hashCode() = 0
+}
+
+/**
+ * Укороченное название точно на месте полного: первое — как было бы без эмблемы — только меряется, второе рисуется на его
+ * строке. Поэтому от прихода сообщения ни высота шапки, ни строка названия не сдвигаются, сколько бы строк в нём ни было.
+ */
+private class ShorterInPlace(private val extra: Dp, private val words: Boolean) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val full = measurables[0].measure(if (loose.hasBoundedWidth) loose.copy(maxWidth = loose.maxWidth + extra.roundToPx()) else loose)
+        // Не больше строк, чем в полном: лишняя не влезет по высоте и станет многоточием.
+        val short = measurables[1].measure(if (words) loose.copy(maxHeight = full.height) else loose)
+        return layout(short.width, full.height) { short.place(0, full[FirstBaseline] - short[FirstBaseline]) }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = measurables[0].minIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = measurables[0].maxIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = measurables[0].minIntrinsicHeight(width)
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = measurables[0].maxIntrinsicHeight(width)
+}
+
+/**
+ * Название подокна и, когда есть что показать, эмблема уведомлений справа от него (заказчик 2026-12-18: «встраивается на место
+ * названия, укорачивая сам текст, без изменения размера и сдвига шапки, перед текущими кнопками»).
+ *
+ * Место эмблемы отнимается у названия и ни у кого больше: наружу блок отвечает размерами одного названия, поэтому ни высота
+ * шапки, ни кнопки, ни перенос правого блока на вторую строку от прихода сообщения не меняются.
+ */
+@Composable
+private fun TitleAndEmblem(key: Any, modifier: Modifier, title: @Composable (beside: Dp) -> Unit) {
+    val emblem = LocalSubwindowEmblem.current
+    val edges = LocalHeaderEdges.current
+    val shown by remember(emblem, edges, key) { derivedStateOf { emblem != null && emblem.shown() && edges?.shows(key) != false } }
+    Layout(
+        content = {
+            title(if (shown) EMBLEM + EMBLEM_AWAY else 0.dp)
+            if (shown) Box(Modifier.size(EMBLEM), contentAlignment = Alignment.Center) { emblem?.draw?.invoke() }
+        },
+        modifier = modifier,
+        measurePolicy = TitleFirst,
+    )
+}
+
+private object TitleFirst : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val emblem = measurables.getOrNull(1)?.measure(Constraints())
+        if (emblem == null) {
+            val title = measurables[0].measure(constraints)
+            return layout(title.width, title.height) { title.place(0, 0) }
+        }
+        val width = (constraints.maxWidth - emblem.width - EMBLEM_AWAY.roundToPx()).coerceAtLeast(0)
+        val title = measurables[0].measure(constraints.copy(minWidth = width, maxWidth = width))
+        return layout(constraints.maxWidth, title.height) {
+            title.place(0, 0)
+            emblem.place(constraints.maxWidth - emblem.width, (title.height - emblem.height) / 2)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = measurables[0].minIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = measurables[0].maxIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = measurables[0].minIntrinsicHeight(width)
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = measurables[0].maxIntrinsicHeight(width)
+}
+
+/** Эмблема ростом с кнопку шапки: выше строки она не станет. */
+private val EMBLEM = 36.dp
+private val EMBLEM_AWAY = TimaSpacing.about2
 
 /**
  * Шапка подокна: полоса без плашки.
@@ -214,6 +315,7 @@ fun SubwindowHeader(
     onPerson: (() -> Unit)? = null,
 ) {
     val colors = Tima.colors
+    val key = remember { Any() }
     ProvidePlace(TextPlace.HEADERS) {
     // FlowRow, а не Row: если содержимое шапки в строку не влезает, правый блок уходит на
     // ВТОРУЮ строку, а имя занимает первую целиком. Так в макете — у зоны 1 стоит
@@ -225,7 +327,7 @@ fun SubwindowHeader(
     // он то, ради чего шапка и нужна.
     FlowRow(
         modifier = modifier
-            .headerEdge()
+            .headerEdge(key = key)
             .fillMaxWidth()
             .background(colors.functional)
             .bottomLine(colors.line)
@@ -257,19 +359,18 @@ fun SubwindowHeader(
                 modifier = if (onPerson != null) Modifier.clickable(onClick = onPerson) else Modifier,
             )
         }
-        androidx.compose.foundation.layout.Column(
-            modifier = Modifier
-                .weight(1f)
-                .widthIn(min = TITLE_MIN)
-                .then(if (onPerson != null) Modifier.testTag(HEADER_TITLE_TAG).clickable(onClick = onPerson) else Modifier),
-        ) {
+        TitleAndEmblem(key, Modifier.weight(1f).widthIn(min = TITLE_MIN)) { beside ->
+            androidx.compose.foundation.layout.Column(
+                if (onPerson != null) Modifier.testTag(HEADER_TITLE_TAG).clickable(onClick = onPerson) else Modifier,
+            ) {
             // Многословный заголовок переносится, однословный ужимается по ширине:
             // на плашке одно слово перенести некуда, а обрезать его нельзя — от него
             // и зависит, понял ли человек, где он (решение заказчика 2026-09-16).
-            HeaderTitle(title)
+            HeaderTitle(title, beside)
             subcaption?.let { Secondary(it, lineOne = true) }
             // Подпись шапки — одна строка: шапка не растёт от длинного имени.
             caption?.let { Tertiary(it, lineOne = true) }
+            }
         }
         right?.invoke()
         onMore?.let { IconButton(glyph = "•••", onClick = it, modifier = Modifier.testTag(HEADER_MORE_TAG)) }

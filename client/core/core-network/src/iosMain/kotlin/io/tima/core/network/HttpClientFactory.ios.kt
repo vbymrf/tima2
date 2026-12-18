@@ -12,3 +12,5 @@ actual fun httpEngine(): HttpClientEngineFactory<*> = Darwin
 
 /** Darwin интервал плагина исполняет сам Ktor — отдельной настройки движку не нужно. */
 actual fun channelEngine(tuning: TransportTuning, pingMs: Long): HttpClientEngineFactory<*> = Darwin
+
+actual fun filesEngine(): HttpClientEngineFactory<*> = Darwin

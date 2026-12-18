@@ -3,6 +3,7 @@ package io.tima.shared
 import io.tima.core.database.TimaDatabase
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
+import io.tima.core.network.LinkVoice
 import io.tima.core.diag.ProcessLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,9 +93,6 @@ object ChannelHost {
             assembled.notices.windowFront = windowInFront
             Journal.note(LogCode.NET_CHANNEL, "канал взят процессом, а не окном")
             job = scope.launch {
-                // Перекличку берём из настройки до подъёма канала: держать его может и служба
-                // без окна, и тогда больше прочесть настройку некому (заказчик 2026-10-06).
-                runCatching { ChannelEconomy.apply(assembled.environment.settings.all().first()) }
                 assembled.receiver.hold()
             }
         }
@@ -111,16 +109,8 @@ object ChannelHost {
         heldDevice = null
     }
 
-    /**
-     * Поднять канал заново — после смены переклички (экономичный режим, заказчик 2026-10-06):
-     * интервал задаётся при подъёме, и без перезапуска новый вступил бы в силу лишь при обрыве.
-     */
-    fun restart(): Unit = lock.hold {
-        val assembled = heldDevice?.let { assemblies[it] } ?: return@hold
-        job?.cancel()
-        job = scope.launch { assembled.receiver.hold() }
-        Journal.note(LogCode.NET_CHANNEL, "канал поднят заново — сменилась перекличка", "перекличка" to "${io.tima.core.network.ChannelPing.intervalMs() / 1000} с")
-    }
+    /** Когда какое соединение слышало сервер — строкой для отчёта о проблеме; `null` — канала никто не держит. */
+    fun linksHeard(): String? = lock.hold { heldDevice?.let { assemblies[it]?.network } }?.links?.lastHeard()?.let(::linksLine)
 
     /** Держится ли канал прямо сейчас. Нужно службе: без сборки ей держать нечего. */
     fun holding(): Boolean = lock.hold { job?.isActive == true }
@@ -141,7 +131,9 @@ object ChannelHost {
         windowUp = visible
         notices()?.windowVisible(visible)
         lock.hold { heldDevice?.let { assemblies[it]?.liveStates } }?.visible(visible)
-        if (visible) lock.hold { heldDevice?.let { assemblies[it]?.receiver } }?.returned()
+        // Отчёт CLLY 2026-12-17: человек открыл приложение посреди входящего, а телефон не зазвонил — о смерти канала он
+        // узнал через четверть часа. Теперь возврат на экран канал проверяет сразу, а паузу между подъёмами обрывает.
+        if (visible) lock.hold { heldDevice?.let { assemblies[it]?.network } }?.links?.returned()
     }
 
     /** На экране ли окно прямо сейчас — для состава, который соберётся позже: служба поднимает канал и без окна. */
@@ -167,4 +159,15 @@ object ChannelHost {
         val network = lock.hold { heldDevice?.let { assemblies[it]?.network } } ?: return
         scope.launch { network.calls.end(callId) }
     }
+}
+
+/** «сервер слышали: канал 3 с назад, запрос 1 мин назад, файл —» — для отчёта, по-русски всегда: его читает чинящий. */
+internal fun linksLine(heard: io.tima.core.network.LinkHeard): String {
+    fun ago(ms: Long): String = when {
+        ms < 60_000 -> "${ms / 1000} с назад"
+        ms < 3_600_000 -> "${ms / 60_000} мин назад"
+        else -> "${ms / 3_600_000} ч ${ms / 60_000 % 60} мин назад"
+    }
+    val others = listOf(LinkVoice.Reply, LinkVoice.File, LinkVoice.Call).map { v -> v.word + " " + (heard.others[v]?.let(::ago) ?: "—") }
+    return "сервер слышали: " + (listOf("канал " + (heard.channelMs?.let(::ago) ?: "ЗАКРЫТ")) + others).joinToString(", ")
 }

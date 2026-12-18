@@ -11,6 +11,7 @@ import io.tima.core.media.Media
 import io.tima.core.media.MediaFailure
 import io.tima.core.media.timaSketch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.getAndUpdate
 
 /**
@@ -28,6 +29,15 @@ import kotlinx.coroutines.flow.getAndUpdate
 class PictureSource {
     /** Медиа-хранилище текущей сессии; `null` — сессии нет, картинки не грузятся. */
     var media: Media? = null
+
+    /** Соединения этой сессии: поднялась связь — не загрузившиеся картинки берутся снова ([back]). */
+    var links: io.tima.core.network.LinkWatch?
+        get() = watched.value
+        set(value) { watched.value = value }
+    private val watched = MutableStateFlow<io.tima.core.network.LinkWatch?>(null)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val back: kotlinx.coroutines.flow.Flow<Unit> = watched.flatMapLatest { it?.alive ?: kotlinx.coroutines.flow.emptyFlow() }
 
     /** Своя папка аккаунта: закрытые байты фото вне пузыря; `null` — смотреть не во что. */
     var local: ((String) -> ByteArray?)? = null

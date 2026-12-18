@@ -522,38 +522,21 @@ internal fun Settings(
                     val saved by deviceSettings.all().collectAsState(emptyMap())
                     val s = InsideKeys.settings(saved)
                     io.tima.feature.shell.InsideRow(
-                        on = s.on, twoLines = s.twoLines, showText = s.showText, replies = s.replies, groups = s.groups, hold = s.hold,
+                        on = s.on, look = io.tima.feature.shell.InsideLook.valueOf(s.look.name), showText = s.showText, replies = s.replies, groups = s.groups, hold = s.hold,
                         after = io.tima.feature.shell.InsideAfter.valueOf(s.after.name),
                     ) { r ->
                         Journal.note(
-                            LogCode.NOTICE, "настройка: внутри приложения", "показывать" to r.on, "строк" to if (r.twoLines) 2 else 1,
+                            LogCode.NOTICE, "настройка: внутри приложения", "показывать" to r.on, "вид" to r.look.name,
                             "текст" to r.showText, "ответы" to r.replies, "группы" to r.groups, "только крестиком" to r.hold, "после закрытия" to r.after.name,
                         )
                         scope.launch {
                             deviceSettings.put(InsideKeys.ON, if (r.on) "1" else "0")
-                            deviceSettings.put(InsideKeys.LINES, if (r.twoLines) "2" else "1")
+                            deviceSettings.put(InsideKeys.LOOK, io.tima.domain.chat.InAppLook.valueOf(r.look.name).wire)
                             deviceSettings.put(InsideKeys.TEXT, if (r.showText) "1" else "0")
                             deviceSettings.put(InsideKeys.REPLIES, if (r.replies) "1" else "0")
                             deviceSettings.put(InsideKeys.GROUPS, if (r.groups) "1" else "0")
                             deviceSettings.put(InsideKeys.HOLD, if (r.hold) "1" else "0")
                             deviceSettings.put(InsideKeys.AFTER, io.tima.domain.chat.InAppAfter.valueOf(r.after.name).wire)
-                        }
-                    }
-                },
-                // Экономичный режим канала (заказчик 2026-10-06): настройка устройства; смена —
-                // сразу в канал, канал поднимается заново с новой перекличкой.
-                economy = run {
-                    val saved by deviceSettings.all().collectAsState(emptyMap())
-                    val e = ChannelEconomy.read(saved)
-                    io.tima.feature.shell.EconomyRow(
-                        on = e.on, seconds = e.seconds,
-                        min = ChannelEconomy.MIN_SECONDS, max = ChannelEconomy.MAX_SECONDS, step = ChannelEconomy.STEP_SECONDS,
-                    ) { r ->
-                        scope.launch {
-                            deviceSettings.put(ChannelEconomy.KEY_ON, if (r.on) "1" else "0")
-                            deviceSettings.put(ChannelEconomy.KEY_SECONDS, r.seconds.toString())
-                            ChannelEconomy.apply(deviceSettings.all().first())
-                            ChannelHost.restart()
                         }
                     }
                 },

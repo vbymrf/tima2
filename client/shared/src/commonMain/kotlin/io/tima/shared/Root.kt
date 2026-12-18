@@ -491,6 +491,7 @@ fun Root(
           LocalStripLook provides appearance.strips,
           io.tima.core.ui.LocalSketch provides sketch,
           LocalPictureSource provides pictureSource,
+          io.tima.core.ui.LocalLinkBack provides pictureSource.back,
           io.tima.feature.chat.LocalMediaActions provides mediaActions,
           io.tima.core.ui.LocalScreenHold provides screenHold,
       ) {
@@ -1315,6 +1316,7 @@ private fun App(
     }
     SideEffect {
         pictureSource?.media = network.media
+        pictureSource?.links = network.links
         // Своя папка — первой (Решения §6): фото вне пузыря у почтальона живёт недолго.
         pictureSource?.local = { id -> assembled.receiver.postman.local(id) }
         pictureSource?.keep = { id, sealed -> assembled.receiver.postman.keepSeen(id, sealed) }
@@ -1679,8 +1681,10 @@ private fun App(
     // Отключённое окно (Медиа, 2026-10-08) могло остаться открытым с прошлого запуска — в нём
     // не задерживаемся: ни свайпом, ни переключателем оттуда не уйти в понятное место.
     LaunchedEffect(window) { if (window in Window.OFF) window = Window.Phone }
+    // Отчёт 3TFA, 2026-12-07: окно ПК в трее не перерисовывается, и звонок, начавшийся и принятый на телефоне, пока оно
+    // спрятано, для эффекта по ключу не случался вовсе — через час окно открылось на «Принять или отклонить».
+    LaunchedEffect(navigator, callHost) { leaveEndedCall(navigator) { callHost.active } }
     LaunchedEffect(callHost.active) {
-        if (!callHost.active && window == Window.Call) navigator.leaveCall()
         // Разговор кончился — за строкой о нём идём сейчас, а не при следующем заходе
         // во вкладку. На журнал смотрят СРАЗУ после звонка, и строка, появляющаяся
         // через минуту, читается как потеря.
@@ -3561,6 +3565,8 @@ private fun App(
     }
     // Звонок начался — звук в сообщениях на паузу; после звонка он на паузе и остаётся (ПЛАН-(ВО) Р12).
     LaunchedEffect(callHost.active) { if (callHost.active) audioHubHere?.stop() }
+    // Разговор соединился — сеть есть: стоящий канал событий поднимается по его слову (ПЛАН-(СВ) §2).
+    LaunchedEffect(callHost.state.stage) { if (callHost.state.stage == CallStage.Connected) network.links.heard(io.tima.core.network.LinkVoice.Call) }
     // «Увеличение изображения» (ПЛАН-(ЗН) ЗН8, заказчик 2026-11-10): с начала разговора на двоих, только передняя
     // камера; сменили на заднюю — весь кадр, вернули переднюю — снова увеличение. Уходит собеседнику.
     val zoomPreset = callLook?.preset
@@ -3613,6 +3619,7 @@ private fun App(
     val headerEdges = remember { io.tima.core.ui.HeaderEdges() }
     val insideNow = remember { InsideNow() }
     val insideEmblem = rememberInsideEmblem(insideNow)
+    val insideSubEmblem = rememberInsideSubEmblem(insideNow) { navigator.where }
     val screenHold = io.tima.core.ui.LocalScreenHold.current
     val openInside: (io.tima.domain.chat.InAppNotice) -> Unit = { n ->
         Journal.note(LogCode.NAV, "внутри приложения: открыто", "вид" to n.kind.name)
@@ -3795,6 +3802,7 @@ private fun App(
         LocalSeenAfterMs provides seenAfter,
         io.tima.core.ui.LocalHeaderEdges provides headerEdges,
         io.tima.core.ui.LocalHeaderEmblem provides insideEmblem,
+        io.tima.core.ui.LocalSubwindowEmblem provides insideSubEmblem,
         LocalActiveCall provides activeCall.takeIf { callHost.active && window != Window.Call },
         // Панель перехода (ПЛАН-(ВО) ВО2): показана по умолчанию (Р2); скрыта настройкой — пузыри в шапке (ВО3).
         // Подсказка к панели — пока не закрыли (ВО8): «Понятно» и «Настройки» помечают её показанной.
@@ -6446,6 +6454,7 @@ private fun App(
                                 // Фон как есть сейчас (ВЗ0в): уведомления, канал «Звонки»,
                                 // экономия батареи, сколько живёт служба канала.
                                 permissions = io.tima.core.notify.BackgroundWatch.describe(),
+                                links = ChannelHost.linksHeard().orEmpty(),
                                 sessionFor = startedWords(),
                                 events = EventQueue.describe(
                                     presence = eventPresence,
@@ -7401,7 +7410,7 @@ private fun App(
         now = insideNow,
         settings = environment.settings,
         place = insidePlace(window, where),
-        entity = insideEntity(where),
+        talk = insideTalk(where),
         move = { navigator.lastMove },
         covered = { !looking || innerPopups.top != null || screenHold?.held == true },
         cards = people.cards,

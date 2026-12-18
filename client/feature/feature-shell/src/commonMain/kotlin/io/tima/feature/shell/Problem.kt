@@ -145,11 +145,17 @@ data class Snapshot(
      * «показали и спрятали».
      */
     val events: String = "",
+    /**
+     * Когда какое соединение слышало сервер (ПЛАН-(СВ) §5) — строкой целиком. «Служба канала жива» говорит о службе, а не о связи: 2026-12-17 она
+     * была жива 95 часов при канале, мёртвом с ночи.
+     */
+    val links: String = "",
 ) {
     fun lines(): List<String> = buildList {
         if (auth.isNotBlank()) add("вход: $auth")
         add("очередь: " + if (queued == 0) "пусто" else "$queued не отправлено")
         if (permissions.isNotBlank()) add("разрешения: $permissions")
+        if (links.isNotBlank()) add(links)
         if (sessionFor.isNotBlank()) add("сеанс: $sessionFor")
         if (events.isNotBlank()) add("события: $events")
     }

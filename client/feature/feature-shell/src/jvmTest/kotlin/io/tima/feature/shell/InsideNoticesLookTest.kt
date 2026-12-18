@@ -54,7 +54,7 @@ class InsideNoticesLookTest {
     )
 
     private fun notice(count: Int, open: Boolean = false, two: Boolean = true) = InsideNotice(
-        items = (1..count).map { item(it, InsideSign.entries[it % InsideSign.entries.size]) }, oneFace = false, open = open, twoLines = two, spinning = false,
+        items = (1..count).map { item(it, InsideSign.entries[it % InsideSign.entries.size]) }, oneFace = false, open = open, look = if (two) InsideLook.Two else InsideLook.One, spinning = false,
         onToggle = { toggled++ }, onClose = { closed++ }, onOpen = { opened += it },
     )
 
@@ -132,7 +132,7 @@ class InsideNoticesLookTest {
     @Test
     fun настройка_групп_стоит_под_ответами() {
         val s = scene {
-            NotificationsScreen(inside = InsideRow(on = true, twoLines = true, showText = true, replies = false, groups = true, hold = true, after = InsideAfter.Ten) {})
+            NotificationsScreen(inside = InsideRow(on = true, look = InsideLook.Two, showText = true, replies = false, groups = true, hold = true, after = InsideAfter.Ten) {})
         }
         try {
             val shot = s.shot("notices-groups")

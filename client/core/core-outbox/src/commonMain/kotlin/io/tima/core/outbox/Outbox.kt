@@ -177,7 +177,12 @@ sealed interface SendOutcome {
      *   в разных местах. Первый же прогон по стенду после её появления показал, что
      *   выяснять причину нечем — потому она и появилась.
      */
-    data class Retry(val afterMs: Long = 0, val reason: String = "") : SendOutcome
+    data class Retry(
+        val afterMs: Long = 0,
+        val reason: String = "",
+        /** Не дошли до сервера — а не он отказал: такое ожидание обрывает [Outbox.networkBack]. */
+        val network: Boolean = false,
+    ) : SendOutcome
 
     /**
      * Отказ по сути: подпись не сходится, конверт не проходит проверку сервера.
@@ -521,6 +526,7 @@ class Outbox(
         if (entry.state != OutboxState.SENDING) {
             return false
         }
+        if (outcome is SendOutcome.Retry && outcome.network) waitingForNetwork += dedupKey else waitingForNetwork -= dedupKey
         val updated = when (outcome) {
             is SendOutcome.Accepted -> {
                 sealedEnvelopes.remove(dedupKey)
@@ -569,6 +575,27 @@ class Outbox(
         discardSealed(chatId)
         cachedEpochs[chatId] = newEpochKeyId
     }
+
+    /**
+     * Сервер снова слышит (ПЛАН-(СВ) §2): кто ждал после отказа **сети**, идёт сейчас, а не по сроку — срок бывает две минуты, и
+     * отмерен он, когда связи не было. Отказ самого сервера ждёт, как ждал: он просил подождать не зря.
+     *
+     * @return сколько сообщений поднято.
+     */
+    fun networkBack(): Int {
+        val waiting = waitingForNetwork
+        if (waiting.isEmpty()) return 0
+        waitingForNetwork = emptySet()
+        val at = nowMs()
+        val ready = store.pending().filter { it.dedupKey in waiting && it.state == OutboxState.QUEUED && it.nextAttemptAtMs > at }
+        for (entry in ready) store.update(entry.copy(nextAttemptAtMs = at))
+        if (ready.isNotEmpty()) _changes.tryEmit(Unit)
+        return ready.size
+    }
+
+    /** Кто ждёт срока после отказа сети. В памяти: после перезапуска очередь проходит сама. */
+    @kotlin.concurrent.Volatile
+    private var waitingForNetwork: Set<String> = emptySet()
 
     /** Незавершённое: что человек видит как «в очереди» и «отправляется». */
     fun pending(): List<OutboxEntry> = store.pending()

@@ -677,3 +677,11 @@ internal object NavStore {
         }
     }
 }
+
+/**
+ * Звонка нет, а открыто его окно — уйти туда, откуда пришли. Следит за состоянием, а не за перерисовкой: спрятанное в трей окно
+ * ПК не перерисовывается, а звонки в нём начинаются и кончаются.
+ */
+internal suspend fun leaveEndedCall(navigator: Navigator, active: () -> Boolean) {
+    androidx.compose.runtime.snapshotFlow { !active() && navigator.window == Window.Call }.collect { if (it) navigator.leaveCall() }
+}

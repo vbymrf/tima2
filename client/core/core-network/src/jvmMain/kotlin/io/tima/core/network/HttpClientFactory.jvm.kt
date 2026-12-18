@@ -4,7 +4,10 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.engine.okhttp.OkHttpConfig
+import java.net.InetAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 import okhttp3.OkHttpClient
 
 /**
@@ -12,6 +15,25 @@ import okhttp3.OkHttpClient
  * стоило дороже, чем экономия на зависимости.
  */
 actual fun httpEngine(): HttpClientEngineFactory<*> = OkHttp
+
+actual fun filesEngine(): HttpClientEngineFactory<*> =
+    object : HttpClientEngineFactory<OkHttpConfig> {
+        override fun create(block: OkHttpConfig.() -> Unit): HttpClientEngine = OkHttp.create {
+            block()
+            config { socketFactory(SmallSendBuffer) }
+        }
+    }
+
+/** 256 КБ: на 50 мс до сервера это ещё 40 Мбит/с, а на 64 кбит/с буфер уходит за полминуты. */
+private object SmallSendBuffer : SocketFactory() {
+    private const val BYTES = 256 * 1024
+    private fun Socket.small() = apply { sendBufferSize = BYTES }
+    override fun createSocket(): Socket = Socket().small()
+    override fun createSocket(host: String, port: Int): Socket = Socket(host, port).small()
+    override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int): Socket = Socket(host, port, local, localPort).small()
+    override fun createSocket(host: InetAddress, port: Int): Socket = Socket(host, port).small()
+    override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket = Socket(host, port, local, localPort).small()
+}
 
 actual fun channelEngine(tuning: TransportTuning, pingMs: Long): HttpClientEngineFactory<*> =
     object : HttpClientEngineFactory<OkHttpConfig> {

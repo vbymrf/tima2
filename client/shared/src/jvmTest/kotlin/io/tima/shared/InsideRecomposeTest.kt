@@ -22,6 +22,10 @@ import io.tima.core.ui.WindowHeader
 import io.tima.domain.chat.InAppMove
 import io.tima.domain.chat.InAppNotices
 import io.tima.domain.chat.Settings
+import io.tima.feature.shell.InsideItem
+import io.tima.feature.shell.InsideLook
+import io.tima.feature.shell.InsideNotice
+import io.tima.feature.shell.InsideSign
 import io.tima.feature.shell.Window
 import io.tima.testui.ReferenceFont
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +54,34 @@ class InsideRecomposeTest {
     }
 
     private var clock = 0L
+    @Test
+    fun войдя_в_чат_шапка_сразу_без_эмблемы_а_в_настройках_сразу_с_ней() {
+        var where: Where by mutableStateOf(Where.Settings())
+        now.notice = InsideNotice(
+            listOf(InsideItem("k", InsideSign.Letter, "Аня", "Привет", "А")), oneFace = false, open = false, look = InsideLook.Two, spinning = false,
+            onToggle = {}, onClose = {}, onOpen = {},
+        )
+        var emblem: io.tima.core.ui.SubwindowEmblem? = null
+        val scene = ImageComposeScene(width = 10, height = 10, density = Density(1f)) { emblem = rememberInsideSubEmblem(now) { where } }
+        try {
+            scene.frames(1)
+            val shown = { assertNotNull(emblem).shown() }
+            assertEquals(true, shown())
+            // Не дожидаясь кадра: отвечает то место, куда уже перешли.
+            where = Where.Chat("c", null)
+            assertEquals(false, shown(), "в чате — карточка")
+            where = Where.Showcase("group", "g", "Г")
+            assertEquals(true, shown())
+            where = Where.Chat("c", null)
+            now.notice = now.notice?.let { InsideNotice(it.items, false, false, InsideLook.Face, false, {}, {}, {}) }
+            assertEquals(true, shown(), "вид «Только аватар» — и в чате в шапке")
+            now.notice = null
+            assertEquals(false, shown())
+        } finally {
+            scene.close()
+        }
+    }
+
     private fun ImageComposeScene.frames(n: Int = 6) = repeat(n) {
         clock += 16_000_000
         render(clock)
@@ -71,7 +103,7 @@ class InsideRecomposeTest {
                         WindowHeader(current.name, logo = "Т")
                         SideEffect { headers++ }
                         InsideLayer(
-                            inside = inside, now = now, settings = settings, place = insidePlace(current, Where.Nothing), entity = false, move = { InAppMove.Other },
+                            inside = inside, now = now, settings = settings, place = insidePlace(current, Where.Nothing), talk = false, move = { InAppMove.Other },
                             covered = { false }, cards = remember { MutableStateFlow(emptyMap<String, Any>()) }, want = {}, picture = { null },
                             edges = edges, sub = false, onOpen = {},
                         )

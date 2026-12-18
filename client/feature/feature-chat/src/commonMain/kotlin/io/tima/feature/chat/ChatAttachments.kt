@@ -81,13 +81,19 @@ internal class ChatAttachments(
     /** Отказ вложению — журналу (FILE-SEND): причина словом кода, без имени файла. */
     var log: ((reason: String) -> Unit)? = null
 
-    private fun attachResult(result: AttachResult, warn: String? = null) {
+    /** [again] — отправить то же ещё раз: байты выбранного живут до закрытия полосы, выбирать заново не надо. */
+    private fun attachResult(result: AttachResult, warn: String? = null, again: (() -> Unit)? = null) {
         when (result) {
             AttachResult.TooMany -> log?.invoke("too_many")
             is AttachResult.Refused -> log?.invoke(result.reason)
+            AttachResult.Offline -> log?.invoke("offline")
             else -> Unit
         }
         val w = words().chat
+        if (result == AttachResult.Offline && again != null) {
+            _state.value = _state.value.copy(notice = ChatNotice.Again(w.sendFailed, again))
+            return
+        }
         val said = when (result) {
             is AttachResult.Queued -> warn
             AttachResult.Offline -> w.sendFailed
@@ -98,7 +104,7 @@ internal class ChatAttachments(
     }
 
     /** Фото: 1280 готовится здесь же, на фоне (ПЛАН-(ПФ) ПФ3); превью в теле нет (ADR-0052). */
-    fun sendPhotos(images: List<Pair<ByteArray, String>>) {
+    fun sendPhotos(images: List<Pair<ByteArray, String>>, level: Int = _state.value.level) {
         val port = attach ?: return
         _state.value = _state.value.copy(notice = ChatNotice.Said(words().chat.sending))
         scope.launch {
@@ -113,9 +119,9 @@ internal class ChatAttachments(
                 val photos = images.mapNotNull { (bytes, _) ->
                     PhotoPrep.prepare(bytes, side = rules.photoSide)?.let { SendAttachments.Photo(it.full, it.width, it.height) }
                 }
-                port.photos(chatId, _state.value.level, peerId, photos)
+                port.photos(chatId, level, peerId, photos)
             }
-            attachResult(result)
+            attachResult(result) { sendPhotos(images, level) }
         }
     }
 
@@ -123,7 +129,7 @@ internal class ChatAttachments(
      * Одно фото после редактора (ADR-0052, заказчик 2026-10-22): [make] сводит слои на исходнике и
      * уменьшает до стороны из правил сервера — её он и получает. `null` — свести не вышло.
      */
-    fun sendPhotoMade(make: suspend (side: Int) -> PhotoPrep.Prepared?) {
+    fun sendPhotoMade(level: Int = _state.value.level, make: suspend (side: Int) -> PhotoPrep.Prepared?) {
         val port = attach ?: return
         _state.value = _state.value.copy(notice = ChatNotice.Said(words().chat.sending))
         scope.launch {
@@ -134,14 +140,14 @@ internal class ChatAttachments(
                 return@launch
             }
             val result = withContext(io) {
-                port.photos(chatId, _state.value.level, peerId, listOf(SendAttachments.Photo(ready.full, ready.width, ready.height)))
+                port.photos(chatId, level, peerId, listOf(SendAttachments.Photo(ready.full, ready.width, ready.height)))
             }
-            attachResult(result)
+            attachResult(result) { sendPhotoMade(level) { ready } }
         }
     }
 
     /** Файл почтальоном (личная переписка): запреты и предупреждения — по имени (Решения §6). */
-    fun sendFile(bytes: ByteArray, mime: String, name: String) {
+    fun sendFile(bytes: ByteArray, mime: String, name: String, level: Int = _state.value.level) {
         val port = attach ?: return
         val peer = peerId ?: return
         if (FileRules.forbidden(name)) {
@@ -151,8 +157,8 @@ internal class ChatAttachments(
         _state.value = _state.value.copy(notice = ChatNotice.Said(words().chat.sending))
         val warn = if (FileRules.warned(name)) words().chat.fileRefused("archive") else null
         scope.launch {
-            val result = withContext(io) { port.file(chatId, _state.value.level, peer, selfChat, bytes, mime, name) }
-            attachResult(result, warn)
+            val result = withContext(io) { port.file(chatId, level, peer, selfChat, bytes, mime, name) }
+            attachResult(result, warn) { sendFile(bytes, mime, name, level) }
         }
     }
 
@@ -160,14 +166,14 @@ internal class ChatAttachments(
      * Голосовое (ПЛАН-(ВМ) ВМ3): в личной — файл на срок для собеседника, в группе — для её
      * участников ([chatId] — номер группы). В канале голосовых нет (Р19): экран кнопки не даёт.
      */
-    fun sendVoice(ogg: ByteArray, durationMs: Long, wave: ByteArray) {
+    fun sendVoice(ogg: ByteArray, durationMs: Long, wave: ByteArray, level: Int = _state.value.level) {
         val port = attach ?: return
         _state.value = _state.value.copy(notice = ChatNotice.Said(words().chat.sending))
         scope.launch {
             val result = withContext(io) {
-                port.voice(chatId, _state.value.level, peerId, if (peerId == null) chatId else null, ogg, durationMs, wave)
+                port.voice(chatId, level, peerId, if (peerId == null) chatId else null, ogg, durationMs, wave)
             }
-            attachResult(result)
+            attachResult(result) { sendVoice(ogg, durationMs, wave, level) }
         }
     }
 

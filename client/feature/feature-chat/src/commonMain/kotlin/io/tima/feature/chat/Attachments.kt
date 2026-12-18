@@ -68,6 +68,10 @@ class AttachmentActions(
     val gone: (mediaId: String) -> Boolean = { false },
     /** Фото ждёт Wi-Fi: качать по мобильной сети выключено (заказчик 2026-10-22) — сказать на месте. */
     val waitsWifi: (mediaId: String) -> Boolean = { false },
+    /** Файл забирали, и не вышло — связь (ПЛАН-(СВ) §4): на месте «Не загрузилось · Повторить». `null` — не следят. */
+    val failed: ((mediaId: String) -> Boolean)? = null,
+    /** Забрать ещё раз — по этой кнопке. */
+    val again: (RichMedia) -> Unit = {},
     /** Проигрыватель голосовых — один на всё приложение (ПЛАН-(ВМ) §2.4); `null` — не играет. */
     val voice: VoiceHub? = null,
 )
@@ -148,6 +152,7 @@ private fun Thumb(m: RichMedia, modifier: Modifier, onLongClick: () -> Unit, onC
 @Composable
 private fun FileView(file: RichMedia) {
     val actions = LocalAttachmentActions.current
+    val failed = actions.failed?.invoke(file.mediaId) == true
     Row(
         Modifier.widthIn(max = 280.dp).background(Tima.colors.functional, RoundedCornerShape(10.dp))
             .clickable { actions.fileMenu?.invoke(file) ?: actions.saveFile(file) }.padding(10.dp).testTag("msg:file"),
@@ -157,12 +162,20 @@ private fun FileView(file: RichMedia) {
         Caption(fileGlyph(file.mime), fontSize = 26.sp)
         Column(Modifier.weight(1f, fill = false)) {
             Caption(file.name.ifBlank { file.mime }, fontSize = TimaType.sz4, weight = FontWeight.Bold, lineOne = true)
-            Tertiary(sizeText(file.size, Tima.words.chat.sizeUnits), lineOne = true)
+            Tertiary(if (failed) Tima.words.chat.notLoaded else sizeText(file.size, Tima.words.chat.sizeUnits), lineOne = true)
         }
+        if (failed) FileAgain { actions.again(file) }
         // Меню у файла — нажатием на него; без меню — «Сохранить как», как было.
         if (actions.fileMenu == null) Chip(Tima.words.chat.fileSaveAs, kind = ChipKind.Quiet, onClick = { actions.saveFile(file) })
     }
 }
+
+/** «Повторить» у файла или голосового, которое не загрузилось. */
+const val FILE_AGAIN_TAG = "msg:file.again"
+
+@Composable
+internal fun FileAgain(onClick: () -> Unit) =
+    Chip(Tima.words.chat.again, kind = ChipKind.Selected, onClick = onClick, modifier = Modifier.testTag(FILE_AGAIN_TAG))
 
 private fun fileGlyph(mime: String) = when {
     mime.startsWith("audio/") -> "🎵"

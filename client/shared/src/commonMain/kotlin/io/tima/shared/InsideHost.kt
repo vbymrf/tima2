@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
 import io.tima.core.ui.HeaderEdges
+import io.tima.core.ui.SubwindowEmblem
 import io.tima.core.ui.Tima
 import io.tima.core.ui.words
 import io.tima.core.words.Words
@@ -35,8 +36,10 @@ import io.tima.domain.chat.InAppSettings
 import io.tima.domain.chat.MediaSummary
 import io.tima.feature.shell.InsideCard
 import io.tima.feature.shell.InsideDrop
+import io.tima.feature.shell.InsideEmblem
 import io.tima.feature.shell.InsideHeaderEmblem
 import io.tima.feature.shell.InsideItem
+import io.tima.feature.shell.InsideLook
 import io.tima.feature.shell.InsideNotice
 import io.tima.feature.shell.InsideSign
 import kotlinx.coroutines.delay
@@ -52,6 +55,19 @@ import kotlin.math.roundToInt
  */
 internal class InsideNow {
     var notice by mutableStateOf<InsideNotice?>(null)
+}
+
+/**
+ * Эмблема справа в шапке подокна (заказчик 2026-12-18): в настройках, на страницах и во всех прочих подокнах — всегда, в
+ * разговорах — когда выбран вид «Только аватар». [where] читается здесь же, а не после перестройки: иначе, войдя в чат, шапка
+ * на кадр показала бы эмблему вместо карточки.
+ */
+@Composable
+internal fun rememberInsideSubEmblem(now: InsideNow, where: () -> Where): SubwindowEmblem = remember(now) {
+    SubwindowEmblem(
+        shown = { now.notice.let { it != null && (it.look == InsideLook.Face || !insideTalk(where())) } },
+        draw = { now.notice?.let { InsideEmblem(it) } },
+    )
 }
 
 /** Эмблема или логотип — решает внутри своей области. Один экземпляр на всё время: иначе шапки пересобирались бы зря. */
@@ -71,7 +87,7 @@ internal fun InsideLayer(
     now: InsideNow,
     settings: io.tima.domain.chat.Settings,
     place: Set<String>?,
-    entity: Boolean,
+    talk: Boolean,
     move: () -> InAppMove,
     covered: () -> Boolean,
     cards: StateFlow<Map<String, *>>,
@@ -84,20 +100,20 @@ internal fun InsideLayer(
     val look by remember(settings) { settings.all().map { InsideKeys.settings(it) }.distinctUntilChanged() }.collectAsState(InAppSettings())
     // Аватар приезжает вместе с карточкой человека — позже сообщения.
     val known by cards.collectAsState()
-    val notice = rememberInside(inside, look, place, entity, move, covered(), picture = { n -> known.size.let { picture(n) } }, onOpen = onOpen)
+    val notice = rememberInside(inside, look, place, talk, move, covered(), picture = { n -> known.size.let { picture(n) } }, onOpen = onOpen)
     SideEffect { if (now.notice !== notice) now.notice = notice }
     LaunchedEffect(notice?.items?.size) {
         inside.state.value.shown.map { it.notice.who }.filter { ':' !in it }.distinct().takeIf { it.isNotEmpty() }?.let(want)
     }
-    InsideHost(notice, edges, sub, onFold = { inside.fold() })
+    InsideHost(notice, edges, sub, talk, onFold = { inside.fold() })
 }
 
 /**
  * Уведомления внутри приложения на экране — ПЛАН-(ВУ) §3, §4: говорит правилам ([InAppNotices]), где человек и занят ли
  * экран, а из их состояния собирает то, что рисуют эмблема и карточка. Зовётся только из [InsideLayer].
  *
- * @param place ключи места ([insidePlace]); `null` — окно звонка, это не переход; @param entity переписка или сущность
- *   ([insideEntity]): вход в неё снимает показанное; @param move каким был последний переход.
+ * @param place ключи места ([insidePlace]); `null` — окно звонка, это не переход; @param talk разговор
+ *   ([insideTalk]): вход в него снимает показанное; @param move каким был последний переход.
  * @param busy экран занят: новое ждёт, показанное прячется и вернётся.
  * @return что рисовать; `null` — нечего.
  */
@@ -106,14 +122,14 @@ private fun rememberInside(
     inside: InAppNotices,
     look: InAppSettings,
     place: Set<String>?,
-    entity: Boolean,
+    talk: Boolean,
     move: () -> InAppMove,
     busy: Boolean,
     picture: (InAppNotice) -> String?,
     onOpen: (InAppNotice) -> Unit,
 ): InsideNotice? {
     val state by inside.state.collectAsState()
-    LaunchedEffect(inside, place) { if (place != null) inside.moved(place, move(), entity) }
+    LaunchedEffect(inside, place) { if (place != null) inside.moved(place, move(), talk) }
     LaunchedEffect(inside, busy) { inside.busy(busy) }
     // Ждущее — когда кончатся 10 секунд или освободится экран.
     LaunchedEffect(inside, state.waiting.isNotEmpty(), state.busy, state.banUntilMs) {
@@ -160,7 +176,7 @@ private fun rememberInside(
         },
         oneFace = state.onlyFrom != null,
         open = state.open,
-        twoLines = look.twoLines,
+        look = InsideLook.valueOf(look.look.name),
         spinning = spinning,
         onToggle = {
             Journal.note(LogCode.NOTICE, "внутри приложения", "итог" to if (state.open) "свёрнуто" else "раскрыто", "сколько" to here.size)
@@ -185,14 +201,15 @@ internal fun insideText(text: String?, words: Words): String? {
 }
 
 /**
- * Место карточки: под шапкой подокна и закреплённым ([sub]) — поверх содержимого, ленту не двигая; в основном окне —
- * только раскрытый список из-под шапки. Не выше половины экрана (решение 7). Нажатие мимо раскрытого — свернуть.
+ * Место карточки: в разговоре ([talk]) — под шапкой подокна и закреплённым, поверх содержимого, ленту не двигая; в основном
+ * окне, в настройках и прочих подокнах, а с видом «Только аватар» везде — эмблема в шапке и раскрытый список из-под неё. Не выше половины экрана (решение 7). Нажатие мимо раскрытого — свернуть.
  */
 @Composable
-internal fun InsideHost(n: InsideNotice?, edges: HeaderEdges, sub: Boolean, onFold: () -> Unit) {
+internal fun InsideHost(n: InsideNotice?, edges: HeaderEdges, sub: Boolean, talk: Boolean, onFold: () -> Unit) {
     var here by remember { mutableStateOf(Rect.Zero) }
     Box(Modifier.fillMaxSize().onGloballyPositioned { here = it.boundsInWindow() }) {
-        if (n == null || here.isEmpty || (!sub && !n.open)) return@Box
+        val card = sub && talk && n?.look != InsideLook.Face
+        if (n == null || here.isEmpty || (!card && !n.open)) return@Box
         // Подокно без своей шапки — под верхним краем.
         val rect = (if (sub) edges.sub else edges.window) ?: Rect(here.left, here.top, here.right, here.top)
         if (n.open) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onFold() } })
@@ -201,7 +218,7 @@ internal fun InsideHost(n: InsideNotice?, edges: HeaderEdges, sub: Boolean, onFo
                 .offset { IntOffset((rect.left - here.left).roundToInt() + SIDE.roundToPx(), (rect.bottom - here.top).roundToInt() + GAP.roundToPx()) }
                 .width(rect.width.toDp() - SIDE * 2)
             val half = here.height.toDp() / 2
-            if (sub) InsideCard(n, half, at) else InsideDrop(n, half, at)
+            if (card) InsideCard(n, half, at) else InsideDrop(n, half, at)
         }
     }
 }

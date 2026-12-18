@@ -9,6 +9,7 @@ import io.tima.domain.chat.BookKey
 import io.tima.domain.chat.BookList
 import io.tima.domain.chat.InAppAfter
 import io.tima.domain.chat.InAppKind
+import io.tima.domain.chat.InAppLook
 import io.tima.domain.chat.InAppMove
 import io.tima.domain.chat.InAppNotices
 import io.tima.domain.chat.InAppSettings
@@ -170,9 +171,15 @@ class InsideNoticesTest {
     }
 
     @Test
-    fun снимает_вход_в_переписку_или_сущность_а_смена_окна_нет() {
-        assertTrue(listOf(Where.Chat("c", null), Where.ChannelFeed("n", "Новости"), Where.Community("s"), Where.Showcase("group", "g", "Г")).all(::insideEntity))
-        assertFalse(listOf(Where.Nothing, Where.Settings(), Where.Person("u"), Where.Members("g", null), Where.Manage("group", "g", "Г")).any(::insideEntity))
+    fun снимает_вход_в_разговор_а_окно_настройки_и_страница_нет() {
+        assertTrue(listOf(Where.Chat("c", null), Where.ChannelFeed("n", "Новости"), Where.Comments("n", 1), Where.Thread("group", "g", "Г")).all(::insideTalk))
+        // Страница группы, канала, сообщества и все пункты настроек — не снимают (заказчик 2026-12-18).
+        assertFalse(
+            listOf(
+                Where.Nothing, Where.Settings(), Where.Settings(io.tima.feature.shell.SettingsItem.NOTIFICATIONS), Where.Person("u"), Where.Members("g", null),
+                Where.Manage("group", "g", "Г"), Where.Community("s"), Where.Showcase("group", "g", "Г"), Where.NotifySettings("channel", "n", "Н"),
+            ).any(::insideTalk),
+        )
         // В «Социуме» осталась открытой лента канала: вернулись в окно — это окно, а не вход в канал.
         val nav = Navigator(mutableStateOf(Window.Social))
         nav.open(Where.ChannelFeed("news", "Новости"))
@@ -199,11 +206,12 @@ class InsideNoticesTest {
 
     @Test
     fun настройки_по_умолчанию_и_прочитано_через_секунду() {
-        assertEquals(InAppSettings(on = true, twoLines = true, showText = true, replies = false, groups = false, after = InAppAfter.Ten), InsideKeys.settings(emptyMap()))
+        assertEquals(InAppSettings(on = true, look = InAppLook.Two, showText = true, replies = false, groups = false, after = InAppAfter.Ten), InsideKeys.settings(emptyMap()))
+        assertEquals(InAppLook.Face, InsideKeys.settings(mapOf(InsideKeys.LOOK to "0")).look)
         assertEquals(1, InsideKeys.seenSeconds(emptyMap()))
         assertEquals(5, InsideKeys.seenSeconds(mapOf(InsideKeys.SEEN to "5")))
         assertEquals(1, InsideKeys.seenSeconds(mapOf(InsideKeys.SEEN to "0")), "нуля нет: мелькнувшее — не прочитанное")
-        val set = InsideKeys.settings(mapOf(InsideKeys.ON to "0", InsideKeys.LINES to "1", InsideKeys.TEXT to "0", InsideKeys.REPLIES to "1", InsideKeys.HOLD to "1", InsideKeys.AFTER to "chat"))
-        assertEquals(InAppSettings(on = false, twoLines = false, showText = false, replies = true, hold = true, after = InAppAfter.Chat), set)
+        val set = InsideKeys.settings(mapOf(InsideKeys.ON to "0", InsideKeys.LOOK to "1", InsideKeys.TEXT to "0", InsideKeys.REPLIES to "1", InsideKeys.HOLD to "1", InsideKeys.AFTER to "chat"))
+        assertEquals(InAppSettings(on = false, look = InAppLook.One, showText = false, replies = true, hold = true, after = InAppAfter.Chat), set)
     }
 }

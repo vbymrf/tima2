@@ -482,4 +482,20 @@ class OutboxTest {
         assertEquals(0, heard)
         assertEquals(1, seen.size, "одно пополнение — один пинок")
     }
+
+    @Test
+    fun связь_вернулась_ждавшие_после_отказа_сети_идут_сразу_а_просьба_сервера_в_силе() {
+        for (id in listOf("сеть", "сервер")) {
+            put(id)
+            outbox.sealNext(1, seal)
+            outbox.claimForSend()
+            outbox.onOutcome(id, SendOutcome.Retry(afterMs = 120_000, reason = id, network = id == "сеть"))
+        }
+        assertEquals(null, deliver(), "обоим ждать две минуты")
+        time += 1_000
+        assertEquals(1, outbox.networkBack())
+        assertEquals("сеть", deliver()?.entry?.dedupKey)
+        assertEquals(null, deliver(), "сервер просил подождать — ждёт")
+        assertEquals(0, outbox.networkBack(), "второй раз поднимать некого")
+    }
 }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -55,6 +56,32 @@ class PostmanFiles(
      */
     val waitingWifi: StateFlow<Set<String>> = _waitingWifi.asStateFlow()
 
+    private val _failed = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /**
+     * Не забрались из-за связи: номер файла и его раздел (ПЛАН-(СВ) §4, заказчик 2026-12-18). Лента говорит это на месте файла с
+     * кнопкой «Повторить»; связь вернулась — забираются сами ([linkBack]). В памяти: после перезапуска файл просится с показа.
+     */
+    val failed: StateFlow<Map<String, String>> = _failed.asStateFlow()
+
+    /** «Повторить» — забрать ещё раз; файл снова «едет», пока не выйдет или не откажет. */
+    fun again(m: RichMedia) {
+        _failed.update { it - m.mediaId }
+        Journal.note(LogCode.FILE_GET, "повтор по кнопке", "файл" to m.mediaId.take(8))
+        scope.launch { runCatching { obtain(m) } }
+    }
+
+    /** Связь с сервером вернулась — забрать всё, что не вышло. */
+    fun linkBack() {
+        val waiting = _failed.value
+        if (waiting.isEmpty()) return
+        scope.launch {
+            if (!mayDownload()) return@launch
+            Journal.note(LogCode.FILE_GET, "связь вернулась — забираем не вышедшее", "файлов" to waiting.size)
+            for ((id, kind) in waiting) runCatching { obtain(id, kind) }
+        }
+    }
+
     /** Свой раздел папки: фото без имени — «Фото», голосовые — «Голосовые», остальное — «Файлы». */
     fun kindOf(m: RichMedia): String = when {
         m.voice -> MediaFolder.VOICE
@@ -95,6 +122,7 @@ class PostmanFiles(
         return when (val got = media().fetch(mediaId)) {
             is Media.MediaFetch.Got -> {
                 runCatching { folder.put(kind, mediaId, got.bytes) }
+                _failed.update { it - mediaId }
                 if (mediaId in _gone.value) {
                     runCatching { folder.delete(GONE, mediaId) }
                     _gone.value = _gone.value - mediaId
@@ -107,6 +135,7 @@ class PostmanFiles(
                 Obtained.Got(got.bytes)
             }
             Media.MediaFetch.Gone -> {
+                _failed.update { it - mediaId }
                 // Голосовое — файл на срок (ПЛАН-(ВМ) Р3): срок вышел — его нет, просить не у кого.
                 val asked = kind != MediaFolder.VOICE && media().requestAgain(mediaId)
                 Journal.note(LogCode.FILE_GET, "у почтальона нет — попросили снова", "файл" to mediaId.take(8), "ушло" to asked.toString())
@@ -117,7 +146,10 @@ class PostmanFiles(
                 }
                 if (asked) Obtained.Asked else Obtained.Failed
             }
-            Media.MediaFetch.Failed -> Obtained.Failed
+            Media.MediaFetch.Failed -> {
+                _failed.update { it + (mediaId to kind) }
+                Obtained.Failed
+            }
         }
     }
 

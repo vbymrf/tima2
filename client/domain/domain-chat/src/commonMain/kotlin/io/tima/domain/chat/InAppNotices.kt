@@ -55,10 +55,25 @@ enum class InAppAfter(val wire: String) {
     }
 }
 
+/**
+ * Как уведомление выглядит в чатах и комментариях (заказчик 2026-12-18): одним аватаром в шапке или блоком под ней в одну или
+ * две строки. Во всех остальных местах — всегда аватаром.
+ */
+enum class InAppLook(val wire: String) {
+    Face("0"),
+    One("1"),
+    Two("2"),
+    ;
+
+    companion object {
+        fun of(wire: String?): InAppLook = entries.firstOrNull { it.wire == wire } ?: Two
+    }
+}
+
 /** Настройки — «Уведомления → Показывать уведомления» (ПЛАН-(ВУ) §5). У каждого устройства свои. */
 data class InAppSettings(
     val on: Boolean = true,
-    val twoLines: Boolean = true,
+    val look: InAppLook = InAppLook.Two,
     val showText: Boolean = true,
     val replies: Boolean = false,
     /** «Группы»: только ответ мне или упоминание, по умолчанию — нет (ПЛАН-(УО) §5). */

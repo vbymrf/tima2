@@ -389,18 +389,10 @@ interface SettingsListWords {
     val quietCallsAbout: String
     val quietMessages: String
     val quietMessagesAbout: String
-    /** Экономичный режим канала (заказчик 2026-10-06): перекличка реже, звонки ненадёжнее. */
-    val economyTitle: String
     /** «Отключённые» — у чего уведомления отключены (ПЛАН-(ОУ)). */
     val mutedTitle: String
     val unmute: String
-    val economyAbout: String
-    val economyOff: String
-    val economyOffAbout: String
-    val economyOn: String
-    val economyOnAbout: String
-    fun economyEvery(seconds: Int): String
-    /** «Режимы» — «Не беспокоить» и «Экономичный режим» своим разделом (ПЛАН-(ВУ) решение 22, заказчик 2026-12-17). */
+    /** «Режимы» — «Не беспокоить» и «Прочитано — через» своим разделом (ПЛАН-(ВУ) решение 22, заказчик 2026-12-17). */
     val modesTitle: String
     /** «Прочитано — через»: сколько смотреть, чтобы считалось прочитанным (заказчик 2026-12-17; до того — всегда 3 с). */
     val seenAfterTitle: String
@@ -411,10 +403,16 @@ interface SettingsListWords {
     val insideAbout: String
     val insideOn: String
     val insideOff: String
-    val insideLines: String
-    val insideLinesAbout: String
-    val insideLinesTwo: String
-    val insideLinesOne: String
+    /** Как уведомление выглядит в чатах и комментариях: аватар в шапке или блок в одну или две строки (заказчик 2026-12-18). */
+    val insideLook: String
+    val insideLookAbout: String
+    val insideLookFace: String
+    val insideLookOne: String
+    val insideLookTwo: String
+    /** Образец на картинке вида: где, от кого и что. */
+    val insideSampleChat: String
+    val insideSampleName: String
+    val insideSampleText: String
     val insideSeen: String
     val insideSeenAbout: String
     val insideSeenText: String
@@ -1909,6 +1907,12 @@ interface ChatWords {
     val fileAsked: String
     val sending: String
     val sendFailed: String
+    /** Файл не скачался: связь (ПЛАН-(СВ) §4) — полосой над строкой ввода. */
+    val loadFailed: String
+    /** То же коротко — на месте файла, рядом с [again]. */
+    val notLoaded: String
+    /** Кнопка: отправить или скачать ещё раз. */
+    val again: String
     val photoTooMany: String
     fun fileRefused(reason: String): String
     val linkAsk: String
@@ -3411,7 +3415,6 @@ object RussianWords : Words {
         override val quietCallsAbout = "Входящий — строкой без мелодии и полного экрана; пропущенные — без строки"
         override val quietMessages = "Сообщения"
         override val quietMessagesAbout = "Личные и групповые — без строки в шторке и без звука"
-        override val economyTitle = "Экономичный режим"
         override val modesTitle = "Режимы"
         override val seenAfterTitle = "Прочитано — через"
         override val seenAfterAbout = "Сколько переписка должна быть на экране, чтобы сообщения стали прочитанными"
@@ -3420,10 +3423,14 @@ object RussianWords : Words {
         override val insideAbout = "Когда TIMA открыта, а вы в другом месте"
         override val insideOn = "Показывать"
         override val insideOff = "Не показывать"
-        override val insideLines = "Строк"
-        override val insideLinesAbout = "Имя и сообщение в две строки или в одну"
-        override val insideLinesTwo = "Две"
-        override val insideLinesOne = "Одна"
+        override val insideLook = "Вид в чатах и комментариях"
+        override val insideLookAbout = "В остальных местах — всегда аватаром в шапке"
+        override val insideLookFace = "Только аватар"
+        override val insideLookOne = "Блок, 1 строка"
+        override val insideLookTwo = "Блок, 2 строки"
+        override val insideSampleChat = "Наш двор"
+        override val insideSampleName = "Анна"
+        override val insideSampleText = "Встречаемся в семь у входа"
         override val insideSeen = "Что видно внутри"
         override val insideSeenAbout = "Имя и текст или только имя"
         override val insideSeenText = "Имя и текст"
@@ -3452,12 +3459,6 @@ object RussianWords : Words {
         override fun insideNew(count: Int) = "Новых: $count"
         override val mutedTitle = "Отключённые"
         override val unmute = "Включить"
-        override val economyAbout = "Реже проверять связь с сервером — меньше расход батареи"
-        override val economyOff = "Выключен"
-        override val economyOffAbout = "Связь проверяется раз в 18 секунд: звонок приходит, даже если соединение тихо оборвалось"
-        override val economyOn = "Включён"
-        override val economyOnAbout = "Связь проверяется реже. Если соединение тихо оборвётся, звонок может не прийти, а сообщения придут с опозданием"
-        override fun economyEvery(seconds: Int) = "Раз в $seconds с"
         override val soundRingAbout = "Входящий звонок"
         override val soundMessageAbout = "Новое сообщение и пропущенный звонок"
         override val soundDefaultAbout = "Звук, выбранный в настройках телефона"
@@ -4440,6 +4441,9 @@ object RussianWords : Words {
         override val fileAsked = "Файла у сервера уже нет — попросили прислать снова; откроется, когда его загрузят"
         override val sending = "Отправляется…"
         override val sendFailed = "Не отправлено: нет связи с сервером"
+        override val loadFailed = "Не загрузилось: нет связи с сервером"
+        override val notLoaded = "Не загрузилось"
+        override val again = "Повторить"
         override val photoTooMany = "Не больше 10 фото в одном сообщении"
         override fun fileRefused(reason: String) = when (reason) {
             "large" -> "Файл больше 10 МБ (себе — 50 МБ)"

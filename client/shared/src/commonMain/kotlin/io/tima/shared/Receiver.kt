@@ -16,6 +16,7 @@ import io.tima.core.network.GroupsOverHttp
 import io.tima.core.network.LinkState
 import io.tima.core.network.NetworkState
 import io.tima.core.network.NetworkWatches
+import io.tima.core.network.SleepClock
 import io.tima.core.network.StreamOutcome
 import io.tima.core.network.classifyFailure
 import io.tima.core.encryption.DeviceIdentity
@@ -36,6 +37,7 @@ import io.tima.domain.chat.MessageCircle
 import io.tima.domain.chat.SyncGroupsStep
 import io.tima.domain.chat.ChatKind
 import io.tima.domain.chat.SyncGroupChats
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -183,6 +185,7 @@ class Receiver(
         val watch = io.tima.core.network.NetworkWatches.current
         val around = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
         around.launch { watch.switched.collect { files.resume() } }
+        around.launch { network.links.alive.collect { files.linkBack() } }
         around.launch { watch.state.collect { if (it == io.tima.core.network.NetworkState.AVAILABLE) files.resume() } }
     }
 
@@ -225,20 +228,11 @@ class Receiver(
     @kotlin.concurrent.Volatile
     private var heard = 0L
 
-    /** Приложение вернулось на экран. Без повтора: возврат, которого некому проверить, забывается. */
-    private val returned = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
-    )
-
     /**
-     * Приложение показалось: канал проверяется сразу, а пауза между подъёмами обрывается.
-     * Отчёт CLLY 2026-12-17: канал умер за ночь, человек открыл приложение посреди входящего — и
-     * телефон не зазвонил, потому что о смерти канала узнал через четверть часа.
+     * Соединения говорят друг другу, жива ли связь (ПЛАН-(СВ)): отсюда приходят просьбы проверить
+     * или поднять канал, сюда канал говорит о себе.
      */
-    fun returned() {
-        returned.tryEmit(Unit)
-    }
+    private val links = network.links
 
     /**
      * Ключи подписи по устройству отправителя: память поверх местной базы (план КК, КК13 — «ключи подписи
@@ -630,19 +624,16 @@ class Receiver(
                 onCallsTop = { top -> callsTop(top) },
                 onStateTop = { top -> liveStates?.top(top) },
                 outgoing = liveStates?.frames,
-                onHeard = { heard++ },
+                onHeard = {
+                    heard++
+                    links.channelHeard()
+                },
                 onOpen = {
                     live = true
-                    // Экономичный режим (заказчик 2026-10-06): журнал отвечает на вопрос,
-                    // рвётся ли канал при редкой перекличке и на какой сети.
-                    if (io.tima.core.network.ChannelPing.economy) {
-                        Journal.note(
-                            LogCode.NET_CHANNEL,
-                            "канал открыт — экономичный режим",
-                            "перекличка" to "${io.tima.core.network.ChannelPing.economySeconds} с",
-                            "сеть" to NetworkWatches.current.kind().ifEmpty { "?" },
-                        )
-                    }
+                    links.channelOpened()
+                    // Сервер слышит — ждавшие после отказа сети идут сейчас (ПЛАН-(СВ) §2).
+                    val kicked = environment.queue.networkBack()
+                    if (kicked > 0) Journal.note(LogCode.QUEUE_PASS, "канал поднялся — очередь срока не ждёт", "сообщений" to kicked)
                 },
                 // Разрыв называется полосой, а не «что-то потерялось». Строка
                 // в дневнике — единственное место, где это видно человеку,
@@ -660,7 +651,14 @@ class Receiver(
                 stamp(event)
             }
 
-    suspend fun hold() {
+    suspend fun hold() = coroutineScope {
+        // Вызов, о котором сказал ответ на запрос, — сразу, не дожидаясь канала (ПЛАН-(СВ) §2).
+        launch { links.calls.collect { top -> runCatching { callsTop(top) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } } }
+        holdChannel()
+        currentCoroutineContext().cancelChildren()
+    }
+
+    private suspend fun holdChannel() {
         /** Сколько подъёмов подряд кончились ничем. Сбрасывается, когда канал пожил. */
         var streak = 0
         while (true) {
@@ -672,7 +670,11 @@ class Receiver(
             // мёртвым навсегда.
             val watch = NetworkWatches.current
             if (watch.state.value == NetworkState.LOST) {
-                if (waitBeforeRetry(watch, pauseMs = RETRY_CEILING_MS, ceilingMs = RETRY_CEILING_MS)) streak = 0
+                val woke = waitBeforeRetry(watch, RETRY_CEILING_MS, RETRY_CEILING_MS, links.asks, SleepClock::now)
+                if (woke == RetryWake.Network) {
+                    streak = 0
+                    links.fresh()
+                }
             }
             val startedAt = msNow()
             val outcome = runCatching {
@@ -704,19 +706,32 @@ class Receiver(
                         }
                     }
                     val probe = launch {
-                        channelWentDeaf(returned, live = { live }, heard = { heard }, waitMs = DEAF_MS) {
+                        val by = channelWentDeaf(links.asks, live = { live }, heard = { heard }, waitMs = DEAF_MS) {
                             // Спросить нечем — не судим: иначе тишина без вопроса сошла бы за глухоту.
                             if (liveStates?.frames?.trySend(PULL_FRAME)?.isSuccess != true) heard++
                         }
-                        throw ChannelDeaf()
+                        throw ChannelDeaf(by)
+                    }
+                    // ── ПРОСНУЛИСЬ — СПРОСИТЬ КАНАЛ (СВ4) ───────────────────────
+                    //
+                    // Телефон этим не будится: пока он спит, стоит и этот счёт. Разница с
+                    // часами, которые во сне идут, и говорит, что мы спали.
+                    val sleeper = launch {
+                        while (true) {
+                            val before = SleepClock.now()
+                            delay(SLEEP_STEP_MS)
+                            if (live) links.checkClock(SleepClock.now() - before, SLEEP_STEP_MS)
+                        }
                     }
                     try {
                         runChannel()
                     } finally {
                         live = false
+                        links.channelClosed()
                         breaker.cancel()
                         guard.cancel()
                         probe.cancel()
+                        sleeper.cancel()
                     }
                 }
             }
@@ -732,19 +747,21 @@ class Receiver(
                 )
                 continue
             }
-            if (outcome.exceptionOrNull() is ChannelDeaf) {
+            (outcome.exceptionOrNull() as? ChannelDeaf)?.let { deaf ->
                 streak = 0
-                lastOutcome = "канал молчал после возврата"
+                lastOutcome = "канал молчал, сказал ${deaf.by.voice.word}"
                 Journal.trouble(
                     LogCode.NET_CHANNEL,
-                    "вернулись в приложение, а канал молчит — поднимаю заново",
+                    if (deaf.by.sure) "сервер не видит нашего канала — поднимаю заново" else "канал молчит на вопрос — поднимаю заново",
+                    "сказал" to deaf.by.voice.word,
                     "жил" to "${(msNow() - startedAt) / 1000} с",
                 )
-                continue
             }
+            if (outcome.exceptionOrNull() is ChannelDeaf) continue
             if (outcome.exceptionOrNull() is NetworkSwitched) {
                 // Прежние неудачи были про прежнюю сеть: считать их против новой нечестно.
                 streak = 0
+                links.fresh()
                 lastOutcome = "сеть сменилась"
                 Journal.note(LogCode.NET_CHANNEL, "сеть сменилась — поднимаю канал заново")
                 continue
@@ -757,6 +774,7 @@ class Receiver(
             // заново. Без этого одна долгая ночь без сети навсегда оставила бы паузу
             // на потолке, и утром сообщения ждали бы минуту вместо секунды.
             streak = if (msNow() - startedAt >= LIVED_LONG_ENOUGH_MS) 0 else streak + 1
+            if (streak == 0) links.fresh()
             // ── СБОРКА НИЖЕ ПОРОГА: ПЕРЕПОДКЛЮЧАТЬСЯ НЕЧЕГО ─────────────────
             //
             // Ответ будет тот же, а телефон тем временем выглядит работающим — это и
@@ -818,17 +836,10 @@ class Receiver(
                 "связь" to link.name,
                 "подряд" to streak,
                 "пауза" to pause,
-            ) + if (io.tima.core.network.ChannelPing.economy) {
-                // Сколько прожил канал при редкой перекличке и на какой сети — ради этого
-                // экономичный режим и пишет журнал (заказчик 2026-10-06).
-                arrayOf<Pair<String, Any?>>(
-                    "жил" to "${(msNow() - startedAt) / 1000} с",
-                    "перекличка" to "${io.tima.core.network.ChannelPing.economySeconds} с",
-                    "сеть" to NetworkWatches.current.kind().ifEmpty { "?" },
-                )
-            } else {
-                emptyArray()
-            }
+                // Сколько прожил и на какой сети: 2026-12-17 ответ «восемнадцать часов, Wi-Fi» и назвал беду.
+                "жил" to "${(msNow() - startedAt) / 1000} с",
+                "сеть" to NetworkWatches.current.kind().ifEmpty { "?" },
+            )
             if (streak >= 1) {
                 Journal.trouble(LogCode.NET_CHANNEL, "живой канал оборвался, поднимаю заново", *fields)
             } else {
@@ -836,7 +847,15 @@ class Receiver(
             }
             // Ждём паузу ИЛИ событие сети — что раньше (У17). Сеть появилась или
             // сменилась — пробуем сразу: прежние неудачи были про прежнюю сеть.
-            if (waitBeforeRetry(watch, pauseMs = pause, ceilingMs = RETRY_CEILING_MS, returned = returned)) streak = 0
+            when (val woke = waitBeforeRetry(watch, pause, RETRY_CEILING_MS, links.asks, SleepClock::now)) {
+                RetryWake.Time -> Unit
+                RetryWake.Network -> {
+                    streak = 0
+                    links.fresh()
+                }
+                // Счёт неудач остаётся: сосед услышал сервер, но это ещё не канал.
+                is RetryWake.Asked -> Journal.note(LogCode.NET_CHANNEL, "паузу не досиживаю — поднимаю", "сказал" to woke.by.word)
+            }
         }
     }
 

@@ -164,4 +164,36 @@ class PostmanFilesTest {
         assertTrue("m-9" in postman.fetched.value)
         assertTrue("m-9" in PostmanFiles({ FakeMedia(mutableMapOf()) }, folder, this).fetched.value, "отметка — в папке")
     }
+
+    // ── Не забралось из-за связи (ПЛАН-(СВ) §4, заказчик 2026-12-18) ────────
+
+    @Test
+    fun не_вышло_из_за_связи_видно_а_повтор_забирает() = runTest {
+        val folder = MemoryFolder()
+        val media = FakeMedia(mutableMapOf())
+        val postman = PostmanFiles({ media }, folder, this)
+        postman.receivedMedia(listOf(file("f-1"), photo("p-1")))
+        testScheduler.advanceUntilIdle()
+        assertEquals(mapOf("f-1" to MediaFolder.FILE, "p-1" to MediaFolder.PHOTO), postman.failed.value)
+        media.server["f-1"] = byteArrayOf(2)
+        postman.again(file("f-1"))
+        assertTrue("f-1" !in postman.failed.value, "нажали — снова едет, а не «не загрузилось»")
+        testScheduler.advanceUntilIdle()
+        assertContentEquals(byteArrayOf(2), folder.get(MediaFolder.FILE, "f-1"))
+        assertEquals(setOf("p-1"), postman.failed.value.keys)
+    }
+
+    @Test
+    fun связь_вернулась_забирается_само_в_свой_раздел() = runTest {
+        val folder = MemoryFolder()
+        val media = FakeMedia(mutableMapOf())
+        val postman = PostmanFiles({ media }, folder, this)
+        postman.receivedMedia(listOf(file("f-1"), photo("p-1")))
+        testScheduler.advanceUntilIdle()
+        media.server["f-1"] = byteArrayOf(2)
+        postman.linkBack()
+        testScheduler.advanceUntilIdle()
+        assertContentEquals(byteArrayOf(2), folder.get(MediaFolder.FILE, "f-1"))
+        assertEquals(setOf("p-1"), postman.failed.value.keys, "снова не вышло — остаётся с кнопкой")
+    }
 }

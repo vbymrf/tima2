@@ -170,7 +170,7 @@ class GroupSender(
                 wait(entry, "медленный режим: подождите ${outcome.retryAfterSec} с", outcome.retryAfterSec * 1000L)
 
             is GroupSendStep.Offline ->
-                wait(entry, "нет связи с сервером", outcome.retryAfterMs)
+                wait(entry, "нет связи с сервером", outcome.retryAfterMs, network = true)
 
             // Сервер требует аттестацию у этого телефона (ЗБ1): отказ устройству, а не
             // сообщению — снимется, когда телефон пройдёт проверку. Сообщение ждёт.
@@ -230,10 +230,10 @@ class GroupSender(
      * Записывается беда — и это важнее самого ожидания: отправка, которая молча не
      * происходит, худшее из состояний, потому что человек видит «ждёт» и не знает, чего.
      */
-    private fun wait(entry: OutboxEntry, why: String, afterMs: Long = 0): Boolean {
+    private fun wait(entry: OutboxEntry, why: String, afterMs: Long = 0, network: Boolean = false): Boolean {
         lastTrouble = why
         // Причина уходит и в очередь: её показывает подокно ждущего сообщения.
-        environment.queue.onOutcome(entry.dedupKey, SendOutcome.Retry(afterMs, why))
+        environment.queue.onOutcome(entry.dedupKey, SendOutcome.Retry(afterMs, why, network))
         return false
     }
 

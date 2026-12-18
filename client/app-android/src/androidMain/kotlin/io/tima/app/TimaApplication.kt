@@ -52,6 +52,8 @@ class TimaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Часы, которые идут и во сне: по ним видно, что телефон спал (ПЛАН-(СВ) СВ4).
+        io.tima.core.network.SleepClock.source = android.os.SystemClock::elapsedRealtime
         // Звонок и стенд живут у процесса ([CallKeep]) — на главном потоке, как раньше в окне.
         CallKeep.scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         // Службе звонка нужен контекст ПРИЛОЖЕНИЯ, а не окна: она переживает окно —

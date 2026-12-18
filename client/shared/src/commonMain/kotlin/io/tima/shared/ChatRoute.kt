@@ -598,6 +598,7 @@ internal fun Chat(
     val fetchedFiles by (postman?.fetched ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>()) }).collectAsState()
     val goneFiles by (postman?.gone ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>()) }).collectAsState()
     val wifiFiles by (postman?.waitingWifi ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>()) }).collectAsState()
+    val failedFiles by (postman?.failed ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, String>()) }).collectAsState()
     // Долгое нажатие — выделить часть и скопировать (Решения §11.1).
     var selectFor by remember { mutableStateOf<ChatLine?>(null) }
     // ── Вложения (Решения §2, §3, §6; ВЫБОР-РЕАЛИЗАЦИИ §11.2а) ─────────────────────
@@ -639,19 +640,20 @@ internal fun Chat(
     }
     // Файл открытым: из своей папки, иначе у почтальона; срок прошёл — попросили прислать снова
     // (Решения §6). Не вышло — сказать почему и вернуть `null`.
-    suspend fun plainOf(file: io.tima.domain.chat.RichMedia, say: (String) -> Unit): ByteArray? {
+    // [again] — что повторить, если не вышло из-за связи: тогда полоса даёт кнопку (заказчик 2026-12-18).
+    suspend fun plainOf(file: io.tima.domain.chat.RichMedia, say: (String) -> Unit, again: (() -> Unit)? = null): ByteArray? {
         val got = postman?.obtain(file)
             ?: network.media.download(file.mediaId)?.let { PostmanFiles.Obtained.Got(it) }
             ?: PostmanFiles.Obtained.Failed
         return when (got) {
             is PostmanFiles.Obtained.Got -> io.tima.core.encryption.MediaFiles.open(file.key, got.sealed).also { if (it == null) say(saved.fileGone) }
             PostmanFiles.Obtained.Asked -> null.also { say(saved.fileAsked) }
-            PostmanFiles.Obtained.Failed -> null.also { say(saved.sendFailed) }
+            PostmanFiles.Obtained.Failed -> null.also { if (again != null) store.offerAgain(saved.loadFailed, again) else say(saved.loadFailed) }
         }
     }
-    val saveFromChat: (io.tima.domain.chat.RichMedia) -> Unit = { file ->
+    fun saveFromChat(file: io.tima.domain.chat.RichMedia) {
         scope.launch {
-            plainOf(file, store::said)?.let { plain -> saver(savedName(file, 0), file.mime, plain) }
+            plainOf(file, store::said, again = { saveFromChat(file) })?.let { plain -> saver(savedName(file, 0), file.mime, plain) }
         }
     }
     // «Сохранить как» группой — в выбранную папку (заказчик 2026-10-22).
@@ -859,6 +861,8 @@ internal fun Chat(
                 fetched = { id -> id in fetchedFiles },
                 gone = { id -> id in goneFiles },
                 waitsWifi = { id -> id in wifiFiles },
+                failed = { id -> id in failedFiles },
+                again = { file -> postman?.again(file) },
                 voice = voiceHub,
                 fileMenu = { file ->
                     // Идёт выбор — нажатие отмечает сообщение с файлом, как у фото.
@@ -1122,7 +1126,7 @@ internal fun Chat(
                 val (target, title) = forwardTargets[i]
                 forwardOf = null
                 scope.launch {
-                    val plain = changed?.let { jpegOf(it) } ?: plainOf(p.media) { photoNotice = it } ?: return@launch
+                    val plain = changed?.let { jpegOf(it) } ?: plainOf(p.media, { photoNotice = it }) ?: return@launch
                     photoOpen = null
                     Journal.note(LogCode.FILE_SEND, "переслать", "вид" to "фото", "изменено" to (changed != null))
                     onForward?.invoke(target, title, listOf(io.tima.feature.chat.Forwarded.Photo(plain, if (changed != null) "image/jpeg" else p.media.mime)))
@@ -1141,18 +1145,23 @@ internal fun Chat(
         val program = io.tima.domain.chat.FileKinds.ofName(named).danger == io.tima.domain.chat.FileKinds.Danger.PROGRAM ||
             file.mime == "application/vnd.android.package-archive"
         val items = buildList<Pair<String, () -> Unit>> {
-            if (openFile != null && !program) add(photoWords.fileOpen to {
+            fun open() {
                 scope.launch {
-                    val plain = plainOf(file, store::said) ?: return@launch
-                    val opened = openFile(plain, file.mime, named)
+                    val plain = plainOf(file, store::said, ::open) ?: return@launch
+                    val opened = openFile?.invoke(plain, file.mime, named) ?: return@launch
                     Journal.note(LogCode.FILE_STORE, "открыть", "вышло" to opened)
                     if (!opened) store.said(photoWords.fileOpenNone)
                 }
-            })
+            }
+            if (openFile != null && !program) add(photoWords.fileOpen to { open() })
             add(photoWords.fileSaveAs to { saveFromChat(file) })
-            if (shareFile != null) add(photoWords.menuShare to {
-                scope.launch { plainOf(file, store::said)?.let { plain -> if (!shareFile(plain, file.mime, named)) store.said(photoWords.fileOpenNone) } }
-            })
+            fun share() {
+                scope.launch {
+                    val plain = plainOf(file, store::said, ::share) ?: return@launch
+                    if (shareFile?.invoke(plain, file.mime, named) == false) store.said(photoWords.fileOpenNone)
+                }
+            }
+            if (shareFile != null) add(photoWords.menuShare to { share() })
             if (onForward != null && forwardTargets.isNotEmpty()) add(photoWords.photoForward to { fileForward = file })
             if (owner != null) add(photoWords.menuDeleteForMe to { store.deleteForMe(owner) })
         }
@@ -1179,7 +1188,7 @@ internal fun Chat(
                 val (target, title) = forwardTargets[i]
                 fileForward = null
                 scope.launch {
-                    val plain = plainOf(file, store::said) ?: return@launch
+                    val plain = plainOf(file, store::said, again = { fileForward = file }) ?: return@launch
                     Journal.note(LogCode.FILE_SEND, "переслать", "вид" to "файл")
                     onForward?.invoke(target, title, listOf(io.tima.feature.chat.Forwarded.File(plain, file.mime, file.name.ifBlank { "file" })))
                 }

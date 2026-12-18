@@ -37,6 +37,12 @@ class HeaderEdges {
             return mine.first().copy(top = mine.minOf { it.top }, bottom = mine.maxOf { it.bottom })
         }
 
+    /** Эта шапка — та, под которой показывают: на ПК из двух правая. Ещё не разложенная — да, иначе эмблема мигала бы. */
+    internal fun shows(key: Any): Boolean {
+        val left = subs[key]?.left ?: return true
+        return subs.values.none { it.left > left }
+    }
+
     internal fun put(key: Any, window: Boolean, rect: Rect) {
         val into = if (window) windows else subs
         if (into[key] != rect) into[key] = rect
@@ -59,11 +65,19 @@ val LocalHeaderEdges = compositionLocalOf<HeaderEdges?> { null }
  */
 val LocalHeaderEmblem = compositionLocalOf<(@Composable (logo: @Composable () -> Unit) -> Unit)?> { null }
 
+/**
+ * Эмблема уведомлений в шапке подокна — справа от названия, перед кнопками (заказчик 2026-12-18).
+ *
+ * [shown] читает сама шапка, и только своим куском с названием: ни корень, ни остальная шапка от прихода не пересобираются.
+ */
+class SubwindowEmblem(val shown: () -> Boolean, val draw: @Composable () -> Unit)
+
+val LocalSubwindowEmblem = compositionLocalOf<SubwindowEmblem?> { null }
+
 /** Сообщить край этой шапки ([window] — основного окна) или полосы закреплённого. */
 @Composable
-fun Modifier.headerEdge(window: Boolean = false): Modifier {
+fun Modifier.headerEdge(window: Boolean = false, key: Any = remember { Any() }): Modifier {
     val edges = LocalHeaderEdges.current ?: return this
-    val key = remember { Any() }
     DisposableEffect(edges, key) { onDispose { edges.forget(key) } }
     return onGloballyPositioned { edges.put(key, window, it.boundsInWindow()) }
 }

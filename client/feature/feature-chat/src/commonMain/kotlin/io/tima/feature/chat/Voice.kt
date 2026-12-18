@@ -70,6 +70,8 @@ data class VoiceNow(
     val loading: Boolean = false,
     /** Не вышло: файла нет, колонки недоступны. */
     val failed: Boolean = false,
+    /** Не вышло из-за файла: не скачался — повтор поможет, в отличие от недоступных колонок. */
+    val noFile: Boolean = false,
 )
 
 /**
@@ -145,7 +147,7 @@ class VoiceHub(
         watch = scope.launch {
             val stream = load(m)?.let(OggOpus::read)
             if (stream == null) {
-                _now.value = VoiceNow(m.mediaId, durationMs = m.durationMs, speed = speed, failed = true)
+                _now.value = VoiceNow(m.mediaId, durationMs = m.durationMs, speed = speed, failed = true, noFile = true)
                 onEvent?.invoke(VoiceEvent.OPEN_FAILED, m.mediaId, 0)
                 return@launch
             }
@@ -227,6 +229,7 @@ internal fun VoiceView(m: RichMedia) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val line = voiceLine(gone, actions.failed?.invoke(m.mediaId), mine)
         // Дуга бежит, пока грузится и играет, — как у видео (заказчик 2026-10-24).
         val spinning = mine != null && !mine.failed && (mine.loading || mine.playing)
         Box(
@@ -248,17 +251,34 @@ internal fun VoiceView(m: RichMedia) {
                 },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    gone -> Tertiary(Tima.words.chat.voiceUnavailable, lineOne = true)
-                    mine?.failed == true -> Tertiary(Tima.words.chat.voiceFailed, lineOne = true)
-                    else -> Tertiary(voiceTime(if (mine != null && (mine.playing || mine.positionMs > 0)) mine.positionMs else duration), lineOne = true)
+                when (line) {
+                    VoiceLine.Gone -> Tertiary(Tima.words.chat.voiceUnavailable, lineOne = true)
+                    VoiceLine.NotLoaded -> Tertiary(Tima.words.chat.notLoaded, lineOne = true)
+                    VoiceLine.NoSpeaker -> Tertiary(Tima.words.chat.voiceFailed, lineOne = true)
+                    VoiceLine.Time -> Tertiary(voiceTime(if (mine != null && (mine.playing || mine.positionMs > 0)) mine.positionMs else duration), lineOne = true)
                 }
-                if (mine != null && !gone && hub != null) {
+                // Нажатие играть — тот же повтор; кнопка говорит, что он поможет (заказчик 2026-12-18).
+                if (line == VoiceLine.NotLoaded && hub != null) FileAgain { hub.toggle(m) }
+                if (mine != null && line != VoiceLine.Gone && line != VoiceLine.NotLoaded && hub != null) {
                     Chip(speedLabel(mine.speed), kind = ChipKind.Quiet, onClick = { hub.cycleSpeed() }, modifier = Modifier.testTag("msg:voice.speed"))
                 }
             }
         }
     }
+}
+
+/** Что сказано под волной голосового. */
+internal enum class VoiceLine { Gone, NotLoaded, NoSpeaker, Time }
+
+/**
+ * [failed] — не забрался ли файл, по словам того, кто за файлами следит (`null` — не следит никто, и верим проигрывателю). Следит
+ * — его слово последнее: связь вернулась, файл забрался сам, а проигрыватель всё ещё помнит неудачу.
+ */
+internal fun voiceLine(gone: Boolean, failed: Boolean?, now: VoiceNow?): VoiceLine = when {
+    gone -> VoiceLine.Gone
+    failed ?: (now?.noFile == true) -> VoiceLine.NotLoaded
+    now?.failed == true && !now.noFile -> VoiceLine.NoSpeaker
+    else -> VoiceLine.Time
 }
 
 /** Волна голосового: доли громкости столбиками; сыгранное — цветом [played]. */

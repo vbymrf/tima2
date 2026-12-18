@@ -936,7 +936,7 @@ class ChatStore(
 
     override fun sendPhotos(images: List<Pair<ByteArray, String>>) = attachments.sendPhotos(images)
 
-    fun sendPhotoMade(make: suspend (side: Int) -> PhotoPrep.Prepared?) = attachments.sendPhotoMade(make)
+    fun sendPhotoMade(make: suspend (side: Int) -> PhotoPrep.Prepared?) = attachments.sendPhotoMade(make = make)
 
     override fun sendFile(bytes: ByteArray, mime: String, name: String) = attachments.sendFile(bytes, mime, name)
 
@@ -1248,6 +1248,11 @@ class ChatStore(
         _state.value = _state.value.copy(notice = ChatNotice.Said(text))
     }
 
+    /** Не вышло — сказать и дать «Повторить»: [again] по кнопке. */
+    fun offerAgain(text: String, again: () -> Unit) {
+        _state.value = _state.value.copy(notice = ChatNotice.Again(text, again))
+    }
+
     fun sendPressed(): SendMessageResult {
         // Идёт правка — отправка уходит правкой исходного, а не новым сообщением (ADR-0045).
         _state.value.editing.takeIf { it > 0 }?.let { return editPressed(it) }
@@ -1502,6 +1507,9 @@ sealed interface ChatNotice {
 
     /** Одно предложение человеку, уже словами: «Текст скопирован», отказ правки и подобное. */
     data class Said(val text: String) : ChatNotice
+
+    /** Не вышло, и это можно повторить: [text] словами, [again] — по кнопке «Повторить» (заказчик 2026-12-18). */
+    class Again(val text: String, val again: () -> Unit) : ChatNotice
 
     /** Подтвердить «Удалить у всех»: вернуть нельзя (Решения §8). */
     /** «Удалить у всех?» — [serverId] и, при выборе нескольких, [more] (2026-10-19). */

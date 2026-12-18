@@ -70,6 +70,7 @@ class HttpMessageTransport(
             return SendOutcome.Retry(
                 afterMs = state.retryDelayMs,
                 reason = "сеть: $state, ${e::class.simpleName}: ${e.message}",
+                network = true,
             )
         }
         return outcomeOf(response)

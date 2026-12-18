@@ -6,6 +6,7 @@ import io.tima.core.network.EventStreamProtocol
 import io.tima.domain.chat.EntityKind
 import io.tima.domain.chat.InAppAfter
 import io.tima.domain.chat.InAppKind
+import io.tima.domain.chat.InAppLook
 import io.tima.domain.chat.InAppNotice
 import io.tima.domain.chat.InAppNotices
 import io.tima.domain.chat.InAppSettings
@@ -18,7 +19,9 @@ import io.tima.feature.shell.Window
  */
 internal object InsideKeys {
     const val ON = "notice.inside.on"
-    const val LINES = "notice.inside.lines"
+
+    /** Вид в чатах ([InAppLook]); имя ключа — от прежней настройки «Строк»: выбранное в ней сохраняется. */
+    const val LOOK = "notice.inside.lines"
     const val TEXT = "notice.inside.text"
     const val REPLIES = "notice.inside.replies"
     const val GROUPS = "notice.inside.groups"
@@ -34,7 +37,7 @@ internal object InsideKeys {
 
     fun settings(all: Map<String, String>) = InAppSettings(
         on = all[ON] != "0",
-        twoLines = all[LINES] != "1",
+        look = InAppLook.of(all[LOOK]),
         showText = all[TEXT] != "0",
         replies = all[REPLIES] == "1",
         groups = all[GROUPS] == "1",
@@ -67,13 +70,12 @@ internal fun insidePlace(window: Window, where: Where): Set<String>? = if (windo
 )
 
 /**
- * Переписка или сущность — группа, канал, сообщество, их обсуждения: вход сюда снимает показанное (заказчик 2026-12-18).
- * Окна, настройки, человек, «Участники», «Управление» и прочие подокна — нет.
+ * Разговор — переписка, лента канала, комментарии, обращение, голосовая комната. Вход сюда снимает показанное, и здесь же, под
+ * шапкой, показывается блок (заказчик 2026-12-18). Окна, настройки приложения, страница группы, канала и сообщества, человек,
+ * «Участники», «Управление» и прочие подокна не снимают, а уведомление в них — аватаром в шапке.
  */
-internal fun insideEntity(where: Where): Boolean = when (where) {
-    is Where.Chat, is Where.ChannelFeed, is Where.Community, is Where.Showcase, is Where.Comments, is Where.Thread,
-    is Where.EntityReplies, is Where.Voice,
-    -> true
+internal fun insideTalk(where: Where): Boolean = when (where) {
+    is Where.Chat, is Where.ChannelFeed, is Where.Comments, is Where.Thread, is Where.EntityReplies, is Where.Voice -> true
     else -> false
 }
 

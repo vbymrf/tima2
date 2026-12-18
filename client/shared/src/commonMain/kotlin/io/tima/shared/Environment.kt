@@ -447,8 +447,8 @@ class Network(
      * а выдуманная однажды доедет до экрана.
      */
     private val build: Build = Build(),
-    /** Обновление токена — тем же путём и для клиента экономичного канала. */
-    private val renewal: io.tima.core.network.TokenRenewal? = null,
+    /** Взаимный подъём соединений этой сессии (ПЛАН-(СВ)): сюда говорят канал, запросы, файлы и разговор. */
+    val links: io.tima.core.network.LinkWatch = io.tima.core.network.LinkWatch(io.tima.core.network.SleepClock::now),
 ) : ChatPorts, GroupPorts, DevicePorts {
 
     /** Тот токен, которым подписывается ЭТОТ вызов. */
@@ -485,7 +485,7 @@ class Network(
         AccountStoreOverHttp(link.route, link.client, token = { token() }, kind = "reads")
 
     /** Медиа-хранилище: init → PUT → complete. Пока единственный потребитель — аватар. */
-    override val media: Media = MediaOverHttp(link.route, link.client, token = { token() })
+    override val media: Media = MediaOverHttp(link.route, link.client, link.files, links, token = { token() })
 
     /** Устройства аккаунта: объявить платформу, показать список, отключить. */
     override val devices: DevicesApi = DevicesApi(link.route, link.client, token = { token() })
@@ -685,14 +685,11 @@ class Network(
      */
     fun eventChannel(): EventStream = EventStream(
         link.route,
-        channelClients.current(),
+        link.client,
         token = { token() },
         appCode = build.code,
         appStream = build.stream,
     )
-
-    /** Клиенты канала по перекличке — обычной и экономичной (заказчик 2026-10-06). */
-    private val channelClients = io.tima.core.network.ChannelClients(link, renewal)
 
     /** Держатель токена: он же обновляет его по сроку и по `401`. */
     val tokenKeeper: DeviceTokens? get() = tokens
@@ -719,7 +716,8 @@ class Network(
             // Обновление ставится на КЛИЕНТ, а не на каждый вызов: `401` ловится в одном
             // месте, там же запрос и повторяется с новым токеном.
             val renewal = TokenRenewal()
-            val link = ServerLink.open(host, liveChannel = true, renewal = renewal)
+            val links = io.tima.core.network.LinkWatch(io.tima.core.network.SleepClock::now)
+            val link = ServerLink.open(host, liveChannel = true, renewal = renewal, onReply = links::replied)
             val tokens = sign?.let {
                 DeviceTokens(
                     api = DeviceTokenApi(link.route, link.client),
@@ -730,7 +728,7 @@ class Network(
                 )
             }
             renewal.renew = { if (tokens?.renew() == true) tokens.access else null }
-            return Network(link = link, session = session, tokens = tokens, build = build, renewal = renewal)
+            return Network(link = link, session = session, tokens = tokens, build = build, links = links)
         }
     }
 }

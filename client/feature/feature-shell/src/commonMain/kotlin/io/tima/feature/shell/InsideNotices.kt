@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +64,11 @@ import io.tima.core.ui.Avatar
 import io.tima.core.ui.AvatarSize
 import io.tima.core.ui.Caption
 import io.tima.core.ui.IconButton
+import io.tima.core.ui.LocalHeaderEdges
+import io.tima.core.ui.LocalSubwindowEmblem
 import io.tima.core.ui.ProvidePlace
+import io.tima.core.ui.SubwindowEmblem
+import io.tima.core.ui.SubwindowHeader
 import io.tima.core.ui.TextPlace
 import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaColors
@@ -102,12 +108,17 @@ class InsideNotice(
     val items: List<InsideItem>,
     val oneFace: Boolean,
     val open: Boolean,
-    val twoLines: Boolean,
+    val look: InsideLook,
     val spinning: Boolean,
     val onToggle: () -> Unit,
     val onClose: () -> Unit,
     val onOpen: (String) -> Unit,
-)
+) {
+    internal val twoLines: Boolean get() = look != InsideLook.One
+}
+
+/** Вид в чатах и комментариях: аватаром в шапке, блоком в одну строку, в две (заказчик 2026-12-18). */
+enum class InsideLook { Face, One, Two }
 
 /** Метки для сценариев — учёт `СЦЕНАРИИ-ПО-ОКНАМ.md`. */
 object InsideTags {
@@ -182,6 +193,33 @@ fun InsideEmblem(n: InsideNotice, modifier: Modifier = Modifier, thin: Boolean =
 @Composable
 fun InsideHeaderEmblem(n: InsideNotice) {
     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { InsideEmblem(n, Modifier.requiredSize(36.dp)) }
+}
+
+/**
+ * Как будет выглядеть в чате — образец к настройке: настоящие шапка, эмблема и карточка, только без нажатий. В дереве экрана
+ * его нет: иначе сценарий принял бы его за пришедшее.
+ */
+@Composable
+fun InsideLookSample(look: InsideLook, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Tima.colors
+    val words = Tima.words.settings2
+    val n = remember(look, words) {
+        InsideNotice(
+            items = listOf("a", "b").map { InsideItem(it, InsideSign.Letter, words.insideSampleName, words.insideSampleText, words.insideSampleName.take(1)) },
+            oneFace = false, open = false, look = look, spinning = false, onToggle = {}, onClose = {}, onOpen = {},
+        )
+    }
+    val shape = RoundedCornerShape(12.dp)
+    Box(modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.border, shape)) {
+        Column(Modifier.clearAndSetSemantics { }) {
+            CompositionLocalProvider(
+                LocalHeaderEdges provides null,
+                LocalSubwindowEmblem provides if (look == InsideLook.Face) SubwindowEmblem({ true }) { InsideEmblem(n) } else null,
+            ) { SubwindowHeader(words.insideSampleChat, onBack = {}, onMore = {}) }
+            if (look != InsideLook.Face) InsideCard(n, 120.dp, Modifier.padding(6.dp))
+        }
+        Box(Modifier.matchParentSize().clickable(onClick = onClick))
+    }
 }
 
 /**

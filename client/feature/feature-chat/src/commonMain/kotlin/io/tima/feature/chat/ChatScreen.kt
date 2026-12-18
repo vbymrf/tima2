@@ -505,6 +505,7 @@ fun ChatScreen(
                 onConfirm = when (it) {
                     is ChatNotice.NarrowWarning -> onNarrowConfirm
                     is ChatNotice.DeleteAsk -> onDeleteConfirm
+                    is ChatNotice.Again -> ({ onCloseMessage(); it.again() })
                     else -> null
                 },
             )
@@ -1086,6 +1087,9 @@ private fun NarrowChoice(was: Int, onPick: (Int) -> Unit) {
 const val DELETE_CONFIRM_TAG = "msg:delete.confirm"
 const val NARROW_CONFIRM_TAG = "chat:narrow.confirm"
 
+/** «Повторить» в полосе «Не отправлено» и «Не загрузилось». */
+const val NOTICE_AGAIN_TAG = "chat:notice.again"
+
 /** Метка полосы правки и её «✕». */
 const val EDIT_BAR_TAG = "chat:editing"
 const val EDIT_CANCEL_TAG = "chat:editing.cancel"
@@ -1187,6 +1191,7 @@ private fun Trouble(trouble: ChatNotice, onClose: () -> Unit, onConfirm: (() -> 
             is ChatNotice.Narrowed -> words.narrowed(trouble.circle)
             is ChatNotice.NarrowRefused -> trouble.text
             is ChatNotice.Said -> trouble.text
+            is ChatNotice.Again -> trouble.text
             is ChatNotice.DeleteAsk -> if (trouble.more.isEmpty()) words.deleteForAllAsk else words.deleteManyAsk(1 + trouble.more.size)
         }
         Caption(
@@ -1197,10 +1202,20 @@ private fun Trouble(trouble: ChatNotice, onClose: () -> Unit, onConfirm: (() -> 
         )
         onConfirm?.let {
             Chip(
-                if (trouble is ChatNotice.DeleteAsk) words.menuDeleteForAll else words.narrow,
+                when (trouble) {
+                    is ChatNotice.DeleteAsk -> words.menuDeleteForAll
+                    is ChatNotice.Again -> words.again
+                    else -> words.narrow
+                },
                 kind = ChipKind.Selected,
                 onClick = it,
-                modifier = Modifier.testTag(if (trouble is ChatNotice.DeleteAsk) DELETE_CONFIRM_TAG else NARROW_CONFIRM_TAG),
+                modifier = Modifier.testTag(
+                    when (trouble) {
+                        is ChatNotice.DeleteAsk -> DELETE_CONFIRM_TAG
+                        is ChatNotice.Again -> NOTICE_AGAIN_TAG
+                        else -> NARROW_CONFIRM_TAG
+                    },
+                ),
             )
         }
         ButtonCircle(onClick = onClose) { Arrow(Side.Right, color = colors.text2) }

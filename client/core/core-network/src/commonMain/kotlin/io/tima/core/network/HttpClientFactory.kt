@@ -12,6 +12,7 @@ import io.tima.core.diag.LogCode
 import kotlinx.datetime.Clock
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.websocket.WebSockets
 
 /**
@@ -58,6 +59,8 @@ fun HttpClientConfig<*>.timaDefaults(
     tuning: TransportTuning = TransportTuning(),
     /** Чем обновлять токен при `401`. `null` — не обновлять вовсе (проверки, вход). */
     renewal: TokenRenewal? = null,
+    /** Кому сказать, что сервер ответил, и что он при этом сказал о канале ([ReplyHeard]). */
+    onReply: ReplyHeard? = null,
 ) {
     followRedirects = false
     expectSuccess = false
@@ -148,6 +151,11 @@ fun HttpClientConfig<*>.timaDefaults(
             ServerClock.observe(response.headers[HttpHeaders.Date])
             // Требование аттестации у этого телефона (ЗБ1) — тоже с любого ответа.
             if (response.status == HttpStatusCode.Forbidden) AttestationDemand.observe(response.headers[AttestationDemand.HEADER])
+            // Ответ пришёл — сеть есть; а сервер заодно говорит, видит ли он наш канал (ПЛАН-(СВ) §3). Рукопожатие самого
+            // канала — не в счёт: оно про себя скажет само.
+            if (onReply != null && response.call.request.url.encodedPath != WS_PATH) {
+                onReply.heard(response.headers[CHANNEL_HEADER] == CHANNEL_NONE, response.headers[CALLS_HEADER]?.toLongOrNull())
+            }
             val started = response.call.request.attributes.getOrNull(startedAt)
             val spent = started?.let { Clock.System.now().toEpochMilliseconds() - it } ?: -1
             val path = shortPath(response.call.request.url.encodedPath)
@@ -167,6 +175,17 @@ fun HttpClientConfig<*>.timaDefaults(
         }
     })
 }
+
+/** Сервер ответил на запрос. [none] — канала этого устройства у него нет; [callsTop] — вершина ленты звонков. */
+fun interface ReplyHeard {
+    fun heard(none: Boolean, callsTop: Long?)
+}
+
+/** Заголовки подсказки о канале — `server/internal/api/channel_hint.go`. */
+private const val CHANNEL_HEADER = "X-Tima-Channel"
+private const val CHANNEL_NONE = "none"
+private const val CALLS_HEADER = "X-Tima-Calls"
+private const val WS_PATH = "/ws"
 
 /** Путь обновления токена: его `401` не обновляется снова. */
 internal const val RENEW_PATH = "/api/v1/auth/device/token"
@@ -222,6 +241,29 @@ fun timaHttpClient(
 ): HttpClient = HttpClient(httpEngine()) { timaDefaults(tuning, renewal) }
 
 /**
+ * Клиент байтов файлов — ПЛАН-(СВ) §4 (заказчик 2026-12-18: «загрузка и отправка файлов отделить нужно»).
+ *
+ * **Срок — по тишине, а не по общему времени.** Запросу пятнадцати секунд хватает всегда, а файл в 10 МБ укладывался бы в них
+ * только на 5,6 Мбит/с: исправно идущая загрузка рвалась на середине. Теперь срок — [idleMs] без единого байта: идёт — ждём
+ * сколько нужно, встала — обрываем. Тот же вывод, что в беде 2026-09-19 с загрузкой обновления.
+ *
+ * Своего соединения просить не надо: файлы лежат на другом адресе. Токена здесь нет и быть не должно — ссылка подписана сама, а
+ * чужому адресу наш токен не отдаётся.
+ */
+fun timaFilesClient(idleMs: Long = FILE_IDLE_MS): HttpClient = HttpClient(filesEngine()) {
+    followRedirects = false
+    expectSuccess = false
+    install(HttpTimeout) {
+        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+        connectTimeoutMillis = TransportTuning().connectTimeoutMs
+        socketTimeoutMillis = idleMs
+    }
+}
+
+/** Столько файл может не прибавить ни байта (заказчик 2026-12-18, СВ-В3 «а»). */
+const val FILE_IDLE_MS: Long = 30_000L
+
+/**
  * Тот же клиент, но с живым каналом.
  *
  * **Websockets ставится сразу, и клиент остаётся один.** Второй клиент означал бы
@@ -235,10 +277,11 @@ fun timaHttpClient(
 fun timaHttpClientWithChannel(
     tuning: TransportTuning = TransportTuning(),
     renewal: TokenRenewal? = null,
-    /** Перекличка канала; другая — только в экономичном режиме ([ChannelPing]). */
-    pingMs: Long = ChannelPing.NORMAL_MS,
+    /** Раз во сколько спрашивать сервер, жив ли канал; другое — только в проверках. */
+    pingMs: Long = CHANNEL_PING_MS,
+    onReply: ReplyHeard? = null,
 ): HttpClient = HttpClient(channelEngine(tuning, pingMs)) {
-    timaDefaults(tuning, renewal)
+    timaDefaults(tuning, renewal, onReply)
     install(WebSockets) {
         // ── СВОЙ ПИНГ, И ЭТО ОБРАТНОЕ ПРЕЖНЕМУ РЕШЕНИЮ ──────────────────────
         //
@@ -284,9 +327,6 @@ fun timaHttpClientWithChannel(
         // сокетом. У нас пуша пока нет (ПЛАН-(ПУ)-ПУШ-УВЕДОМЛЕНИЙ), и сокет — единственный
         // звонок в дверь.
         //
-        // Экономичный режим (заказчик 2026-10-06) задаёт другой интервал **сознательно**, с
-        // этой ценой: звонок в слепое окно пропадёт. По умолчанию выключен.
-        //
         // **Этой строки одной мало** (беда 2026-12-17): движок OkHttp интервал плагина запоминает, а
         // сокету не передаёт, и с 2026-09-23 по 313 клиент не послал ни одного ping. На JVM перекличку
         // ведёт сам сокет — [channelEngine]; здесь она нужна движкам, где пингует Ktor (Darwin).
@@ -295,24 +335,11 @@ fun timaHttpClientWithChannel(
 }
 
 /**
- * Перекличка живого канала — обычная или экономичная (заказчик 2026-10-06: «экономичный
- * режим с указанием секунд в настройках „Уведомления“, по умолчанию 90 секунд, не включено»).
- *
- * Один на процесс: канал один, и решает за него настройка устройства. Читается при каждом
- * подъёме канала — смена вступает в силу со следующего подъёма.
+ * Перекличка живого канала — см. довод о 45 секундах звонка у [timaHttpClientWithChannel]. Одна на всех: «Экономичный режим»
+ * с интервалом на выбор был с 2026-10-06 по 2026-12-18 и убран заказчиком — батарею он почти не берёг, сервер всё равно
+ * спрашивал молчащий телефон раз в 30 с, а звонок в удлинённое слепое окно пропадал.
  */
-object ChannelPing {
-    /** Обычная перекличка — см. довод о 45 секундах звонка у `timaHttpClientWithChannel`. */
-    const val NORMAL_MS: Long = 18_000L
-
-    /** Секунды экономичного режима; 0 — выключен. */
-    @kotlin.concurrent.Volatile
-    var economySeconds: Int = 0
-
-    val economy: Boolean get() = economySeconds > 0
-
-    fun intervalMs(): Long = if (economy) economySeconds * 1000L else NORMAL_MS
-}
+const val CHANNEL_PING_MS: Long = 18_000L
 
 /**
  * Движок по платформе — единственное, что здесь платформенное.
@@ -332,6 +359,13 @@ expect fun httpEngine(): HttpClientEngineFactory<*>
 expect fun channelEngine(tuning: TransportTuning, pingMs: Long): HttpClientEngineFactory<*>
 
 /**
+ * Движок файлов: тот же, но с небольшим буфером отправки. Записанное в буфер системы для приложения уже «отправлено», и ответа
+ * оно ждёт, пока буфер ещё уходит в сеть: мегабайты буфера на медленной связи — это минута тишины в самом конце файла, и срок
+ * рвал бы почти отправленное.
+ */
+expect fun filesEngine(): HttpClientEngineFactory<*>
+
+/**
  * Соединение с сервером: адрес и клиент, собранные вместе.
  *
  * Заведено, чтобы **Ktor не поднимался выше этого модуля**. Композиция приложения
@@ -339,6 +373,10 @@ expect fun channelEngine(tuning: TransportTuning, pingMs: Long): HttpClientEngin
  * ни движок: смена того и другого остаётся правкой одного модуля.
  */
 class ServerLink(val route: ServerRoute, val client: HttpClient) {
+
+    /** Клиент байтов файлов — свои сроки, см. [timaFilesClient]. Не нужен, пока не попросили первый файл. */
+    val files: HttpClient by lazy { timaFilesClient() }
+
     companion object {
         /**
          * @param живойКанал ставить ли WebSockets. Клиент при этом остаётся ОДИН:
@@ -349,26 +387,11 @@ class ServerLink(val route: ServerRoute, val client: HttpClient) {
             liveChannel: Boolean = false,
             /** Чем обновлять токен при `401`; `null` — не обновлять (вход, проверки). */
             renewal: TokenRenewal? = null,
+            onReply: ReplyHeard? = null,
         ): ServerLink = ServerLink(
             route = ServerRoute.from(RouteConfig(host = host)),
-            client = if (liveChannel) timaHttpClientWithChannel(renewal = renewal)
+            client = if (liveChannel) timaHttpClientWithChannel(renewal = renewal, onReply = onReply)
             else timaHttpClient(renewal = renewal),
         )
-    }
-}
-
-/**
- * Клиент живого канала под текущую перекличку ([ChannelPing]). Обычная — общий клиент связи;
- * экономичная — свой, заведённый под эти секунды: интервал задаётся при постройке клиента и
- * потом не меняется. Здесь, а не в композиции: `HttpClient` выше этого модуля не поднимается.
- */
-class ChannelClients(private val link: ServerLink, private val renewal: TokenRenewal?) {
-    private var economy: Pair<Long, HttpClient>? = null
-
-    fun current(): HttpClient {
-        val ping = ChannelPing.intervalMs()
-        if (ping == ChannelPing.NORMAL_MS) return link.client
-        economy?.let { (ms, client) -> if (ms == ping) return client else runCatching { client.close() } }
-        return timaHttpClientWithChannel(renewal = renewal, pingMs = ping).also { economy = ping to it }
     }
 }
