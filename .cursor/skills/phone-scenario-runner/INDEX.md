@@ -75,3 +75,5 @@
 | PH-70 | preventive | дерево экрана не снимается, команда висит; на снимке — экран блокировки | knowledge/phone.md | нет — росчерк вверх после пробуждения, `mCurrentFocus` — приложение |
 | PH-71 | preventive | нажатие строки «Каталога» открыло другую сущность | knowledge/phone.md | нет — строку искать заново по `content-desc` перед каждым нажатием |
 | PH-72 | diagnostic | фокус у окна ошибки чужого приложения, меток TIMA нет | knowledge/phone.md | нет — `android:id/aerr_close`, потом `am start` |
+| PH-73 | preventive | метка «есть», нажатие — в пустоту: дерево экрана осталось от прошлого запуска | knowledge/phone.md | нет — `rm -f /sdcard/ui.xml` перед каждым `uiautomator dump` |
+| PH-74 | preventive | нужен мёртвый канал при живом Wi-Fi | knowledge/phone.md | нет — Android 16: `cmd connectivity set-package-networking-enabled`, возврат — ловушкой `trap … EXIT` |

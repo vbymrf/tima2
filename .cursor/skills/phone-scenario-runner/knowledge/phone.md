@@ -586,3 +586,24 @@ Honor KSA-LX9 (сборка 87).
 - cause: упало чужое приложение (Google Play на realme), система показывает окно поверх всего; к TIMA не относится.
 - fix: нажать `android:id/aerr_close` («Закрыть приложение»), затем `am start` TIMA и проверить фокус.
 - verify: 2026-11-25, realme: после `aerr_close` фокус у `io.tima.app.v2/io.tima.app.MainActivity`.
+
+## Дерево экрана осталось от прошлого запуска
+- code: PH-73
+- kind: preventive
+- symptom: ожидание метки кончилось сразу, нажатие ничего не сделало, в журнале приложения его нет.
+- check: метка «появилась» раньше строки `SCREEN-OPEN` этого запуска.
+- cause: `uiautomator dump` не снял дерево (приложение запускалось), а прочитан `/sdcard/ui.xml` прошлого снятия.
+- fix: одной командой `rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml`; нет файла — дерева нет, ждать дальше.
+- verify: 2026-12-18, Redmi, 316: с удалением файла метка найдена после запуска, проверка прошла.
+
+## Мёртвый канал при живом Wi-Fi
+- code: PH-74
+- kind: preventive
+- symptom: нужно повторить беду 2026-12-17 — соединение глохнет молча; выключенный Wi-Fi не годится, о нём говорит система.
+- check: Android 16 и разрешение заказчика (меняется настройка телефона).
+- cause: —
+- fix: `cmd connectivity set-chain3-enabled true`, затем `set-package-networking-enabled false io.tima.app.v2`; возврат — `… true
+  io.tima.app.v2` и `set-chain3-enabled false`, ловушкой `trap … EXIT`: сорвавшийся сценарий иначе оставит приложение без сети.
+  Первые 15–20 с запросы висят на прежнем соединении, потом — `UnknownHostException` сразу.
+- verify: 2026-12-18, Redmi: канал признан мёртвым за 22 с; после возврата `get-chain3-enabled` — `disabled`,
+  `get-package-networking-enabled io.tima.app.v2` — `allow`.
