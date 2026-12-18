@@ -18,6 +18,11 @@ sealed interface FoundMessage {
 
     /** Сети нет — спросить позже. */
     data object Offline : FoundMessage
+
+    companion object {
+        /** Причина «удалено или не было» — слово сервера. */
+        const val MISSING = "missing"
+    }
 }
 
 fun interface MessageFinder {
@@ -27,7 +32,12 @@ fun interface MessageFinder {
 
 /** Порт к базе устройства: строка по номеру. Реализуется `core-database`. */
 fun interface LocalMessages {
+    /** `null` — на устройстве его нет; удалённое у всех — с [ChatLine.deleted]. */
     fun line(chatId: String, serverId: Long): ChatLine?
+
+    /** Ответ устройства: сообщение или «удалено»; `null` — не знает, спрашивать сервер. */
+    fun find(chatId: String, serverId: Long): FoundMessage? =
+        line(chatId, serverId)?.let { if (it.deleted) FoundMessage.Unavailable(FoundMessage.MISSING) else FoundMessage.Found(it) }
 }
 
 /** Ссылки на другие сообщения внутри тела: `(вид, переписка, номер)`. Ответ — всегда своей переписки. */

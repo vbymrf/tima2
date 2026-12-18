@@ -103,6 +103,7 @@ class SqlChatFeed(
 
     override fun original(chatId: String, serverId: Long): EditOriginal? {
         val row = db.messagesQueries.byServerId(chatId, serverId).executeAsOneOrNull() ?: return null
+        if (row.deleted != 0L) return null
         val body = openBody(row.direction, row.state, row.body_enc, row.system) ?: return null
         return EditOriginal(
             body = body,
@@ -112,7 +113,7 @@ class SqlChatFeed(
         )
     }
 
-    /** Строка по номеру — вставленному, подкладке, переходу (Решения §11.3–§11.4). */
+    /** Строка по номеру — вставленному, подкладке, переходу (Решения §11.3–§11.4); удалённое — с пометкой и без текста. */
     override fun line(chatId: String, serverId: Long): ChatLine? {
         val row = db.messagesQueries.byServerId(chatId, serverId).executeAsOneOrNull() ?: return null
         return row.toLine(editsOf(chatId))
@@ -147,7 +148,7 @@ class SqlChatFeed(
         // разобрать тело кодеком. Любой из шагов может не удаться, и тогда текста нет —
         // строка остаётся в переписке нечитаемой. Одна испорченная запись не должна
         // лишать человека всей истории. Разбор один — и текст, и оформление (ПЛАН-(РС) РС4).
-        // Удалённое у всех: читать нечего, правок нет — только строка «Сообщение удалено».
+        // Удалённое у всех: читать нечего, правок нет. В ленту не попадает (`chatPage`), сюда приходит по номеру.
         if (deleted != 0L) return toLine(null).copy(deleted = true)
         val edits = editsFrom(all)
         val key = "$dedup_key|$state|$system|${body_enc.contentHashCode()}|" + edits.joinToString(",") { it.contentHashCode().toString() }

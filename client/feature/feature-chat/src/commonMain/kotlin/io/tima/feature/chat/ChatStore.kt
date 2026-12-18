@@ -413,10 +413,11 @@ class ChatStore(
                 // главный поток стоящим в `SQLiteConnectionPool.waitForConnection` внутри
                 // транзакции отметки — то есть рисование ждало базу.
                 val noKey = keyMissing()
+                val before = known
                 known = lines
                 sendPendingMain(lines)
                 superSent(lines)
-                lookUpReferences(lines)
+                lookUpReferences(lines, before)
                 val replies = lines.filter { it.threadRoot != 0L }.groupingBy { it.threadRoot }.eachCount()
                 // «Только продолжение» в ленте не показывается (Решения §11.3): его видно через
                 // подкладку и прямой переход; в `known` оно остаётся — подкладке есть что показать.
@@ -1069,11 +1070,15 @@ class ChatStore(
     /**
      * Ссылки в загруженном, которых нет среди загруженного, — спросить по номеру (Решения §11.3):
      * вставленное и подкладка из другой переписки, ответ на давнее. Ответ кладётся в [ChatState.found].
+     *
+     * Ушедшее из загруженного ([before] — прежнее) спрашивается заново: его могли удалить у всех, и ответ,
+     * полученный до того, показывал бы стёртый текст (2026-12-18).
      */
-    private fun lookUpReferences(lines: List<ChatLine>) {
+    private fun lookUpReferences(lines: List<ChatLine>, before: List<ChatLine>) {
         val find = finder ?: return
         val kind = if (_state.value.group) "group" else "personal"
         val have = lines.mapTo(HashSet()) { "${it.chatId}/${it.serverId}" }
+        before.forEach { gone -> "${gone.chatId}/${gone.serverId}".let { if (it !in have) asked.remove(it) } }
         val wanted = lines.asSequence()
             .mapNotNull { it.rich }
             .flatMap { it.references(chatId, kind) }

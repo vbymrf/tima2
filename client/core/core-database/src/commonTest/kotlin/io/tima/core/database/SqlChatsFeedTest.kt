@@ -74,6 +74,35 @@ class SqlChatsFeedTest {
         )
     }
 
+    // ── удалённое у всех (заказчик 2026-12-18) ──────────────────────────────
+
+    @Test
+    fun удалённое_последнее_уступает_превью_предыдущему_и_не_считается() = runTest {
+        incoming("chat-1", 1, "раньше", ts = 1_000, state = IncomingState.READ)
+        incoming("chat-1", 2, "удалят", ts = 2_000)
+        SqlMessageRemoval(db).markDeleted("chat-1", 2)
+
+        val line = chats.list().first().single()
+
+        assertEquals("раньше", line.preview)
+        assertEquals(1_000, line.atMs)
+        assertEquals(0, line.unread, "числа о сообщении, которого нет, быть не должно")
+    }
+
+    @Test
+    fun удалили_единственное_переписка_на_месте_без_превью() = runTest {
+        incoming("chat-1", 1, "удалят", ts = 1_000)
+        outgoing("chat-2", "своё", ts = 2_000)
+        SqlMessageRemoval(db).markDeleted("chat-1", 1)
+
+        val (other, line) = chats.list().first()
+
+        assertEquals("chat-2", other.chatId)
+        assertEquals("", line.preview, "«Новое сообщение» о стёртом — неправда")
+        assertNull(line.lastDisplay)
+        assertEquals(0, line.unread)
+    }
+
     // ── пустая переписка ────────────────────────────────────────────────────
 
     /**

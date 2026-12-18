@@ -28,6 +28,7 @@ class ReferencesInChatStoreTest {
     private val stream = MutableStateFlow<List<ChatLine>>(emptyList())
     private val asked = mutableListOf<String>()
     private val logged = mutableListOf<String>()
+    private val removed = mutableSetOf<Long>()
 
     private val codec = object : MessageBodyCodec {
         override fun encodeText(text: String) = text.encodeToByteArray()
@@ -36,7 +37,8 @@ class ReferencesInChatStoreTest {
 
     private val finder = MessageFinder { kind, chat, number ->
         asked += "$kind:$chat:$number"
-        if (number == 5L) FoundMessage.Unavailable("level", 3)
+        if (number in removed) FoundMessage.Unavailable(FoundMessage.MISSING)
+        else if (number == 5L) FoundMessage.Unavailable("level", 3)
         else FoundMessage.Found(ChatLine(dedupKey = "r", chatId = chat, display = MessageDisplay.RECEIVED, text = "там", outgoing = false, atMs = 0, localId = 0, serverId = number))
     }
 
@@ -71,6 +73,24 @@ class ReferencesInChatStoreTest {
         stream.value = listOf(line(2, RichBlock.Underlay("personal", "chat-1", 1, author = false, lines = 3)), line(1))
         runCurrent()
         assertEquals(emptyList(), asked)
+    }
+
+    /** Сообщение пропало из ленты, а ответ на него остался: в блоке ответа — «удалено», а не стёртый текст (2026-12-18). */
+    @Test
+    fun ответ_на_удалённое_знает_что_оно_удалено() = runTest {
+        val s = store(backgroundScope)
+        val reply = RichBlock.Reply("u-1", "", 1)
+        fun look() = chatLooks(s.state.value, "Аня", io.tima.domain.chat.PersonLook(), "Участник").first(reply)
+        // Исходное старше ленты — ответ получен по номеру; потом лента доросла до него.
+        stream.value = listOf(line(2, reply))
+        runCurrent()
+        assertEquals(ReplyLook("Аня", "там"), look())
+        stream.value = listOf(line(2, reply), line(1))
+        runCurrent()
+        removed += 1
+        stream.value = listOf(line(2, reply))
+        runCurrent()
+        assertEquals(ReplyLook("Аня", null, deleted = true), look())
     }
 
     @Test

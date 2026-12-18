@@ -72,7 +72,6 @@ fun PeekSheet(found: FoundMessage, onClose: () -> Unit, onOpenChat: (() -> Unit)
                     is FoundMessage.Found -> {
                         val rich = found.line.rich
                         when {
-                            found.line.deleted -> Tertiary(Tima.words.chat.deleted)
                             rich != null -> RichBody(rich, Modifier.fillMaxWidth())
                             else -> Caption(found.line.text.orEmpty(), fontSize = TimaType.sz4)
                         }

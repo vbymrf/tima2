@@ -88,11 +88,12 @@ class SqlChatsFeed(
         peerId = peer_id,
         sectionId = section_id ?: "",
         groupKind = group_kind?.let(GroupKind::fromWire),
-        preview = preview(last_direction, last_state, last_body),
+        // Осталось одно удалённое (2026-12-18): показывать из него нечего — ни текста, ни «нового», ни галочки.
+        preview = if (last_deleted != 0L) "" else preview(last_direction, last_state, last_body),
         // То же правило, что в переписке: входящее от себя же — своё.
-        lastOutgoing = last_direction == OUTGOING ||
-            (last_sender.isNotEmpty() && (last_sender == myUserId || last_sender in priorIds())),
-        lastDisplay = displayOf(last_direction, last_state),
+        lastOutgoing = last_deleted == 0L && (last_direction == OUTGOING ||
+            (last_sender.isNotEmpty() && (last_sender == myUserId || last_sender in priorIds()))),
+        lastDisplay = if (last_deleted != 0L) null else displayOf(last_direction, last_state),
         atMs = last_at ?: 0,
         unread = unread.toInt(),
     )

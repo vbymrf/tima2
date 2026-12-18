@@ -579,7 +579,13 @@ class Notices(
      * не держать до следующего запуска.
      */
     fun entityRead(kind: String, entityId: String, by: String) {
-        val tab = topTab("$kind:") ?: return
+        clear(topTab("$kind:") ?: return, entityId, by)
+    }
+
+    /** В личной переписке непрочитанного не осталось, хотя её не открывали: удалили сообщение, о котором уведомили (2026-12-18). */
+    fun nothingLeft(chatId: String, by: String) = clear(NoticeTab.Chats, chatId, by)
+
+    private fun clear(tab: NoticeTab, entityId: String, by: String) {
         scope.launch {
             lock.withLock {
                 val cleared = journal.clearEntity(tab, entityId, by, now())

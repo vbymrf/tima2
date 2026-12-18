@@ -118,6 +118,7 @@ SELECT
     m.state             AS last_state,
     m.sender_id         AS last_sender,
     m.body_enc          AS last_body,
+    m.deleted           AS last_deleted,
     COALESCE(m.server_ts, m.client_ts) AS last_at,
     c.kind              AS kind,
     c.title_enc         AS title_enc,
@@ -126,7 +127,7 @@ SELECT
     c.group_kind        AS group_kind,
     (
         SELECT COUNT(*) FROM messages n
-        WHERE n.chat_id = m.chat_id AND n.direction = 1 AND n.state != :readState AND n.edit_of = 0
+        WHERE n.chat_id = m.chat_id AND n.direction = 1 AND n.state != :readState AND n.edit_of = 0 AND n.deleted = 0
     ) AS unread
 FROM messages m
 -- LEFT JOIN, а не подзапрос на каждый столбец: подзапрос генератор считает
@@ -138,7 +139,7 @@ WHERE m.local_id = (
     SELECT x.local_id FROM messages x
     -- Правка — не последняя строка в списке (ADR-0045).
     WHERE x.chat_id = m.chat_id AND x.edit_of = 0
-    -- Удалённое — последней строкой, только когда другого нет: превью читать в нём нечего.
+    -- Удалённое — только когда другого нет: переписка остаётся в списке на своём месте, без превью.
     ORDER BY x.deleted, COALESCE(x.server_ts, x.client_ts) DESC, x.local_id DESC
     LIMIT 1
 )

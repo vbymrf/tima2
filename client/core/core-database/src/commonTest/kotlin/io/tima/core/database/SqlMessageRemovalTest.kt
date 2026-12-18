@@ -3,6 +3,7 @@ package io.tima.core.database
 import io.tima.core.outbox.IncomingEntry
 import io.tima.core.outbox.IncomingState
 import io.tima.domain.chat.DecodedLine
+import io.tima.domain.chat.FoundMessage
 import io.tima.domain.chat.MessageBodyCodec
 import io.tima.domain.chat.MessagePicks
 import io.tima.domain.chat.ObserveChat
@@ -15,8 +16,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Удаление в базе устройства (Решения §8) и Подборка (§11.2): у себя — строки нет, у всех —
- * «Сообщение удалено» без содержимого; правки уходят вместе с исходным.
+ * Удаление в базе устройства (Решения §8) и Подборка (§11.2): у себя — строки нет, у всех — в переписке сообщения
+ * нет вовсе (заказчик 2026-12-18), в базе остаётся пометка без содержимого; правки уходят вместе с исходным.
  */
 class SqlMessageRemovalTest {
 
@@ -40,16 +41,50 @@ class SqlMessageRemovalTest {
     }
 
     @Test
-    fun у_всех_строка_остаётся_удалённой_без_содержимого_и_правок() = runTest {
+    fun у_всех_в_переписке_сообщения_нет_вовсе() = runTest {
         incoming(1, "было")
         incoming(2, "правка", editOf = 1)
+        incoming(3, "осталось")
         removal.markDeleted("c", 1)
-        val line = ObserveChat(feed).page("c").first().single()
+        assertEquals(listOf("осталось"), ObserveChat(feed).page("c").first().map { it.text })
+        assertEquals(2L, db.messagesQueries.countAll().executeAsOne(), "правка стёрта вместе с исходным")
+        assertNull(feed.original("c", 1), "удалённое не правится")
+    }
+
+    @Test
+    fun спросившему_по_номеру_известно_что_удалено() {
+        incoming(1, "было")
+        removal.markDeleted("c", 1)
+        val line = feed.line("c", 1)!!
         assertTrue(line.deleted)
         assertNull(line.text)
-        assertEquals(0, line.edits)
-        assertEquals(1L, db.messagesQueries.countAll().executeAsOne(), "правка стёрта вместе с исходным")
-        assertNull(feed.original("c", 1), "удалённое не правится")
+        assertEquals(FoundMessage.Unavailable(FoundMessage.MISSING), feed.find("c", 1), "сервер спрашивать незачем")
+        assertNull(feed.find("c", 9), "чего на устройстве не было — решает сервер")
+    }
+
+    @Test
+    fun удалённое_не_возвращается_повторным_приходом() = runTest {
+        incoming(1, "было")
+        removal.markDeleted("c", 1)
+        val again = inbox.putIfAbsent(IncomingEntry(chatId = "c", messageId = 1, envelope = byteArrayOf(9), state = IncomingState.RECEIVED, receivedAtMs = 5, sentAtMs = 5))
+        assertEquals(false, again, "пометка занимает место сообщения")
+        assertTrue(ObserveChat(feed).page("c").first().isEmpty())
+    }
+
+    @Test
+    fun удалённое_не_считается_непрочитанным_и_не_занимает_места_в_ленте() = runTest {
+        val read = SqlReadState(db)
+        incoming(1, "первое")
+        incoming(2, "второе")
+        incoming(3, "третье")
+        removal.markDeleted("c", 1)
+        assertEquals(2L, read.unread("c"))
+        assertEquals(2L, feed.firstUnread("c"), "черта «Новые сообщения» — над первым, которое видно")
+        assertEquals(2, feed.depth("c", 2), "удалённое в счёт места не идёт")
+        assertEquals(0, feed.depth("c", 1), "к удалённому лента не дорастает")
+        removal.markDeleted("c", 2)
+        removal.markDeleted("c", 3)
+        assertTrue(read.unreadChats().isEmpty(), "удалили всё непрочитанное — переписка не новая")
     }
 
     @Test

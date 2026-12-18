@@ -93,7 +93,9 @@ CREATE TABLE messages (
     -- Правка в переписке отдельной строкой не показывается: она накладывается на исходное.
     -- Дописан миграцией 18.sqm, отсюда и место в конце.
     edit_of         INTEGER NOT NULL DEFAULT 0,
-    -- Удалено у всех (Решения §8): строка «Сообщение удалено» остаётся, содержимое стёрто.
+    -- Удалено у всех (Решения §8): содержимое стёрто, в переписке сообщения нет (заказчик 2026-12-18) — ни в
+    -- ленте, ни в счёте непрочитанного, ни в превью. Сама строка остаётся: по ней повторно пришедшее то же
+    -- сообщение не появится снова, а ответ на него знает, что оно удалено.
     -- Дописан миграцией 19.sqm, отсюда и место в конце.
     deleted         INTEGER NOT NULL DEFAULT 0,
     -- «Только продолжение» (Решения §11.3): в ленте переписки само не показывается — только
@@ -195,7 +197,7 @@ SELECT * FROM messages WHERE direction = 0 AND state IN (?, ?, ?) ORDER BY local
 -- обязан быть устойчивым.
 chatPage:
 SELECT * FROM messages
-WHERE chat_id = ? AND edit_of = 0
+WHERE chat_id = ? AND edit_of = 0 AND deleted = 0
 ORDER BY COALESCE(server_ts, client_ts) DESC, local_id DESC
 LIMIT ?;
 
@@ -203,17 +205,17 @@ LIMIT ?;
 -- «Новые сообщения». Порядок — как у ленты. Нет — пусто.
 firstUnread:
 SELECT server_id FROM messages
-WHERE chat_id = :chatId AND edit_of = 0 AND direction = 1 AND state = :stored AND server_id IS NOT NULL
+WHERE chat_id = :chatId AND edit_of = 0 AND deleted = 0 AND direction = 1 AND state = :stored AND server_id IS NOT NULL
 ORDER BY COALESCE(server_ts, client_ts) ASC, local_id ASC
 LIMIT 1;
 
 -- Место сообщения в ленте, считая от нового (1 — последнее), в том же порядке, что `chatPage`:
 -- сколько строк ленты нужно, чтобы оно в неё вошло (переход к старому, заказчик 2026-11-09).
--- Нет такого в переписке — 0.
+-- Нет такого в переписке или оно удалено — 0.
 chatDepth:
 SELECT COUNT(*) FROM messages AS m
-JOIN messages AS t ON t.chat_id = m.chat_id AND t.server_id = :serverId AND t.edit_of = 0
-WHERE m.chat_id = :chatId AND m.edit_of = 0
+JOIN messages AS t ON t.chat_id = m.chat_id AND t.server_id = :serverId AND t.edit_of = 0 AND t.deleted = 0
+WHERE m.chat_id = :chatId AND m.edit_of = 0 AND m.deleted = 0
   AND (COALESCE(m.server_ts, m.client_ts) > COALESCE(t.server_ts, t.client_ts)
     OR (COALESCE(m.server_ts, m.client_ts) = COALESCE(t.server_ts, t.client_ts) AND m.local_id >= t.local_id));
 
@@ -227,8 +229,8 @@ ORDER BY COALESCE(server_ts, client_ts), local_id;
 
 -- ── Удаление (Решения §8) ───────────────────────────────────────────────────
 
--- У всех: строка остаётся «Сообщение удалено», содержимое стирается — пустые байты (zeroblob), а не
--- закрытый пустой текст: читать там нечего. Работает вместе с PRAGMA secure_delete.
+-- У всех: строка остаётся пометкой, которой в переписке не видно, содержимое стирается — пустые байты
+-- (zeroblob), а не закрытый пустой текст: читать там нечего. Работает вместе с PRAGMA secure_delete.
 markDeleted:
 UPDATE messages SET deleted = 1, body_enc = zeroblob(0) WHERE chat_id = ? AND server_id = ? AND edit_of = 0;
 
@@ -240,9 +242,9 @@ DELETE FROM messages WHERE chat_id = ? AND edit_of = ?;
 deleteForMe:
 DELETE FROM messages WHERE chat_id = ? AND dedup_key = ?;
 
--- Исходное для правки — по серверному номеру.
+-- Сообщение по серверному номеру — и удалённое тоже: ответу и ссылке на него надо знать, что его нет.
 byServerId:
-SELECT * FROM messages WHERE chat_id = ? AND server_id = ? AND edit_of = 0 AND deleted = 0 LIMIT 1;
+SELECT * FROM messages WHERE chat_id = ? AND server_id = ? AND edit_of = 0 LIMIT 1;
 
 markSent:
 UPDATE messages SET state = ?, server_id = ?, server_ts = ?, sealed_epoch = NULL
@@ -391,7 +393,7 @@ SELECT coalesce(max(client_ts), 0) FROM messages WHERE direction = 1 AND chat_id
 -- конверта, до разбора, — его сверка и не снимает. Заказчик 2026-10-05, Г.
 unreadChats:
 SELECT chat_id, max(server_id) FROM messages
-WHERE direction = 1 AND state <> :read AND state <> :undecryptable AND edit_of = 0 GROUP BY chat_id;
+WHERE direction = 1 AND state <> :read AND state <> :undecryptable AND edit_of = 0 AND deleted = 0 GROUP BY chat_id;
 
 -- Сколько сообщений В ЭТОЙ переписке ещё не отмечены прочитанными.
 --
@@ -404,7 +406,7 @@ WHERE direction = 1 AND state <> :read AND state <> :undecryptable AND edit_of =
 -- страниц за 55 секунд, главный поток в SQLiteConnectionPool.waitForConnection.
 unreadInChat:
 SELECT count(*) FROM messages
-WHERE direction = 1 AND chat_id = :chatId AND state = :stored AND edit_of = 0;
+WHERE direction = 1 AND chat_id = :chatId AND state = :stored AND edit_of = 0 AND deleted = 0;
 
 updateIncoming:
 UPDATE messages SET state = ?, attempts = ?, undecryptable_reason = ?, first_reason = ? WHERE dedup_key = ?;

@@ -114,6 +114,21 @@ class NoticesTest {
         assertEquals(setOf("ch-2"), io.tima.domain.chat.NoticeCounts(журнал.activeNow()).entities(io.tima.domain.chat.NoticeTab.Channels))
     }
 
+    /** Удалили сообщение, о котором уведомили (2026-12-18): строка и число уходят, у остальных — на месте. */
+    @Test
+    fun удалили_единственное_непрочитанное_уведомление_снято() = runTest {
+        val уведомления = уведомления()
+        уведомления.arrived("chat-1", "u-борис", ref = "chat-1/1")
+        уведомления.arrived("chat-2", "u-борис", ref = "chat-2/1")
+        уведомления.nothingLeft("chat-1", "сообщение удалено")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("chat-2"), io.tima.domain.chat.NoticeCounts(журнал.activeNow()).entities(io.tima.domain.chat.NoticeTab.Chats))
+        уведомления.nothingLeft("chat-2", "сообщение удалено")
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, показ.значок.last(), "на значке осталось число о том, чего нет")
+        assertTrue(показ.снято.isNotEmpty(), "строка в шторке осталась")
+    }
+
     // ── две стадии одной строки (У6) ────────────────────────────────────────
 
     @Test

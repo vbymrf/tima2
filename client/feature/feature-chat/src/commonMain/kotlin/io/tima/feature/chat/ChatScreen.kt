@@ -778,13 +778,19 @@ fun chatLooks(
     val remote: (String, Long) -> ChatLine? = { chat, number ->
         (state.found["$chat/$number"] as? io.tima.domain.chat.FoundMessage.Found)?.line
     }
+    // «Нет такого» — удалили у всех: в ленте его нет, и знает об этом только поиск по номеру.
+    val missing: (String, Long) -> Boolean = { chat, number ->
+        (state.found["$chat/$number"] as? io.tima.domain.chat.FoundMessage.Unavailable)?.reason == io.tima.domain.chat.FoundMessage.MISSING
+    }
     val replyLook: (io.tima.domain.chat.RichBlock.Reply) -> ReplyLook = { reply ->
-        val found = state.lines.firstOrNull { it.serverId == reply.messageId } ?: remote(reply.chatId, reply.messageId)
+        // Пустая переписка у ответа — эта же.
+        val chat = reply.chatId.ifEmpty { state.lines.firstOrNull()?.chatId.orEmpty() }
+        val found = state.lines.firstOrNull { it.serverId == reply.messageId } ?: remote(chat, reply.messageId)
         val name = when {
             !state.group -> peer
             else -> state.names[reply.userId]?.line(authorLook) ?: someone
         }
-        ReplyLook(name = name, preview = found?.text, deleted = found?.deleted == true)
+        ReplyLook(name = name, preview = found?.text, deleted = found == null && missing(chat, reply.messageId))
     }
     // Вставленное и подкладка — по этой же переписке; из другой — «Сообщение из другой переписки»
     // до получения по номеру (ПЛАН-(РС) РС7).
@@ -796,7 +802,8 @@ fun chatLooks(
         if (found == null) {
             // Сервер ответил «нет такого» — так и сказать, а не «из другой переписки».
             val stub = state.found["$chat/$number"] as? io.tima.domain.chat.FoundMessage.Unavailable
-            QuoteLook(null, null, deleted = stub?.reason == "missing", why = stub?.reason?.takeIf { it != "missing" }, whyLevel = stub?.level)
+            val gone = missing(chat, number)
+            QuoteLook(null, null, deleted = gone, why = stub?.reason?.takeIf { !gone }, whyLevel = stub?.level)
         } else QuoteLook(
             name = when {
                 found.outgoing -> null
@@ -804,8 +811,7 @@ fun chatLooks(
                 else -> state.names[found.senderId]?.line(authorLook) ?: someone
             },
             text = found.text,
-            deleted = found.deleted,
-            rich = found.rich?.takeUnless { found.deleted },
+            rich = found.rich,
         )
     }
     return replyLook to quoteLook
@@ -1004,8 +1010,6 @@ private fun BubbleOf(
     val text = line.text
     val rich = line.rich
     when {
-        // Удалено у всех (Решения §8): строка осталась, содержимого нет.
-        line.deleted -> Chip(Tima.words.chat.deleted, kind = ChipKind.Quiet)
         // «Не подтверждено» (план КК, КК13): текст приглушён, под ним пометка; нажатие — пояснение.
         text != null && line.unverified -> Unverified { if (rich != null) RichBody(rich) else PlainWithLinks(text) }
         // Оформленное (ПЛАН-(РС) РС4) — блоками; обычное — текстом, как было.

@@ -29,6 +29,25 @@ class JumpsAndSelectTest {
         assertTrue(a.difference(b) > 0.0)
     }
 
+    /** Ответ на удалённое (2026-12-18): идти некуда, и «Перейти к сообщению?» не спрашивается. */
+    @Test
+    fun к_удалённому_не_зовут() {
+        val asked = mutableListOf<String?>()
+        val went = mutableListOf<Long>()
+        lateinit var open: (String, String, Long) -> Unit
+        capture("переход-к-удалённому", 40, 40, dark = false) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalGate provides { ask -> asked += (ask as GateAsk.Message).preview },
+                LocalQuoteLook provides { _, _, id -> if (id == 1L) QuoteLook(null, null, deleted = true) else QuoteLook(null, "есть") },
+                LocalOpenMessage provides { _, _, id -> went += id },
+            ) { open = rememberMessageOpen() }
+        }
+        open("reply", "c", 1)
+        open("reply", "c", 2)
+        assertEquals(listOf<String?>("есть"), asked)
+        assertEquals(emptyList(), went, "сам переход — только по «Перейти»")
+    }
+
     @Test
     fun просьба_перехода_и_подсветка() = runTest {
         val j = FeedJumps()

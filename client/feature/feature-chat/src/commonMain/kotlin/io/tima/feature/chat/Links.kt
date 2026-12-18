@@ -151,7 +151,8 @@ internal fun rememberLinkOpen(): (String) -> Unit {
 
 /**
  * Как перейти к сообщению здесь: через окно перехода — автор и строка из сообщения; нет окна —
- * сразу. Сам переход — [LocalOpenMessage] переписки.
+ * сразу. Сам переход — [LocalOpenMessage] переписки. Удалено у всех — идти некуда: блок сам говорит
+ * «Сообщение удалено», и окно «Перейти к сообщению?» обещало бы то, чего нет (2026-12-18).
  */
 @Composable
 internal fun rememberMessageOpen(): (kind: String, chatId: String, messageId: Long) -> Unit {
@@ -160,11 +161,11 @@ internal fun rememberMessageOpen(): (kind: String, chatId: String, messageId: Lo
     val look = LocalQuoteLook.current
     val open = LocalOpenMessage.current
     return { kind, chat, id ->
-        if (gate == null) {
-            open(kind, chat, id)
-        } else {
-            val l = look(kind, chat, id)
-            gate(GateAsk.Message(l.name, l.text, { open(kind, chat, id) }, blocked))
+        val l = look(kind, chat, id)
+        when {
+            l.deleted -> Unit
+            gate == null -> open(kind, chat, id)
+            else -> gate(GateAsk.Message(l.name, l.text, { open(kind, chat, id) }, blocked))
         }
     }
 }

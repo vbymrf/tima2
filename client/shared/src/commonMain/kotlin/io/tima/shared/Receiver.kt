@@ -595,13 +595,7 @@ class Receiver(
                 cursor = null,
                 onGroupKeys = { decision -> aboutKeys(decision) },
                 onLevelNarrowed = { decision -> aboutLevel(decision) },
-                // Удалили у всех (Решения §8): «Сообщение удалено», содержимое и правки стёрты.
-                onMessageDeleted = { decision ->
-                    environment.removal.markDeleted(decision.chatId, decision.messageId)
-                    inside?.gone(io.tima.domain.chat.InAppNotices.messageKey(decision.chatId, decision.messageId))
-                    // Удалённое закреплённое открепляется само: сервер снял его в самом удалении.
-                    pins.deleted(decision.chatId, decision.messageId)
-                },
+                onMessageDeleted = { decision -> aboutDeleted(decision.chatId, decision.messageId) },
                 onMessagePinned = { decision -> aboutPin(decision) },
                 onCommunityLinked = { decision -> aboutCommunityLink(decision) },
                 // Файл почтальона: просьба загрузить снова, «получатель забрал» (Решения §6).
@@ -1142,13 +1136,29 @@ class Receiver(
     }
 
     /**
+     * Удалили у всех (Решения §8): из переписки сообщение пропадает, содержимое, правки и сохранённая для ссылок
+     * копия стёрты. Вместе с ним уходит всё, что на него показывало: карточка внутри приложения, закреплённое
+     * (сервер снял его в самом удалении) и число у личной переписки, если непрочитанным было только оно. У группы
+     * число держит вершина с сервера — его снимает просмотр.
+     */
+    private fun aboutDeleted(chatId: String, messageId: Long) {
+        environment.removal.markDeleted(chatId, messageId)
+        runCatching { environment.refCache.drop(chatId, messageId) }
+        inside?.gone(io.tima.domain.chat.InAppNotices.messageKey(chatId, messageId))
+        pins.deleted(chatId, messageId)
+        if (environment.chatFacts.kindOf(chatId) != io.tima.domain.chat.ChatKind.Group && chatId !in environment.readState.unreadChats()) {
+            notices?.nothingLeft(chatId, "сообщение удалено")
+        }
+    }
+
+    /**
      * Сообщение по номеру (Решения §11.3–§11.4): сначала база устройства, потом сервер. Группа —
      * кадром с той же проверкой подписи и ключом, что лента; канал — открытым текстом; личное, которого
      * нет на устройстве, сервер отдаёт только обёрткой для этого устройства — его догонит история, а
      * здесь оно «недоступно».
      */
     val finder = io.tima.domain.chat.MessageFinder { kind, chatId, serverId ->
-        environment.localMessages.line(chatId, serverId)?.let { return@MessageFinder io.tima.domain.chat.FoundMessage.Found(it) }
+        environment.localMessages.find(chatId, serverId)?.let { return@MessageFinder it }
         val answer = network.byNumber.find(kind, chatId, serverId)
         val found = answered(chatId, serverId, answer)
         // Полученное — на устройство, закрытым ключом устройства (ПЛАН-(УК) УК1): «Указатели» берут оттуда.
@@ -1171,7 +1181,7 @@ class Receiver(
      * и только потом сервер.
      */
     val pointerFinder = io.tima.domain.chat.MessageFinder { kind, chatId, serverId ->
-        environment.localMessages.line(chatId, serverId)?.let { return@MessageFinder io.tima.domain.chat.FoundMessage.Found(it) }
+        environment.localMessages.find(chatId, serverId)?.let { return@MessageFinder it }
         val kept = runCatching { environment.refCache.get(chatId, serverId) }.getOrNull()
         val fromKept = when (kept?.first) {
             REF_FRAME -> answered(chatId, serverId, io.tima.core.network.MessageByNumberOverHttp.Answer.GroupFrame(kept.second))
