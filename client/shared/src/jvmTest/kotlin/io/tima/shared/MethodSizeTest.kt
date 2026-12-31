@@ -244,7 +244,7 @@ class MethodSizeTest {
          * строки она могла бы снова дорасти до общего потолка, и никто бы этого не заметил.
          */
         val OWN = mapOf(
-            "io/tima/shared/RootKt.App" to 27_457,
+            "io/tima/shared/RootKt.App" to 26_412,
         )
 
         /**
@@ -253,7 +253,7 @@ class MethodSizeTest {
          * На начало разбора — 192: содержимое окон берёт из `App` около 190 переменных. Цель части 1
          * ПЛАН-(РК) — не больше 100.
          */
-        const val SLOTS_CEILING = 138
+        const val SLOTS_CEILING = 126
 
         /** На сколько ячеек самый длинный список может стать короче потолка, прежде чем потолок обязан опуститься. */
         const val SLOTS_SLACK = 20

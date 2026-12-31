@@ -2,7 +2,11 @@ package io.tima.shared
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
 import io.tima.core.words.CurrentWords
@@ -11,7 +15,7 @@ import io.tima.domain.chat.ChatLine
 import io.tima.domain.chat.PageStep
 import io.tima.feature.chat.FriendsFeedStore
 import io.tima.feature.chat.PageStore
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
@@ -68,42 +72,76 @@ internal class WallKit(
 }
 
 /**
- * Лента друзей (ОЛ16) с лентой на устройстве (ОЛ20) и опросом раз в минуту: число новых в «Друзьях» и новых
- * подписчиков своей Стены (Р13) — на окнах «Социум» и «Страница».
+ * **Стена и «Друзья»** — держатель темы (ПЛАН-(РК) РК3): хранилище своей страницы, лента друзей, полка лент
+ * на устройстве и состояние окна Стены — лист, «Показывать», меню записи, эмоции.
  */
-@Composable
-internal fun rememberFriendsFeed(
-    network: Network,
-    environment: Environment,
-    userId: String,
-    scope: CoroutineScope,
-    shelf: FeedShelf,
-    page: PageStore,
-): FriendsFeedStore {
-    val feed = remember(userId) {
-        FriendsFeedStore(
-            network.walls, scope,
-            seenLoad = { runCatching { environment.settings.all().first()["friends.seen.$userId"]?.toLongOrNull() }.getOrNull() ?: 0L },
-            seenSave = { v -> environment.settings.put("friends.seen.$userId", v.toString()) },
-            askToJoin = { gid -> network.groups.askToJoin(gid) is io.tima.core.network.AskResult.Asked },
-            restore = { shelf.load(FeedShelf.FRIENDS) },
-            keep = { list -> shelf.keep(FeedShelf.FRIENDS, list, replace = false) },
-        )
+@Stable
+internal class WallDesk(val core: AppCore) : CoreNames by core {
+    // Окно 5 «Страница»: своя лента — своё и принесённое. Один Store на приложение: одна
+    // страница у человека, и второй показывал бы то же самое со своим отставанием.
+    // Ленты на устройстве (ПЛАН-(ОЛ) ОЛ20): Стена своя и чужие, «Друзья».
+    /** Полка лент на устройстве: Стена и «Друзья» лежат здесь и не качаются заново при открытии. */
+    val feedShelf = FeedShelf(environment.socialCache)
+    val page = PageStore(
+        network.pages, scope, switches = network.commentSwitches,
+        // Своя запись — тем же редактором, что сообщение (Решения §10.2).
+        writer = io.tima.domain.chat.WriteToPage(network.pagePosts, io.tima.core.encryption.ComposedBodiesOverKodium),
+        // Черновик записи — зашифрованным, переживает перезапуск (журнал работ, строка 30).
+        drafts = LoggedDrafts(environment.drafts),
+        bodies = io.tima.core.encryption.ComposedBodiesOverKodium,
+        // Стена (ПЛАН-(ОЛ) ОЛ13): лист, подписчики, закрепление — Стена и есть канал.
+        walls = network.walls,
+        pinOf = { ch -> network.reactions.channelPin(ch) },
+        setPin = { ch, post -> network.reactions.setChannelPin(ch, post) },
+        restore = { feedShelf.load(FeedShelf.wall(session.userId)) },
+        keep = { list -> feedShelf.keep(FeedShelf.wall(session.userId), list, replace = true) },
+    )
+    // Стена: лист, «Показывать», меню записи, «Удалить запись?», эмоции — состояние окна (ПЛАН-(ОЛ) ОЛ13).
+    var wallSheet by mutableStateOf(false)
+    var wallShow by mutableStateOf(false)
+    var wallMenu by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
+    var wallConfirm by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
+    var wallRate by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
+    var friendsRate by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
+    // «Сохранить на Стену» — WallKit.kt (вынесено из App: предел размера метода JVM).
+    val wallKit = WallKit(network, page)
+    val wallReactions = androidx.compose.runtime.mutableStateMapOf<Long, io.tima.domain.chat.Reactions>()
+    // «Друзья» в «Социуме» — лента Стен друзей и подписок (ПЛАН-(ОЛ) ОЛ16). Полученное не вычищается; число новых —
+    // на вкладке и на окне, без уведомлений на телефон (11а).
+    val friendsFeed = FriendsFeedStore(
+        network.walls, scope,
+        seenLoad = { runCatching { environment.settings.all().first()["friends.seen.${session.userId}"]?.toLongOrNull() }.getOrNull() ?: 0L },
+        seenSave = { v -> environment.settings.put("friends.seen.${session.userId}", v.toString()) },
+        askToJoin = { gid -> network.groups.askToJoin(gid) is io.tima.core.network.AskResult.Asked },
+        restore = { feedShelf.load(FeedShelf.FRIENDS) },
+        keep = { list -> feedShelf.keep(FeedShelf.FRIENDS, list, replace = false) },
+    )
+    private val friendsStateWarm = Warm(friendsFeed.state)
+    val friendsState get() = friendsStateWarm.value
+    // Лист своей Стены — ради числа новых подписчиков на «Странице» и на «⚙ Стена» (Р13).
+    private val pageNowWarm = Warm(page.state)
+    val pageNow get() = pageNowWarm.value
+
+    /** Держать подписки — зовётся при создании держателя. */
+    @Composable
+    fun hold() {
+        friendsStateWarm.hold()
+        pageNowWarm.hold()
     }
-    LaunchedEffect(feed) {
-        while (true) {
-            feed.pollCount()
-            page.refreshWall()
-            kotlinx.coroutines.delay(60_000)
-        }
-    }
-    return feed
 }
 
-/** Полка лент на устройстве и её уборка по «Память и трафик» → «Ленты» — раз при входе, как у разделов медиа. */
+/** Держатель Стены — один на `App`. */
 @Composable
-internal fun rememberFeedShelf(environment: Environment): FeedShelf {
-    val shelf = remember(environment) { FeedShelf(environment.socialCache) }
+internal fun rememberWallDesk(core: AppCore): WallDesk {
+    val desk = remember(core) { WallDesk(core) }
+    desk.hold()
+    return desk
+}
+
+/** Уборка полки лент по «Память и трафик» → «Ленты» — раз при входе, как у разделов медиа. */
+@Composable
+internal fun WallDesk.ShelfJobs() {
+    val shelf = feedShelf
     LaunchedEffect(shelf) {
         val saved = runCatching { environment.settings.all().first() }.getOrNull().orEmpty()
         val days = saved[FeedShelf.DAYS_KEY]?.toIntOrNull() ?: FeedShelf.DEFAULT_DAYS
@@ -111,5 +149,20 @@ internal fun rememberFeedShelf(environment: Environment): FeedShelf {
         val removed = runCatching { shelf.prune(msNow(), days, mb) }.getOrDefault(0)
         if (removed > 0) Journal.note(LogCode.FILE_STORE, "уборка лент", "убрано" to removed)
     }
-    return shelf
+}
+
+/**
+ * Опрос раз в минуту: число новых в «Друзьях» и новых подписчиков своей Стены (Р13) — на окнах «Социум» и
+ * «Страница».
+ */
+@Composable
+internal fun WallDesk.FeedJobs() {
+    val feed = friendsFeed
+    LaunchedEffect(feed) {
+        while (true) {
+            feed.pollCount()
+            page.refreshWall()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
 }
