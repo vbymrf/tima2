@@ -17,6 +17,35 @@
   }
   toEnd();
   window.addEventListener('load', toEnd);
+  // Подразделы «Подписок»: нажатие — к разделу списка; при прокрутке выделен раздел, что на экране
+  function markSection(list) {
+    var win = list.closest('.окно'), row = win && win.querySelector('.подразделы');
+    if (!row) return;
+    var top = list.getBoundingClientRect().top, cur = null;
+    list.querySelectorAll('.раздел[data-sec]').forEach(function (h) {
+      if (h.getBoundingClientRect().top - top <= 8) cur = h.dataset.sec;
+    });
+    if (!cur) { var first = list.querySelector('.раздел[data-sec]'); cur = first && first.dataset.sec; }
+    // В самом конце — последний раздел, даже если его заголовок не дошёл до верха
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 2) {
+      var all = list.querySelectorAll('.раздел[data-sec]');
+      if (all.length) cur = all[all.length - 1].dataset.sec;
+    }
+    row.querySelectorAll('.таб[data-sec]').forEach(function (t) { t.classList.toggle('тек', t.dataset.sec === cur); });
+  }
+  document.querySelectorAll('.список-подписок').forEach(function (list) {
+    list.addEventListener('scroll', function () { markSection(list); }, { passive: true });
+    window.addEventListener('load', function () { markSection(list); });
+    markSection(list);
+  });
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('.подразделы .таб[data-sec]');
+    if (!t) return;
+    e.preventDefault();
+    var list = t.closest('.окно').querySelector('.список-подписок');
+    var h = list && list.querySelector('.раздел[data-sec="' + t.dataset.sec + '"]');
+    if (h) list.scrollTo({ top: list.scrollTop + h.getBoundingClientRect().top - list.getBoundingClientRect().top, behavior: 'smooth' });
+  });
 
   document.addEventListener('click', function (e) {
     var a = e.target.closest('a');
