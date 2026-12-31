@@ -80,9 +80,13 @@ internal fun VoiceDesk.RoomJobs(callHost: CallHost) {
     LaunchedEffect(voice) {
         if (voice != null) androidx.compose.runtime.snapshotFlow { callHost.active }.collect { voice.onCall(it) }
     }
+    // Состояние чата и место читаются в композиции, а не внутри SideEffect: чтение внутри него функцию не
+    // подписывает, и полоса не пересчитывалась бы при входе в чат и при открытии его окна. В `App` это
+    // сходило с рук — корень перерисовывался по сотне других причин (ПЛАН-(РК), отчёт, решение 15).
+    val vst = voiceState
+    val here = where
     SideEffect {
-        val vst = voiceState
-        VoiceStripSlot.current = if (voice != null && vst?.inside == true && where !is Where.Voice) {
+        VoiceStripSlot.current = if (voice != null && vst?.inside == true && here !is Where.Voice) {
             {
                 // Сколько в чате: собеседники движка и я (ПЛАН-(ВС) ВС5).
                 val others by voice.peers.collectAsState()
