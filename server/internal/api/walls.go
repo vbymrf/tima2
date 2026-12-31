@@ -308,6 +308,16 @@ func friendsFeed(st *store.Store) http.HandlerFunc {
 		for i, it := range items {
 			out[i]["channel_id"] = owners[it.WallOwner]
 		}
+		// Эмоции — по каналу каждой Стены, как у её собственной выдачи.
+		rowsOf := map[string][]map[string]any{}
+		for i, it := range items {
+			rowsOf[owners[it.WallOwner]] = append(rowsOf[owners[it.WallOwner]], out[i])
+		}
+		for ch, rows := range rowsOf {
+			if ch != "" {
+				attachReactions(r.Context(), st, "channel", ch, id.UserID, "post_id", rows, false)
+			}
+		}
 		writeWallJSON(w, http.StatusOK, map[string]any{"items": out})
 	}
 }

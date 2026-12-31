@@ -427,6 +427,8 @@ func writeFeedLevels(
 		counts = nil
 	}
 	out := feedItemsJSON(items, counts)
+	// Эмоции записей Стены — как у записей канала (ПЛАН-(ОЛ): «всё — от ленты канала»): Стена и есть канал.
+	attachReactions(r.Context(), st, "channel", channelID, id.UserID, "post_id", out, false)
 	payload := map[string]any{"channel_id": channelID, "items": out}
 	// Выключатель канала целиком. Спрашивается здесь, а не в каждой строке: он один на
 	// страницу, и повторять его двадцать раз значит двадцать раз сказать одно и то же.
