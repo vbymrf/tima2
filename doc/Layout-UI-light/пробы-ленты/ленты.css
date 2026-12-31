@@ -108,3 +108,21 @@
 
 /* ── Переписка под листом в «На Стену» ─────────────────────────────────── */
 .под-листом { flex: 1 1 auto; overflow: hidden; background: var(--поверхность); padding: 12px 0; }
+
+/* ── Третий заход 2026-12-31 ────────────────────────────────────────────── */
+/* Кнопка «⚙ Стена» с числом новых подписчиков */
+.таб-вид .счёт { min-width: 18px; height: 18px; padding: 0 5px; font-size: 10px; }
+/* Лист Стены: выделенная «Добавить на стену» — пилюлей во всю ширину */
+.кн-в-листе { padding: 6px 16px 12px; }
+.кн-в-листе .кн { display: flex; width: 100%; justify-content: center; min-height: 44px; font-size: var(--щ4); box-sizing: border-box; }
+.пункт-меню .счёт { min-width: 20px; height: 20px; font-size: 10.5px; }
+.подписчик { gap: 10px; }
+.подписчик .чип { padding: 5px 10px; }
+.подписчик .чип.акц { margin-left: 6px; padding: 1px 7px; font-size: 10px; vertical-align: 1px; }
+/* Копия уходит на Стену открытой — предупреждение красным (заказчик 2026-12-31) */
+.пункт-меню .трет.опасно { color: var(--опасно); font-weight: 700; }
+/* Полоса выбора нескольких — все действия видны, в несколько строк, шрифтом пунктов меню */
+.полоса-выбора { flex-wrap: wrap; row-gap: 8px; }
+.полоса-выбора .чипы-выбора { flex: 1 1 100%; flex-wrap: wrap; overflow: visible; gap: 8px; }
+.полоса-выбора .чип-выбора { font-size: var(--щ4); padding: 8px 14px; }
+.полоса-выбора .выбрано { font-size: var(--щ4); }
