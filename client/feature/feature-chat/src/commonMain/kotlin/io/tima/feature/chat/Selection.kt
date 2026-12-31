@@ -3,15 +3,15 @@ package io.tima.feature.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -26,6 +26,8 @@ import io.tima.core.ui.Caption
 import io.tima.core.ui.Chip
 import io.tima.core.ui.ChipKind
 import io.tima.core.ui.IconButton
+import io.tima.core.ui.ProvidePlace
+import io.tima.core.ui.TextPlace
 import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaSpacing
 import io.tima.core.ui.TimaType
@@ -75,6 +77,12 @@ internal fun SelectMark(on: Boolean, onClick: (() -> Unit)? = null) {
  * Полоса выбора на месте строки ввода: сколько выбрано и что с ними сделать — в Подборку,
  * скопировать, сохранить, переслать, удалить; «✕» — выйти из выбора. «Скопировать» — только когда среди
  * выбранного есть сообщения с текстом, «Сохранить» — когда есть файлы и фото (заказчик 2026-10-22).
+ *
+ * **Все действия видны сразу, в несколько строк** (заказчик 2026-12-31: «размести их все на нескольких
+ * строчках. Размер шрифта как с меню при нажатии одиночном»). До того они стояли одним рядом с прокруткой
+ * вбок, и «Переслать» с «Удалить» уходили за край — о них надо было знать. Теперь сверху «✕» и «Выбрано: N»,
+ * под ними — действия чипами с переносом, надписью размером пунктов меню сообщения и под тот же ряд
+ * настроек «Меню».
  */
 @Composable
 fun SelectionBar(
@@ -90,23 +98,41 @@ fun SelectionBar(
 ) {
     val colors = Tima.colors
     val w = Tima.words.chat
-    Row(
-        modifier.fillMaxWidth().heightIn(min = TimaZones.zone4).background(colors.functional)
-            // Полоса закрывает строку ввода целиком: нажатие мимо кнопок не уходит под неё.
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-            .padding(horizontal = TimaSpacing.about3, vertical = TimaSpacing.about2)
-            .testTag(SelectTags.BAR),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
-    ) {
-        IconButton(glyph = "✕", onClick = onClose, modifier = Modifier.testTag(SelectTags.CLOSE))
-        Caption(w.selected(count), fontSize = TimaType.sz5, weight = FontWeight.Bold, lineOne = true)
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            onPick?.let { Chip(w.selectPick, kind = ChipKind.Quiet, onClick = it, modifier = Modifier.testTag(SelectTags.action("pick"))) }
-            onCopy?.let { Chip(w.selectCopy, kind = ChipKind.Quiet, onClick = it, modifier = Modifier.testTag(SelectTags.action("copy"))) }
-            onSave?.let { Chip(w.fileSaveAs, kind = ChipKind.Quiet, onClick = it, modifier = Modifier.testTag(SelectTags.action("save"))) }
-            onForward?.let { Chip(w.selectForward, kind = ChipKind.Quiet, onClick = it, modifier = Modifier.testTag(SelectTags.action("forward"))) }
-            onDelete?.let { Chip(w.selectDelete, kind = ChipKind.Selected, onClick = it, modifier = Modifier.testTag(SelectTags.action("delete"))) }
+    // Крупный чип: надпись — как пункт меню сообщения, поля — под палец.
+    @Composable
+    fun Action(label: String, key: String, kind: ChipKind, onClick: () -> Unit) = Chip(
+        label,
+        kind = kind,
+        onClick = onClick,
+        labelSize = TimaType.sz4,
+        horizontalPadding = 14.dp,
+        verticalPadding = 8.dp,
+        modifier = Modifier.testTag(SelectTags.action(key)),
+    )
+    ProvidePlace(TextPlace.MENU) {
+        Column(
+            modifier.fillMaxWidth().heightIn(min = TimaZones.zone4).background(colors.functional)
+                // Полоса закрывает строку ввода целиком: нажатие мимо кнопок не уходит под неё.
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                .padding(horizontal = TimaSpacing.about3, vertical = TimaSpacing.about2)
+                .testTag(SelectTags.BAR),
+            verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+                IconButton(glyph = "✕", onClick = onClose, modifier = Modifier.testTag(SelectTags.CLOSE))
+                Caption(w.selected(count), fontSize = TimaType.sz4, weight = FontWeight.Bold, lineOne = true)
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+                verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+            ) {
+                onPick?.let { Action(w.selectPick, "pick", ChipKind.Quiet, it) }
+                onCopy?.let { Action(w.selectCopy, "copy", ChipKind.Quiet, it) }
+                onSave?.let { Action(w.fileSaveAs, "save", ChipKind.Quiet, it) }
+                onForward?.let { Action(w.selectForward, "forward", ChipKind.Quiet, it) }
+                onDelete?.let { Action(w.selectDelete, "delete", ChipKind.Selected, it) }
+            }
         }
     }
 }

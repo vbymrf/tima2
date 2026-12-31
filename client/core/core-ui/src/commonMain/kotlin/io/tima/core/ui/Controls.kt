@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 
 /**
@@ -251,6 +252,14 @@ fun Chip(
      * значок, а слово появляется только в исполнении Г.
      */
     leading: (@Composable (Color) -> Unit)? = null,
+    /**
+     * Размер надписи. `sz6` — `.чип` макета и значение для всех мест, кроме одного: полоса
+     * выбора нескольких сообщений набирает действия размером пунктов меню сообщения (`sz4`,
+     * заказчик 2026-12-31), потому что это то же меню, только для нескольких.
+     */
+    labelSize: TextUnit = TimaType.sz6,
+    /** Поле сверху и снизу. Три точки — `.чип`; крупный чип полосы выбора держит палец — больше. */
+    verticalPadding: Dp = 3.dp,
 ) {
     val colors = Tima.colors
     val background = when (kind) {
@@ -268,7 +277,7 @@ fun Chip(
         modifier = modifier
             .background(background, CircleShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = horizontalPadding, vertical = 3.dp),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -277,7 +286,7 @@ fun Chip(
         ) {
             leading?.invoke(labelColor)
             if (label.isNotEmpty()) {
-                Caption(label, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = labelColor)
+                Caption(label, fontSize = labelSize, weight = FontWeight.Bold, color = labelColor)
             }
         }
     }
