@@ -1150,15 +1150,8 @@ private fun App(
             io.tima.feature.chat.JumpBuffers(stored) { k, v -> scope.launch { runCatching { environment.settings.put(k, v) } } }
         }
     }
-    // Суперсообщение группы из «Описания» (ПЛАН-(ЗО) ЗО5): переписка откроется с редактором, в
-    // котором уже стоят подкладки всех сообщений уровня 0.
-    var superDraft by remember { mutableStateOf<Pair<String, io.tima.domain.chat.ShowcaseDraft>?>(null) }
-    // Фото, пересылаемое из просмотра в другую переписку (2026-10-18): номер переписки, файл, вид.
-    var forwardItems by remember { mutableStateOf<Pair<String, List<io.tima.feature.chat.Forwarded>>?>(null) }
-    // Сообщение «Описания», открытое ради комментариев и оценки (ПЛАН-(СЦ) §1.18, 11): верх окна комментариев.
-    var showcaseOpen by remember { mutableStateOf<Pair<io.tima.domain.chat.ShowcaseLine, io.tima.domain.chat.ShowcaseExtra?>?>(null) }
-    // Основное сообщение окна комментариев: плашка с оценками и аватар в шапке (ПЛАН-(КВ), решения 3, 4, 11).
-    var commentsTop by remember { mutableStateOf<CommentsTop?>(null) }
+    // Социум — держателем (ПЛАН-(РК) РК3): `SociumDesk.kt`.
+    val sociumDesk = rememberSociumDesk(core)
     // Куда человек ходил — второй вопрос правила журнала («что он делал»). Пишется смена,
     // а не каждая перерисовка: журнал должен читаться, а не разбухать.
     // Кодом, а не названием (заказчик 2026-09-27): код один на любом языке и находится
@@ -1332,17 +1325,6 @@ private fun App(
         }
     }
 
-    // Окно 2 «Социум»: свои группы и карточки, которые открыли контакты. Списки живут
-    // здесь, а не в оболочке: рама знает раму, работа с сервером — дело feature-group.
-    // Снимок «Каталога» — в настройках устройства под номером личности (заказчик 2026-11-19): при запуске окно
-    // сразу показывает прошлые строки, сеть потом обновляет.
-    val social = remember {
-        SocialStore(
-            GroupsOverHttp(network.groups), scope, network.communities, channels = { network.channels.mine() },
-            restore = { SocialSnapshot.decode(runCatching { environment.settings.all().first()[SocialSnapshot.key(session.userId)] }.getOrNull()) },
-            keep = { s -> environment.settings.put(SocialSnapshot.key(session.userId), SocialSnapshot.encode(s)) },
-        )
-    }
     // Стена и «Друзья» — держателем (ПЛАН-(РК) РК3): `WallKit.kt`.
     val wallDesk = rememberWallDesk(core)
     wallDesk.ShelfJobs()
@@ -1509,16 +1491,6 @@ private fun App(
     // Страна, язык письма и два переключателя отбора. Один магазин на приложение: настройка
     // одна, и второй показывал бы то же самое со своим отставанием.
     val locale = remember { LocaleStore(network.locales, environment.settings, scope) }
-    // Под записью ответили — перечитываем страницу, если она открыта. Счётчик под записью
-    // меняется сам, без нажатия (ADR-0024, следствие 5).
-    //
-    // Полки уведомлений в приложении нет вовсе: ни списка событий, ни значка, ни push.
-    // Поэтому «уведомление автору» выполнено настолько, насколько есть куда его показать;
-    // остальное заводится вместе с полкой, отдельной работой.
-    val commentPing by assembled.commentPings.collectAsState()
-    LaunchedEffect(commentPing) {
-        if (commentPing != 0L) wallDesk.page.refresh()
-    }
     var phoneTab by remember(windowTabs) { windowTabs.state(Window.Phone, WindowTab.Chats) }
     LaunchedEffect(phoneTab) { Journal.note(LogCode.SCREEN_OPEN, "tab", "окно" to Window.Phone.name, "вкладка" to phoneTab.name) }
 
@@ -1563,7 +1535,6 @@ private fun App(
         transferCode?.let { where = Where.Transfer(virtualUserId = null, brought = it) }
     }
 
-    val socialState by social.state.collectAsState()
     wallDesk.FeedJobs()
     chatsDesk.Effects(groupTitles)
 
@@ -1621,13 +1592,6 @@ private fun App(
 
     bookDesk.Effects()
 
-    val mutedAll by (assembled.liveStates?.muted ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>()) }).collectAsState()
-    // Строки Социума (ПЛАН-(СЦ) СЦ3): последнее сообщение и его время — из своей базы (личные группы расшифрованы
-    // здесь же) и из вершин «зашли, забрали» (открытые группы и каналы — текстом с сервера); что новее, то и в строке.
-    val sociumChats by remember(environment) { environment.chats.list(io.tima.domain.chat.ObserveChats.MAX_PAGE) }
-        .collectAsState(initial = emptyList())
-    val sociumTops by (assembled.liveStates?.tops ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, LiveStates.Top>()) }).collectAsState()
-    val sociumByChat = remember(sociumChats) { sociumChats.associateBy { it.chatId } }
     // Звуковой чат строкой окон папки (2026-12-10): сколько сейчас, сколько может, наш ли.
     val voiceRoomLine: (io.tima.core.network.VoiceChatInfo, String?) -> io.tima.feature.group.VoiceRoomLine = { c, mine ->
         io.tima.feature.group.VoiceRoomLine(
@@ -1635,7 +1599,6 @@ private fun App(
             allowMute = c.allowMute, hostAllowed = c.hostAllowed, hostCanKick = c.hostCanKick,
         )
     }
-    val wordsNowSocium = Tima.words.socium
     // Звуковой чат (ПЛАН-(СЦ) СЦ7): своя сессия на своём движке; звонок ставит её на паузу (§1.5, 4).
     val voice = remember(voiceEngine) { voiceEngine?.let { VoiceSession(network.voiceChats, it, scope) } }
     val voiceState = voice?.state?.collectAsState()?.value
@@ -1659,164 +1622,7 @@ private fun App(
             null
         }
     }
-    val groupLook: (String) -> io.tima.feature.group.RowLook = { id ->
-        val local = sociumByChat[id]
-        val top = sociumTops["group:$id"]
-        val localAt = local?.atMs ?: 0L
-        val topAt = top?.atMs ?: 0L
-        val at = maxOf(localAt, topAt).takeIf { it > 0 }
-        // Удаление назначено (СЦ14) — строка говорит об этом вместо последнего сообщения.
-        val dying = socialState.mine.firstOrNull { it.groupId == id }?.deleteAtMs
-        // Текста последнего в строке каталога нет (ПЛАН-(ВС) 9): `preview` несёт только срок удаления (СЦ14).
-        // Число — непрочитанное по вершине сервера, по сообщениям (ПЛАН-(СЦ) §1.19, 3): у группы любого вида, серое у
-        // заглушённой (сервер считает и её).
-        io.tima.feature.group.RowLook(
-            preview = dying?.let { wordsNowSocium.willBeDeleted(sociumTime(it, 0L)) },
-            atMs = at, time = at?.let(::sociumTime).orEmpty(), muted = "group:$id" in mutedAll,
-            fresh = top?.unread ?: 0,
-        )
-    }
-    // Страница сущности (ПЛАН-(СЦ) СЦ4–СЦ6): моя роль, тип, вкладки по роли; галочка «Показывать уровень сообщений»
-    // запоминается для сущности на устройстве (§1.7, 2).
-    val roleOf: (String, String) -> io.tima.domain.chat.GroupRole? = { kind, id ->
-        when (kind) {
-            "group" -> socialState.mine.firstOrNull { it.groupId == id }?.myRole
-            "community" -> socialState.communities.firstOrNull { it.communityId == id }?.let {
-                when {
-                    it.owner -> io.tima.domain.chat.GroupRole.Owner
-                    it.admin -> io.tima.domain.chat.GroupRole.Admin
-                    else -> io.tima.domain.chat.GroupRole.Member
-                }
-            }
-            "channel" -> socialState.channels.firstOrNull { it.channelId == id }?.role
-            else -> null
-        }
-    }
-    val typeOf: (String, String) -> io.tima.domain.chat.EntityType = { kind, id ->
-        when (kind) {
-            "group" -> socialState.mine.firstOrNull { it.groupId == id }?.type
-                ?: io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Group, io.tima.domain.chat.EntityReach.Public)
-            "channel" -> socialState.channels.firstOrNull { it.channelId == id }?.type
-                ?: io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Channel, io.tima.domain.chat.EntityReach.Public)
-            else -> io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Community, io.tima.domain.chat.EntityReach.Public)
-        }
-    }
-    // Внутри ли я: участник группы, подписчик канала или сообщества.
-    val insideOf: (String, String) -> Boolean = { kind, id ->
-        when (kind) {
-            "group" -> socialState.mine.any { it.groupId == id }
-            "community" -> socialState.communities.any { it.communityId == id }
-            else -> socialState.channels.any { it.channelId == id }
-        }
-    }
-    // «Показывать участников» (СЦ19) — «вид:номер» → включено; спрашивается при входе на страницу.
-    val showMembersOf = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
-    // Запрос «Найти» — «вид:номер» → строка; живёт, пока живо приложение: вернулся из найденного — запрос на месте
-    // (живьём 278: поле опустевало).
-    val findQueries = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-    val pageTabBar: @Composable (String, String, String, io.tima.feature.group.PageTab) -> Unit = { kind, id, title, now ->
-        LaunchedEffect(kind, id) {
-            val k = io.tima.domain.chat.EntityKind.fromWire(kind) ?: io.tima.domain.chat.EntityKind.Group
-            network.invites.showMembers(k, listOf(id))[id]?.let { showMembersOf["$kind:$id"] = it }
-        }
-        io.tima.feature.group.EntityTabsBar(
-            // «Участники» («Подписчики» у канала и сообщества): команде всегда, участнику — по «Показывать участников»
-            // (СЦ19); «Содержимое» — кто внутри группы или канала (СЦ20).
-            tabs = io.tima.feature.group.pageTabs(
-                roleOf(kind, id),
-                hasMembers = true,
-                showMembers = insideOf(kind, id) && showMembersOf["$kind:$id"] == true,
-                content = kind != "community" && insideOf(kind, id),
-            ),
-            current = now,
-            subscribers = kind != "group",
-            onTab = { tab ->
-                Journal.note(LogCode.NAV, "вкладка страницы", "вкладка" to tab.name)
-                navigator.switchTab(
-                    when (tab) {
-                        io.tima.feature.group.PageTab.About -> Where.Showcase(kind, id, title)
-                        io.tima.feature.group.PageTab.Members -> if (kind == "group") Where.Members(id, title) else Where.Subscribers(id, title, kind)
-                        io.tima.feature.group.PageTab.Content -> Where.EntityContent(kind, id, title)
-                        io.tima.feature.group.PageTab.Manage -> Where.Manage(kind, id, title)
-                    },
-                )
-            },
-        )
-    }
-    val levelsShown = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
-    // Раздел каталога у канала и сообщества (ПЛАН-(ВС) 15) — «вид:номер» → раздел; у группы раздел в базе переписки.
-    val entitySections = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-    LaunchedEffect(environment) {
-        environment.settings.all().collect { saved ->
-            for ((k, v) in saved) if (k.startsWith(ENTITY_SECTION)) entitySections[k.removePrefix(ENTITY_SECTION)] = v
-        }
-    }
-    val moveEntityTo: (String, String) -> Unit = { key, section ->
-        entitySections[key] = section
-        scope.launch { runCatching { environment.settings.put(ENTITY_SECTION + key, section) } }
-    }
-    LaunchedEffect(environment) {
-        val saved = runCatching { environment.settings.all().first() }.getOrDefault(emptyMap())
-        for ((k, v) in saved) if (k.startsWith(PAGE_LEVELS)) levelsShown[k.removePrefix(PAGE_LEVELS)] = v == "1"
-    }
-    // Аватары сущностей (СЦ5) — одним запросом на вид при входе в Социум и после смены.
-    var avatarsTick by remember { mutableStateOf(0) }
-    var entityAvatars by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var entityAbouts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(socialState.mine.size, socialState.channels.size, socialState.communities.size, avatarsTick) {
-        val all = mutableMapOf<String, String>()
-        all += network.invites.avatars(io.tima.domain.chat.EntityKind.Group, socialState.mine.map { it.groupId }).mapKeys { "group:${it.key}" }
-        all += network.invites.avatars(io.tima.domain.chat.EntityKind.Channel, socialState.channels.map { it.channelId }).mapKeys { "channel:${it.key}" }
-        all += network.invites.avatars(io.tima.domain.chat.EntityKind.Community, socialState.communities.map { it.communityId }).mapKeys { "community:${it.key}" }
-        entityAvatars = all
-        // Описания строк каталога (ПЛАН-(ВС) 8, 10) — тем же проходом: открытые, как названия.
-        val abouts = mutableMapOf<String, String>()
-        abouts += network.invites.abouts(io.tima.domain.chat.EntityKind.Group, socialState.mine.map { it.groupId }).mapKeys { "group:${it.key}" }
-        abouts += network.invites.abouts(io.tima.domain.chat.EntityKind.Channel, socialState.channels.map { it.channelId }).mapKeys { "channel:${it.key}" }
-        abouts += network.invites.abouts(io.tima.domain.chat.EntityKind.Community, socialState.communities.map { it.communityId }).mapKeys { "community:${it.key}" }
-        entityAbouts = abouts
-    }
-    val sociumLookBare: (String, String) -> io.tima.feature.group.RowLook = { kind, id ->
-        if (kind == "channel") {
-            val top = sociumTops["channel:$id"]
-            // Время — последняя запись ленты, и своя тоже (2026-11-30, «2а#»: как у группы); автору вершину сервер не
-            // ставит, поэтому — ещё и время из списка своих каналов.
-            val last = socialState.channels.firstOrNull { it.channelId == id }?.lastPostAtMs ?: 0L
-            val at = maxOf(top?.atMs ?: 0L, last).takeIf { it > 0 }
-            io.tima.feature.group.RowLook(
-                atMs = at, time = at?.let(::sociumTime).orEmpty(),
-                fresh = top?.unread ?: 0, muted = "channel:$id" in mutedAll,
-            )
-        } else if (kind == "community") {
-            // Последнее из любого его элемента, который я вижу (§1.3, 1): строка 2 — элемент, строка 3 — сообщение.
-            val latest = socialState.mine.filter { it.communityId == id }
-                .map { it to groupLook(it.groupId) }.maxByOrNull { it.second.atMs ?: 0L }
-            val look = latest?.second ?: io.tima.feature.group.RowLook()
-            // Время — позднейшее и из его каналов (§1.19, 3.5): канал в сообществе тоже его элемент.
-            val channelAt = socialState.channels.filter { it.communityId == id }.maxOfOrNull { c ->
-                maxOf(sociumTops["channel:${c.channelId}"]?.atMs ?: 0L, c.lastPostAtMs)
-            } ?: 0L
-            val at = maxOf(look.atMs ?: 0L, channelAt).takeIf { it > 0 }
-            look.copy(
-                element = latest?.first?.let { io.tima.domain.chat.EntityKind.Group to it.title },
-                muted = "community:$id" in mutedAll,
-                atMs = at, time = at?.let(::sociumTime).orEmpty(),
-            )
-        } else {
-            groupLook(id)
-        }
-    }
-    val sociumLook: (String, String) -> io.tima.feature.group.RowLook = { kind, id ->
-        sociumLookBare(kind, id).let { look ->
-            // Срок удаления (СЦ14) — вместо описания: он важнее того, о чём сущность.
-            val dying = if (kind == "group") look.preview else null
-            look.copy(
-                picture = entityAvatars["$kind:$id"]?.let { "tima-media://$it" },
-                about = dying ?: entityAbouts["$kind:$id"],
-                preview = null,
-            )
-        }
-    }
+    sociumDesk.Effects(wallDesk)
 
     // Короткое слово во вкладке «Звонки»: «Чат удалён», «Звонок сейчас не идёт» — и гаснет.
     var callsNote by remember { mutableStateOf<String?>(null) }
@@ -1842,7 +1648,7 @@ private fun App(
     trustDesk.IdentityJobs()
     val callOwnerOf: (String) -> String? = { groupId ->
         groupId.takeIf { it in callGroupsTtl }?.let { gid ->
-            callOwners[gid] ?: socialState.mine.firstOrNull { it.groupId == gid }?.ownerId?.ifBlank { null }
+            callOwners[gid] ?: sociumDesk.socialState.mine.firstOrNull { it.groupId == gid }?.ownerId?.ifBlank { null }
         }
     }
     val callCreatorName: (String) -> String? = { groupId -> callOwnerOf(groupId)?.let(bookDesk.creatorNameOf) }
@@ -2014,13 +1820,13 @@ private fun App(
         when {
             level.startsWith("community:") -> io.tima.feature.chat.PointerEntity(
                 level,
-                socialState.communities.firstOrNull { it.communityId == id }?.title ?: pointerWords.pointerKindCommunity,
+                sociumDesk.socialState.communities.firstOrNull { it.communityId == id }?.title ?: pointerWords.pointerKindCommunity,
                 pointerWords.pointerKindCommunity,
                 null,
                 list,
             )
             level.startsWith("group:") -> {
-                val g = socialState.mine.firstOrNull { it.groupId == id }
+                val g = sociumDesk.socialState.mine.firstOrNull { it.groupId == id }
                 io.tima.feature.chat.PointerEntity(
                     level,
                     g?.title ?: chatsDesk.listState.chats.firstOrNull { it.chatId == id }?.title ?: id.take(8),
@@ -2044,7 +1850,7 @@ private fun App(
     // Подпись над сообщением указателя: автор; у сообщества — ещё и группа (ПЛАН-(УК) УК3).
     val pointerAuthorOf: (ChatLine) -> String? = { line ->
         val who = line.senderId?.let { core.peopleCards[it] }?.line(catalogDesk.communityView.look(), PERSON_FIRST_LINE)
-        val group = socialState.mine.firstOrNull { it.groupId == line.chatId }?.takeIf { it.communityId != null }?.title
+        val group = sociumDesk.socialState.mine.firstOrNull { it.groupId == line.chatId }?.takeIf { it.communityId != null }?.title
         listOfNotNull(if (line.outgoing) null else who, group).joinToString(" · ").ifBlank { null }
     }
     val pointerLoading = pointerWords.pointerLoading
@@ -2252,7 +2058,7 @@ private fun App(
                 windowTabs.choose(Window.Phone, WindowTab.Calls)
             }
             is io.tima.domain.chat.InAppTarget.Comment -> {
-                commentsTop = CommentsTop(
+                sociumDesk.commentsTop = CommentsTop(
                     kind = t.kind, entityId = t.entityId, postId = t.postId, title = n.place.orEmpty(),
                     reactions = io.tima.domain.chat.Reactions(), vote = null, count = 0, closed = false, known = false,
                 )
@@ -2271,7 +2077,7 @@ private fun App(
         where = when (kind) {
             io.tima.domain.chat.EntityKind.Community -> Where.Community(id)
             io.tima.domain.chat.EntityKind.Group ->
-                if (socialState.mine.any { it.groupId == id }) Where.Chat(id, null) else Where.Showcase("group", id, "")
+                if (sociumDesk.socialState.mine.any { it.groupId == id }) Where.Chat(id, null) else Where.Showcase("group", id, "")
             else -> Where.Showcase(kind.wire, id, "")
         }
     }
@@ -2327,7 +2133,7 @@ private fun App(
     }
     // Карточка сущности в пузыре переписки (заказчик 2026-12-09): вид, название, описание, число, кнопка по положению.
     // Аватар — «Описание»; карточка — сама сущность; кнопка — открыть или подписаться / вступить.
-    val entityCard = remember(socialState, entityAvatars) {
+    val entityCard = remember(sociumDesk.socialState, sociumDesk.entityAvatars) {
         object : io.tima.feature.chat.EntityCardPort {
             override suspend fun info(url: String): io.tima.feature.chat.EntityCardInfo? {
                 val key = io.tima.domain.chat.EntityInvites.linkKeyOf(url)
@@ -2352,7 +2158,7 @@ private fun App(
                     if (found.public) io.tima.domain.chat.EntityReach.Public else io.tima.domain.chat.EntityReach.Personal,
                     found.secret,
                 )
-                val inside = insideOf(kind.wire, found.id) || roleOf(kind.wire, found.id) != null
+                val inside = sociumDesk.insideOf(kind.wire, found.id) || sociumDesk.roleOf(kind.wire, found.id) != null
                 return io.tima.feature.chat.EntityCardInfo(
                     kind = kind.wire, id = found.id,
                     typeLabel = io.tima.feature.group.entityLinkTitle(type, "", sociumWordsNow),
@@ -2365,7 +2171,7 @@ private fun App(
                         kind == io.tima.domain.chat.EntityKind.Group -> sociumWordsNow.cardJoin
                         else -> sociumWordsNow.cardSubscribe
                     },
-                    picture = entityAvatars["${kind.wire}:${found.id}"]?.let { "tima-media://$it" },
+                    picture = sociumDesk.entityAvatars["${kind.wire}:${found.id}"]?.let { "tima-media://$it" },
                 )
             }
 
@@ -2378,8 +2184,8 @@ private fun App(
                 Journal.note(LogCode.NAV, "карточка сущности", "к" to "сущности")
                 where = when (info.kind) {
                     "community" -> Where.Community(info.id)
-                    "group" -> if (insideOf("group", info.id)) Where.Chat(info.id, info.title) else Where.Showcase("group", info.id, info.title)
-                    else -> if (info.inside || typeOf("channel", info.id).reach == io.tima.domain.chat.EntityReach.Public) {
+                    "group" -> if (sociumDesk.insideOf("group", info.id)) Where.Chat(info.id, info.title) else Where.Showcase("group", info.id, info.title)
+                    else -> if (info.inside || sociumDesk.typeOf("channel", info.id).reach == io.tima.domain.chat.EntityReach.Public) {
                         Where.ChannelFeed(info.id, info.title)
                     } else {
                         Where.Showcase("channel", info.id, info.title)
@@ -2398,8 +2204,8 @@ private fun App(
                     val ok = runCatching {
                         when (info.kind) {
                             "group" -> {
-                                social.ask(info.id)
-                                info.id in social.state.first { info.id !in it.asking }.asked
+                                sociumDesk.social.ask(info.id)
+                                info.id in sociumDesk.social.state.first { info.id !in it.asking }.asked
                             }
                             "community" -> network.communities.subscribe(info.id, true)
                             else -> network.channels.subscribe(info.id, true)
@@ -2408,7 +2214,7 @@ private fun App(
                     Journal.note(LogCode.NAV, "карточка сущности: подписка", "вид" to info.kind, "итог" to ok.toString())
                     // Число подписчиков сменилось — сведения этой сущности перечитать.
                     if (ok) cardFacts.entries.removeAll { it.value.first.id == info.id }
-                    social.refresh()
+                    sociumDesk.social.refresh()
                     done.complete(ok)
                 }
                 return done.await()
@@ -2905,7 +2711,7 @@ private fun App(
                     callGroupOf = callGroupOf,
                     receiptOfChat = { chat -> chatsDesk.liveReceipts[chat.chatId] },
                     typingOfChat = { chat -> (chatsDesk.liveTyping[chat.chatId] ?: 0) > chatsDesk.liveTick },
-                    mutedKeys = mutedAll,
+                    mutedKeys = sociumDesk.mutedAll,
                     onOpen = { where = Where.Chat(it.chatId, it.title) },
                     // Открыть можно только того, кто в TIMa: у остальных переписки нет
                     // и завести её не из чего — им «Пригласить».
@@ -3003,7 +2809,7 @@ private fun App(
                     // канала держится в строке и на окне, пока не увидели его ленту.
                     // Списки обновляются при входе в окно: возвращаясь из группы, человек
                     // должен видеть её на месте, а не прежний снимок.
-                    LaunchedEffect(Unit) { social.refresh() }
+                    LaunchedEffect(Unit) { sociumDesk.social.refresh() }
                     // Раздел группы — из местной базы (`chats.section_id`); сервер разделов
                     // не знает. Группы без строки в базе — общий раздел.
                     val sectionOfGroup: (String) -> String = { id ->
@@ -3071,13 +2877,13 @@ private fun App(
                         },
                         catalog = {
                             if (socialSearching) {
-                                val mineHits = remember(socialState) {
-                                    socialState.mine.map { g ->
-                                        io.tima.domain.chat.EntitySearchHit(typeOf("group", g.groupId), g.groupId, g.title)
-                                    } + socialState.channels.map { c ->
-                                        io.tima.domain.chat.EntitySearchHit(typeOf("channel", c.channelId), c.channelId, c.title)
-                                    } + socialState.communities.map { m ->
-                                        io.tima.domain.chat.EntitySearchHit(typeOf("community", m.communityId), m.communityId, m.title)
+                                val mineHits = remember(sociumDesk.socialState) {
+                                    sociumDesk.socialState.mine.map { g ->
+                                        io.tima.domain.chat.EntitySearchHit(sociumDesk.typeOf("group", g.groupId), g.groupId, g.title)
+                                    } + sociumDesk.socialState.channels.map { c ->
+                                        io.tima.domain.chat.EntitySearchHit(sociumDesk.typeOf("channel", c.channelId), c.channelId, c.title)
+                                    } + sociumDesk.socialState.communities.map { m ->
+                                        io.tima.domain.chat.EntitySearchHit(sociumDesk.typeOf("community", m.communityId), m.communityId, m.title)
                                     }
                                 }
                                 io.tima.feature.group.EntitySearchPanel(
@@ -3088,7 +2894,7 @@ private fun App(
                                     mine = io.tima.domain.chat.mineMatching(mineHits, searchQuery, searchKind),
                                     found = searchFound,
                                     offline = searchOffline,
-                                    picture = { k, id -> entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
+                                    picture = { k, id -> sociumDesk.entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
                                     onOpen = { hit ->
                                         Journal.note(LogCode.NAV, "поиск социума", "открыта" to hit.type.kind.wire)
                                         where = Where.Showcase(hit.type.kind.wire, hit.id, hit.title)
@@ -3097,14 +2903,14 @@ private fun App(
                                 return@SocialWindow
                             }
                             CatalogTab(
-                                state = socialState,
-                                lookOf = sociumLook,
+                                state = sociumDesk.socialState,
+                                lookOf = sociumDesk.sociumLook,
                                 ownColor = catalogDesk.communityView.ownColor?.let { androidx.compose.ui.graphics.Color(it.toULong() shl 32) },
                                 list = catalogDesk.communityView.listLook(),
                                 // Канал — пока окном «Описание» с его записями уровня 0; лента канала — К5.
                                 onOpenChannel = { ch -> where = Where.ChannelFeed(ch.channelId, ch.title) },
                                 // Число строки — по сообщениям, из вершины сервера (ПЛАН-(СЦ) §1.19, 3).
-                                countOf = { groupId -> sociumTops["group:$groupId"]?.unread ?: 0 },
+                                countOf = { groupId -> sociumDesk.sociumTops["group:$groupId"]?.unread ?: 0 },
                                 onOpen = { where = Where.Chat(it.groupId, it.title) },
                                 onNew = { where = Where.NewGroup },
                                 onOpenCommunity = { where = Where.Community(it) },
@@ -3121,7 +2927,7 @@ private fun App(
                                         sectionOf = { entry ->
                                             when (entry) {
                                                 is io.tima.feature.group.CatalogEntry.Group -> sectionOfGroup(entry.group.groupId)
-                                                else -> entitySections[entry.key].orEmpty()
+                                                else -> sociumDesk.entitySections[entry.key].orEmpty()
                                             }
                                         },
                                         chosen = catalogDesk.catalogSection,
@@ -3214,7 +3020,7 @@ private fun App(
                             }
                         }
                         LaunchedEffect(Unit) { rows = network.threads.mine() ?: emptyList() }
-                        LaunchedEffect(commentPing) {
+                        LaunchedEffect(sociumDesk.commentPing) {
                             val got = assembled.groupAnswers.list() ?: return@LaunchedEffect
                             replies = got
                             for ((k, list) in got.filter { it.entityId !in names }.groupBy { it.kind }) {
@@ -3236,9 +3042,9 @@ private fun App(
                             replyAuthor = { r -> bookDesk.bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
                             // Аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09).
                             onPage = { k, id, t -> where = Where.Showcase(k, id, t) },
-                            picture = { k, id -> entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
+                            picture = { k, id -> sociumDesk.entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
                             // Вид сущности — как в «Социуме»: замок у секретной (живьём 297: у всех стоял шар).
-                            type = typeOf,
+                            type = sociumDesk.typeOf,
                             // Строка — одна на сущность (2026-12-09); нажатие — все её ответы, последний сверху.
                             onReply = { r ->
                                 Journal.note(LogCode.NAV, "ответы: ответы в сущности", "вид" to r.kind)
@@ -3350,25 +3156,25 @@ private fun App(
                             circles = loadWallCircles(network.walls)
                             circles?.let { c -> people.want(c.friends.map { it.userId } + c.following) }
                         }
-                        LaunchedEffect(Unit) { social.refresh() }
+                        LaunchedEffect(Unit) { sociumDesk.social.refresh() }
                         val w = Tima.words.wall
                         val nameOfPerson: (String) -> String = { uid ->
                             core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
                         }
                         SubscriptionsTab(
-                            channels = socialState.channels.map { c ->
+                            channels = sociumDesk.socialState.channels.map { c ->
                                 SubscriptionRow("channel:" + c.channelId, "channel", c.channelId, c.title, Tima.words.socium.channel,
-                                    if (c.owner) w.ownerRole else w.subscribed, c.owner, bell = "channel:${c.channelId}" !in mutedAll)
+                                    if (c.owner) w.ownerRole else w.subscribed, c.owner, bell = "channel:${c.channelId}" !in sociumDesk.mutedAll)
                             },
-                            groups = socialState.mine.map { g ->
+                            groups = sociumDesk.socialState.mine.map { g ->
                                 val owner = g.myRole == io.tima.domain.chat.GroupRole.Owner
                                 SubscriptionRow("group:" + g.groupId, "group", g.groupId, g.title,
                                     if (g.kind == io.tima.domain.chat.GroupKind.Public) w.publicGroup else w.privateGroup,
-                                    if (owner) w.ownerRole else w.memberRole, owner, bell = "group:${g.groupId}" !in mutedAll)
+                                    if (owner) w.ownerRole else w.memberRole, owner, bell = "group:${g.groupId}" !in sociumDesk.mutedAll)
                             },
-                            communities = socialState.communities.filter { it.subscribed || it.owner }.map { m ->
+                            communities = sociumDesk.socialState.communities.filter { it.subscribed || it.owner }.map { m ->
                                 SubscriptionRow("community:" + m.communityId, "community", m.communityId, m.title, Tima.words.socium.community,
-                                    if (m.owner) w.ownerRole else w.subscribed, m.owner, bell = "community:${m.communityId}" !in mutedAll)
+                                    if (m.owner) w.ownerRole else w.subscribed, m.owner, bell = "community:${m.communityId}" !in sociumDesk.mutedAll)
                             },
                             friends = circles?.friends?.map { f ->
                                 SubscriptionRow("friend:" + f.userId, "friend", f.userId, nameOfPerson(f.userId),
@@ -3377,7 +3183,7 @@ private fun App(
                             people = circles?.following?.map { uid ->
                                 SubscriptionRow("person:$uid", "person", uid, nameOfPerson(uid), Tima.words.tabs.wall + " · " + w.subscription, w.subscription)
                             }.orEmpty(),
-                            loaded = circles != null && socialState.loaded,
+                            loaded = circles != null && sociumDesk.socialState.loaded,
                             onAvatar = { r ->
                                 where = if (r.kind == "friend" || r.kind == "person") Where.Person(r.id) else Where.Showcase(r.kind, r.id, r.title)
                             },
@@ -3401,7 +3207,7 @@ private fun App(
                                         "person" -> network.walls?.follow(r.id, false)
                                     }
                                     Journal.note(LogCode.NAV, "отписаться из подписок", "вид" to r.kind)
-                                    social.refresh()
+                                    sociumDesk.social.refresh()
                                     circlesTick++
                                 }
                             },
@@ -3429,7 +3235,7 @@ private fun App(
                                             scope.launch {
                                                 network.groups.removeMember(r.id, session.userId)
                                                 Journal.note(LogCode.NAV, "выйти из группы из подписок")
-                                                social.refresh()
+                                                sociumDesk.social.refresh()
                                             }
                                         },
                                     )
@@ -3601,7 +3407,7 @@ private fun App(
                         deleteAt = network.invites.deletionAt(kind, current.id)?.takeIf { it.isNotEmpty() }
                             ?.let { iso -> runCatching { sociumTime(kotlinx.datetime.Instant.parse(iso).toEpochMilliseconds(), 0L) }.getOrNull() ?: iso }
                     }
-                    val isOwner = roleOf(current.kind, current.id) == io.tima.domain.chat.GroupRole.Owner
+                    val isOwner = sociumDesk.roleOf(current.kind, current.id) == io.tima.domain.chat.GroupRole.Owner
                     io.tima.feature.group.OwnershipScreen(
                         state = ownState,
                         title = current.title,
@@ -3619,7 +3425,7 @@ private fun App(
                                     val ok = network.invites.deleteEntity(kind, current.id, cancel = false)
                                     Journal.note(LogCode.NAV, "удалить сущность", "вид" to current.kind, "вышло" to ok)
                                     deleteTick++
-                                    social.refresh()
+                                    sociumDesk.social.refresh()
                                 }
                             },
                             onCancel = {
@@ -3627,7 +3433,7 @@ private fun App(
                                     val ok = network.invites.deleteEntity(kind, current.id, cancel = true)
                                     Journal.note(LogCode.NAV, "отменить удаление", "вид" to current.kind, "вышло" to ok)
                                     deleteTick++
-                                    social.refresh()
+                                    sociumDesk.social.refresh()
                                 }
                             },
                         ),
@@ -3653,7 +3459,7 @@ private fun App(
                             while (true) { vs.refresh(); kotlinx.coroutines.delay(5_000) }
                         }
                         val chat = st.chat
-                        val staff = roleOf("community", current.communityId).let {
+                        val staff = sociumDesk.roleOf("community", current.communityId).let {
                             it == io.tima.domain.chat.GroupRole.Owner || it == io.tima.domain.chat.GroupRole.Admin
                         }
                         val youWord = Tima.words.socium.you
@@ -3846,7 +3652,7 @@ private fun App(
                         loaded = true
                         Journal.note(LogCode.NAV, "лента канала", "сохранено" to saved.size, "с сервера" to (got?.size ?: -1))
                     }
-                    val role = roleOf("channel", current.channelId)
+                    val role = sociumDesk.roleOf("channel", current.channelId)
                     val staffHere = role == io.tima.domain.chat.GroupRole.Owner || role == io.tima.domain.chat.GroupRole.Moderator || role == io.tima.domain.chat.GroupRole.Admin
                     // Роль есть — канал в своих, то есть подписан (владелец подписан всегда). Нет — оценивать нельзя (3а#).
                     val subscribedHere = role != null
@@ -3873,7 +3679,7 @@ private fun App(
                             // Служебная запись (2026-12-10, «В2а») — строкой по центру, без откликов.
                             if (p.system.isEmpty()) line else line.copy(
                                 display = io.tima.domain.chat.MessageDisplay.SYSTEM, rich = null,
-                                text = wordsNowSocium.communityLinkLine(channel = true, title = p.text, linked = p.system == "community_linked"),
+                                text = sociumDesk.wordsNowSocium.communityLinkLine(channel = true, title = p.text, linked = p.system == "community_linked"),
                             )
                         }
                     }
@@ -3916,7 +3722,7 @@ private fun App(
                         if (feedSeen) assembled.notices.watching(current.channelId)
                         onDispose { if (feedSeen) assembled.notices.watching(null) }
                     }
-                    val liveTop = sociumTops["channel:${current.channelId}"]?.topId ?: 0L
+                    val liveTop = sociumDesk.sociumTops["channel:${current.channelId}"]?.topId ?: 0L
                     LaunchedEffect(current.channelId, liveTop) {
                         if (loaded && liveTop > newest && newest > 0) tick++
                     }
@@ -3939,7 +3745,7 @@ private fun App(
                         onEmotions = { line -> if (subscribedHere) rateFor = line else askSubscribe = true },
                         onComments = { line ->
                             val post = byId[line.serverId]
-                            commentsTop = CommentsTop(
+                            sociumDesk.commentsTop = CommentsTop(
                                 kind = "channel", entityId = current.channelId, postId = line.serverId, title = current.title,
                                 reactions = reactionsOf(line),
                                 vote = if (staffHere) null else votesNow[line.serverId] ?: post?.myVote ?: 0,
@@ -3978,7 +3784,7 @@ private fun App(
                     Box(Modifier.fillMaxSize()) {
                         EntityChat(
                             title = current.title,
-                            caption = typeOf("channel", current.channelId).let { t ->
+                            caption = sociumDesk.typeOf("channel", current.channelId).let { t ->
                                 if (t.secret) w.secretChannel else if (t.reach == io.tima.domain.chat.EntityReach.Public) w.publicChannel else w.channel
                             },
                             lines = lines,
@@ -3998,7 +3804,7 @@ private fun App(
                             // Комментарии — областью плашки под записью (§1.18, 8), а не строкой «Комментарии · N».
                             onThread = { postId ->
                                 val post = byId[postId]
-                                commentsTop = CommentsTop(
+                                sociumDesk.commentsTop = CommentsTop(
                                     kind = "channel", entityId = current.channelId, postId = postId, title = current.title,
                                     reactions = reactionsNow[postId]
                                         ?: post?.let { io.tima.domain.chat.Reactions(it.reactions, it.myEmotion) }
@@ -4039,7 +3845,7 @@ private fun App(
                                     onPick = { pickOne(line) },
                                     onChoose = { chosen = listOf(line) },
                                     // «Сохранить на Стену» — ссылкой на запись канала; секретный канал — нельзя (ПЛАН-(ОЛ) §4).
-                                    onSaveToWall = if (socialState.channels.firstOrNull { it.channelId == current.channelId }?.secret == true || line.serverId <= 0) null else ({
+                                    onSaveToWall = if (sociumDesk.socialState.channels.firstOrNull { it.channelId == current.channelId }?.secret == true || line.serverId <= 0) null else ({
                                         scope.launch { wallDesk.wallKit.saveRefs("channel", current.channelId, listOf(line))?.let { said = it } }
                                     }),
                                     onPin = if (staffHere) ({
@@ -4139,11 +3945,11 @@ private fun App(
                             val key = "channel:${current.channelId}"
                             io.tima.feature.chat.ChatMenuSheet(
                                 sections = catalogDesk.communityShelves,
-                                currentSection = entitySections[key].orEmpty(),
-                                onMoveTo = { sectionId -> moveEntityTo(key, sectionId) },
+                                currentSection = sociumDesk.entitySections[key].orEmpty(),
+                                onMoveTo = { sectionId -> sociumDesk.moveEntityTo(key, sectionId) },
                                 onClose = { channelMenu = false },
                                 group = true,
-                                notifyOff = assembled.liveStates?.let { key in mutedAll },
+                                notifyOff = assembled.liveStates?.let { key in sociumDesk.mutedAll },
                                 onNotifyOff = assembled.liveStates?.let { l -> { off: Boolean -> l.mute("channel", current.channelId, off) } },
                                 title = Tima.words.socium.channelSettings,
                                 // «Лента» ↔ «Статья» — первым и крупнее; «Показать кнопку в шапке» — одна на все каналы (§1.18, 8).
@@ -4180,7 +3986,7 @@ private fun App(
                                     scope.launch {
                                         val ok = network.channels.subscribe(current.channelId, true)
                                         Journal.note(LogCode.NAV, "подписаться на канал", "откуда" to "оценка", "итог" to ok.toString())
-                                        social.refresh()
+                                        sociumDesk.social.refresh()
                                     }
                                 },
                                 onClose = { askSubscribe = false },
@@ -4200,7 +4006,7 @@ private fun App(
                                     forwardChosen = false
                                     chosen = emptyList()
                                     if (items.isNotEmpty()) {
-                                        forwardItems = target to items
+                                        sociumDesk.forwardItems = target to items
                                         where = Where.Chat(target, title)
                                     }
                                 },
@@ -4220,7 +4026,7 @@ private fun App(
                     // Админы канала (СЦ21): подпись в строке, «Назначить админом» — владельцу, админ снимает только модераторов.
                     var channelAdmins by remember(current) { mutableStateOf<Set<String>>(emptySet()) }
                     val channel = kind == io.tima.domain.chat.EntityKind.Channel
-                    val myRole = roleOf(current.kind, current.id)
+                    val myRole = sociumDesk.roleOf(current.kind, current.id)
                     var trouble by remember(current) { mutableStateOf<String?>(null) }
                     var tick by remember(current) { mutableStateOf(0) }
                     val youWord = Tima.words.socium.you
@@ -4343,7 +4149,7 @@ private fun App(
                                 return@open
                             }
                             Journal.note(LogCode.NAV, "ответы: к комментарию", "вид" to r.kind, "вложен" to (r.threadCommentId > 0))
-                            commentsTop = CommentsTop(
+                            sociumDesk.commentsTop = CommentsTop(
                                 kind = r.kind, entityId = r.entityId, postId = r.messageId,
                                 title = current.title, reactions = io.tima.domain.chat.Reactions(),
                                 vote = null, count = 0, closed = false, known = false,
@@ -4376,7 +4182,7 @@ private fun App(
                     val openCommunityItem: (io.tima.domain.chat.CommunityItem) -> Unit = { item ->
                         if (item.kind == CommunityKinds.GROUP) {
                             // Не вступившему — «Описание», а не пустая переписка (ПЛАН-(ЗО) ЗО4).
-                            where = if (socialState.mine.any { it.groupId == item.id }) {
+                            where = if (sociumDesk.socialState.mine.any { it.groupId == item.id }) {
                                 Where.Chat(item.id, item.title)
                             } else {
                                 Where.Showcase("group", item.id, item.title)
@@ -4415,14 +4221,14 @@ private fun App(
                         onBack = { where = Where.Nothing },
                         // Строка — та же, что в «Каталоге» (2026-12-10: «отображение как в общей ленте Социум Каталог»).
                         itemRow = { item ->
-                            val type = typeOf(item.kind, item.id).let { t0 ->
-                                if (item.personal && !insideOf(item.kind, item.id)) t0.copy(reach = io.tima.domain.chat.EntityReach.Personal) else t0
+                            val type = sociumDesk.typeOf(item.kind, item.id).let { t0 ->
+                                if (item.personal && !sociumDesk.insideOf(item.kind, item.id)) t0.copy(reach = io.tima.domain.chat.EntityReach.Personal) else t0
                             }
-                            val look = sociumLook(item.kind, item.id)
+                            val look = sociumDesk.sociumLook(item.kind, item.id)
                             io.tima.feature.group.EntityRow(
                                 title = item.title,
                                 type = type,
-                                role = roleOf(item.kind, item.id),
+                                role = sociumDesk.roleOf(item.kind, item.id),
                                 look = look,
                                 onClick = { openCommunityItem(item) },
                                 avatar = {
@@ -4437,7 +4243,7 @@ private fun App(
                         // Элемент состава открывается тем же экраном, что и обычно: сообщество ничем не владеет.
                         onOpenItem = { item -> openCommunityItem(item) },
                         onAbout = { where = Where.Showcase("community", current.communityId, communityState.title) },
-                        avatarPicture = entityAvatars["community:${current.communityId}"]?.let { "tima-media://$it" },
+                        avatarPicture = sociumDesk.entityAvatars["community:${current.communityId}"]?.let { "tima-media://$it" },
                         voicePin = pin,
                         onVoicePin = { where = Where.VoiceRooms(current.communityId, communityState.title) },
                     )
@@ -4445,11 +4251,11 @@ private fun App(
                         val key = "community:${current.communityId}"
                         io.tima.feature.chat.ChatMenuSheet(
                             sections = catalogDesk.communityShelves,
-                            currentSection = entitySections[key].orEmpty(),
-                            onMoveTo = { sectionId -> moveEntityTo(key, sectionId) },
+                            currentSection = sociumDesk.entitySections[key].orEmpty(),
+                            onMoveTo = { sectionId -> sociumDesk.moveEntityTo(key, sectionId) },
                             onClose = { communityMenu = false },
                             group = true,
-                            notifyOff = assembled.liveStates?.let { key in mutedAll },
+                            notifyOff = assembled.liveStates?.let { key in sociumDesk.mutedAll },
                             onNotifyOff = assembled.liveStates?.let { l -> { off: Boolean -> l.mute("community", current.communityId, off) } },
                             title = Tima.words.socium.communitySettings,
                         )
@@ -4554,7 +4360,7 @@ private fun App(
                         scope.launch {
                             val ok = network.channels.subscribe(channelId, on)
                             Journal.note(LogCode.NAV, if (on) "подписаться на канал" else "отписаться от канала", "итог" to ok.toString())
-                            social.refresh()
+                            sociumDesk.social.refresh()
                         }
                     }
                     ShowcaseWindow(
@@ -4565,36 +4371,36 @@ private fun App(
                         scope = scope,
                         // Своё положение: группа — в составе ли, сообщество — подписан ли; владелец.
                         member = when (current.kind) {
-                            "group" -> socialState.mine.any { it.groupId == current.id }
-                            "community" -> socialState.communities.any { it.communityId == current.id }
+                            "group" -> sociumDesk.socialState.mine.any { it.groupId == current.id }
+                            "community" -> sociumDesk.socialState.communities.any { it.communityId == current.id }
                             else -> true
                         },
                         owner = when (current.kind) {
-                            "group" -> socialState.mine.firstOrNull { it.groupId == current.id }?.myRole == io.tima.domain.chat.GroupRole.Owner
-                            "community" -> socialState.communities.firstOrNull { it.communityId == current.id }?.owner == true
+                            "group" -> sociumDesk.socialState.mine.firstOrNull { it.groupId == current.id }?.myRole == io.tima.domain.chat.GroupRole.Owner
+                            "community" -> sociumDesk.socialState.communities.firstOrNull { it.communityId == current.id }?.owner == true
                             else -> false
                         },
                         onJoin = {
                             when (current.kind) {
-                                "group" -> social.ask(current.id)
-                                "community" -> scope.launch { network.communities.subscribe(current.id, true); social.refresh() }
+                                "group" -> sociumDesk.social.ask(current.id)
+                                "community" -> scope.launch { network.communities.subscribe(current.id, true); sociumDesk.social.refresh() }
                                 "channel" -> subscribeChannel(current.id, true)
                             }
                         },
                         // Группа — переписка с редактором; сообщество — редактор здесь же.
                         onGroupSuper = { doc ->
-                            superDraft = current.id to io.tima.domain.chat.ShowcaseDraft(doc)
+                            sociumDesk.superDraft = current.id to io.tima.domain.chat.ShowcaseDraft(doc)
                             where = Where.Chat(current.id, shownTitle)
                         },
                         onBack = { where = Where.Nothing },
                         // Комментарии и оценка сообщения «Описания» — по настройке сущности (§1.18, 11).
                         onComments = { line, extra ->
-                            showcaseOpen = line to extra
-                            val teamHere = roleOf(current.kind, current.id).let { r ->
+                            sociumDesk.showcaseOpen = line to extra
+                            val teamHere = sociumDesk.roleOf(current.kind, current.id).let { r ->
                                 r == io.tima.domain.chat.GroupRole.Owner || r == io.tima.domain.chat.GroupRole.Admin ||
                                     r == io.tima.domain.chat.GroupRole.Moderator
                             }
-                            commentsTop = CommentsTop(
+                            sociumDesk.commentsTop = CommentsTop(
                                 // Название — показанное (живьём 297: «Описание», открытое ссылкой, давало шапке комментариев пустое — «+»).
                                 kind = current.kind, entityId = current.id, postId = line.serverId, title = shownTitle,
                                 reactions = extra?.reactions ?: io.tima.domain.chat.Reactions(),
@@ -4605,19 +4411,19 @@ private fun App(
                             Journal.note(LogCode.SHOWCASE, "комментарии описания", "вид" to current.kind)
                             where = Where.Comments(current.id, line.serverId, kind = current.kind, fromShowcase = true)
                         },
-                        tabs = { pageTabBar(current.kind, current.id, shownTitle, io.tima.feature.group.PageTab.About) },
+                        tabs = { sociumDesk.pageTabBar(current.kind, current.id, shownTitle, io.tima.feature.group.PageTab.About) },
                         jumpTo = current.jumpTo,
                         // Шапка — туда же, куда строка сущности в «Социуме» (заказчик 2026-12-09: «из описания попасть туда
                         // нельзя никак»): группа — переписка, канал — лента, сообщество — его страница. Группа — только
                         // участнику, закрытый канал — подписчику: остальным там ничего не покажут. Под «Описанием» уже
                         // есть это место — навигатор возвращает к нему, цепочка не растёт.
                         onHeader = when (current.kind) {
-                            "group" -> if (insideOf("group", current.id)) ({
+                            "group" -> if (sociumDesk.insideOf("group", current.id)) ({
                                 Journal.note(LogCode.NAV, "описание: шапка", "к" to "переписке")
                                 where = Where.Chat(current.id, shownTitle)
                             }) else null
-                            "channel" -> if (insideOf("channel", current.id) ||
-                                typeOf("channel", current.id).reach == io.tima.domain.chat.EntityReach.Public
+                            "channel" -> if (sociumDesk.insideOf("channel", current.id) ||
+                                sociumDesk.typeOf("channel", current.id).reach == io.tima.domain.chat.EntityReach.Public
                             ) ({
                                 Journal.note(LogCode.NAV, "описание: шапка", "к" to "ленте")
                                 where = Where.ChannelFeed(current.id, shownTitle)
@@ -4630,19 +4436,19 @@ private fun App(
                         top = {
                             val kind = current.kind
                             val id = current.id
-                            val role = roleOf(kind, id)
+                            val role = sociumDesk.roleOf(kind, id)
                             // Число участников или подписчиков (§4б п. 9) — с сервера при входе на страницу.
                             val inside = when (kind) {
-                                "group" -> socialState.mine.any { it.groupId == id }
-                                "community" -> socialState.communities.any { it.communityId == id }
-                                else -> socialState.channels.any { it.channelId == id }
+                                "group" -> sociumDesk.socialState.mine.any { it.groupId == id }
+                                "community" -> sociumDesk.socialState.communities.any { it.communityId == id }
+                                else -> sociumDesk.socialState.channels.any { it.channelId == id }
                             }
                             // Сущности нет в списках «Социума» (только что создана, открыта ссылкой сразу после) — списки
                             // заново: иначе владелец видел «Не подписан» и «Подписаться» (живьём 300, 2026-12-09).
                             LaunchedEffect(kind, id) {
                                 if (!inside && role == null) {
                                     Journal.note(LogCode.NAV, "описание: списки заново", "вид" to kind)
-                                    social.refresh()
+                                    sociumDesk.social.refresh()
                                 }
                             }
                             // Вступил или вышел — число заново (2026-11-25: после «Подписаться» оставалось прежним).
@@ -4653,12 +4459,12 @@ private fun App(
                             }
                             // Описание сущности (2026-11-24) — с сервера при входе: страницу открывают и не вступившие, у
                             // кого её нет в списке «Социума»; до ответа — то, что прочитано для списка.
-                            var pageAbout by remember(kind, id) { mutableStateOf(entityAbouts["$kind:$id"]) }
+                            var pageAbout by remember(kind, id) { mutableStateOf(sociumDesk.entityAbouts["$kind:$id"]) }
                             LaunchedEffect(kind, id) {
                                 val k = io.tima.domain.chat.EntityKind.fromWire(kind) ?: io.tima.domain.chat.EntityKind.Group
                                 network.invites.abouts(k, listOf(id))[id]?.let { pageAbout = it }
                             }
-                            val muted = "$kind:$id" in mutedAll
+                            val muted = "$kind:$id" in sociumDesk.mutedAll
                             // «Поделиться» без связи — строка под панелью (2026-12-09).
                             var shareTrouble by remember(kind, id) { mutableStateOf<String?>(null) }
                             val shareOfflineText = Tima.words.socium.shareOffline
@@ -4671,7 +4477,7 @@ private fun App(
                             io.tima.feature.group.EntityAboutTop(
                                 threadBlocked = threadBlocked,
                                 title = shownTitle,
-                                type = typeOf(kind, id),
+                                type = sociumDesk.typeOf(kind, id),
                                 role = role,
                                 inside = inside,
                                 group = kind == "group",
@@ -4679,8 +4485,8 @@ private fun App(
                                 onJoin = if (inside) null else {
                                     {
                                         when (kind) {
-                                            "group" -> social.ask(id)
-                                            "community" -> scope.launch { network.communities.subscribe(id, true); social.refresh() }
+                                            "group" -> sociumDesk.social.ask(id)
+                                            "community" -> scope.launch { network.communities.subscribe(id, true); sociumDesk.social.refresh() }
                                             "channel" -> subscribeChannel(id, true)
                                         }
                                     }
@@ -4702,7 +4508,7 @@ private fun App(
                                                 "community" -> network.communities.subscribe(id, false)
                                                 "channel" -> network.channels.subscribe(id, false)
                                             }
-                                            social.refresh()
+                                            sociumDesk.social.refresh()
                                             // Из канала — в «Социум» с начала (3а#): лента канала без подписки — не то, куда хотели.
                                             if (kind == "channel") goToWindow(Window.Social, Via.Switcher) else where = Where.Nothing
                                         }
@@ -4715,7 +4521,7 @@ private fun App(
                                 // 2026-12-09: «они не нужны»): нет связи — так и сказано под панелью.
                                 // Закрытым и секретным — тем, кто внутри или в команде (заказчик 2026-12-09: «Поделиться
                                 // показывать, если подписан / владелец закрытым и секретным»).
-                                onShare = typeOf(kind, id).takeIf {
+                                onShare = sociumDesk.typeOf(kind, id).takeIf {
                                     (it.reach == io.tima.domain.chat.EntityReach.Public && !it.secret) || inside || role != null
                                 }?.let { t ->
                                     {
@@ -4732,11 +4538,11 @@ private fun App(
                                 note = shareTrouble,
                                 // Звуковые чаты сообщества (2026-12-10) — закреплением папки и в «Управлении», не на «Описании».
                                 extra = null,
-                                avatarPicture = entityAvatars["$kind:$id"]?.let { "tima-media://$it" },
+                                avatarPicture = sociumDesk.entityAvatars["$kind:$id"]?.let { "tima-media://$it" },
                                 // «Показывать уровень сообщений» — в «Настройках» (§1.14, 2).
                                 showLevels = null,
                                 onShowLevels = { on ->
-                                    levelsShown["$kind:$id"] = on
+                                    sociumDesk.levelsShown["$kind:$id"] = on
                                     scope.launch { runCatching { environment.settings.put(PAGE_LEVELS + "$kind:$id", if (on) "1" else "0") } }
                                 },
                             )
@@ -4750,8 +4556,8 @@ private fun App(
                     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Group
                     io.tima.feature.group.ManageScreen(
                         title = current.title,
-                        tabs = { pageTabBar(current.kind, current.id, current.title, io.tima.feature.group.PageTab.Manage) },
-                        sections = io.tima.feature.group.manageSections(roleOf(current.kind, current.id), kind),
+                        tabs = { sociumDesk.pageTabBar(current.kind, current.id, current.title, io.tima.feature.group.PageTab.Manage) },
+                        sections = io.tima.feature.group.manageSections(sociumDesk.roleOf(current.kind, current.id), kind),
                         counts = { 0 },
                         onSection = { s ->
                             Journal.note(LogCode.NAV, "управление", "раздел" to s.name)
@@ -4775,7 +4581,7 @@ private fun App(
             is Where.ManageMain -> {
                 {
                     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Group
-                    val wasSecret = typeOf(current.kind, current.id).secret
+                    val wasSecret = sociumDesk.typeOf(current.kind, current.id).secret
                     var title by remember(current) { mutableStateOf(current.title) }
                     var secret by remember(current) { mutableStateOf(wasSecret) }
                     // Описание (ПЛАН-(ВС) 10): с сервера при входе; что было — чтобы не слать неизменённое.
@@ -4823,7 +4629,7 @@ private fun App(
                                     val id = network.media.upload(io.tima.core.media.encodeJpeg(cut), "image/jpeg")
                                     val ok = id != null && network.invites.setAvatar(kind, current.id, id)
                                     Journal.note(LogCode.NAV, "аватар сущности", "вид" to current.kind, "вышло" to ok)
-                                    if (ok) { picture = "tima-media://$id"; avatarsTick++ }
+                                    if (ok) { picture = "tima-media://$id"; sociumDesk.avatarsTick++ }
                                     saved = ok
                                 }
                             },
@@ -4839,7 +4645,7 @@ private fun App(
                                 io.tima.core.ui.Button(Tima.words.chat.avatarChange, onClick = pick, kind = io.tima.core.ui.ButtonKind.Quiet)
                                 if (picture != null) {
                                     io.tima.core.ui.Button(Tima.words.chat.avatarRemove, onClick = {
-                                        scope.launch { if (network.invites.setAvatar(kind, current.id, "")) { picture = null; avatarsTick++ } }
+                                        scope.launch { if (network.invites.setAvatar(kind, current.id, "")) { picture = null; sociumDesk.avatarsTick++ } }
                                     }, kind = io.tima.core.ui.ButtonKind.Dangerous)
                                 }
                             }
@@ -4858,7 +4664,7 @@ private fun App(
                             scope.launch {
                                 val ok = network.invites.setShowMembers(kind, current.id, on)
                                 Journal.note(LogCode.NAV, "показывать участников", "включено" to on, "вышло" to ok)
-                                if (ok) showMembersOf["${current.kind}:${current.id}"] = on else showMembersNow = !on
+                                if (ok) sociumDesk.showMembersOf["${current.kind}:${current.id}"] = on else showMembersNow = !on
                             }
                         },
                         onTitle = { title = it; saved = null },
@@ -4876,12 +4682,12 @@ private fun App(
                                     if (ok && newAbout != null) aboutWas = newAbout
                                     // Строки каталога берут описания тем же проходом, что аватары, — перезапросить
                                     // (живьём на 272: после «Сохранить» строка показывала прежнее описание).
-                                    if (ok) avatarsTick++
+                                    if (ok) sociumDesk.avatarsTick++
                                 }
                                 if (secret != wasSecret) ok = network.invites.set(kind, current.id, secret) && ok
                                 Journal.note(LogCode.NAV, "управление: основное", "вышло" to ok)
                                 saved = ok
-                                if (ok) social.refresh()
+                                if (ok) sociumDesk.social.refresh()
                             }
                         },
                         onBack = { where = Where.Nothing },
@@ -4894,7 +4700,7 @@ private fun App(
                     // Окно комментариев (ПЛАН-(КВ)): у канала — комментарии записи; у группы и сообщества — комментарии к
                     // сообщению «Описания». Комментарий «Описания» группы — ответ ветки уровня 0, подписанный устройством:
                     // уходит сообщением группы, а не ручкой комментариев (решение 9).
-                    val opened = commentsTop?.takeIf { it.entityId == current.channelId && it.postId == current.postId }
+                    val opened = sociumDesk.commentsTop?.takeIf { it.entityId == current.channelId && it.postId == current.postId }
                     // Открыли без оценок записи («Общение → Ответы») — спросить сервер: у канала — выдача ленты на одну
                     // запись, у «Описания» — его страница. Плашка под шапкой — всегда (решение 11), а не ложный «0».
                     var fetchedTop by remember(current) { mutableStateOf<CommentsTop?>(null) }
@@ -4902,7 +4708,7 @@ private fun App(
                         if (opened?.known == true) return@LaunchedEffect
                         val title = opened?.title.orEmpty()
                         fetchedTop = if (current.kind == "channel") {
-                            val team = roleOf("channel", current.channelId).let { r ->
+                            val team = sociumDesk.roleOf("channel", current.channelId).let { r ->
                                 r == io.tima.domain.chat.GroupRole.Owner || r == io.tima.domain.chat.GroupRole.Admin ||
                                     r == io.tima.domain.chat.GroupRole.Moderator
                             }
@@ -4956,7 +4762,7 @@ private fun App(
                     }
                     var rateOpen by remember(current) { mutableStateOf(false) }
                     // Канал, а я не подписан — оценивать нельзя, вместо отказа — «Оценивают подписчики» (3а#).
-                    val channelOutside = current.kind == "channel" && roleOf("channel", current.channelId) == null
+                    val channelOutside = current.kind == "channel" && sociumDesk.roleOf("channel", current.channelId) == null
                     var askSubscribe by remember(current) { mutableStateOf(false) }
                     // Редактор комментария (заказчик 2026-11-30): открыт — документ, с которого начат; `null` — закрыт.
                     var commentEditor by remember(current) { mutableStateOf<io.tima.domain.chat.ComposedDoc?>(null) }
@@ -5053,16 +4859,16 @@ private fun App(
                         // место — навигатор возвращает к нему, а не наращивает цепочку (Navigator.open).
                         onHeader = {
                             val name = top?.title?.takeIf { it.isNotBlank() }
-                                ?: socialState.channels.firstOrNull { it.channelId == current.channelId }?.title
-                                ?: socialState.mine.firstOrNull { it.groupId == current.channelId }?.title
-                                ?: socialState.communities.firstOrNull { it.communityId == current.channelId }?.title
+                                ?: sociumDesk.socialState.channels.firstOrNull { it.channelId == current.channelId }?.title
+                                ?: sociumDesk.socialState.mine.firstOrNull { it.groupId == current.channelId }?.title
+                                ?: sociumDesk.socialState.communities.firstOrNull { it.communityId == current.channelId }?.title
                                 ?: ""
                             val toFeed = current.kind == "channel" && !current.fromShowcase
                             Journal.note(LogCode.NAV, "комментарии: шапка", "к" to if (toFeed) "ленте" else "описанию")
                             where = if (toFeed) Where.ChannelFeed(current.channelId, name, jumpTo = current.postId)
                             else Where.Showcase(current.kind, current.channelId, name, jumpTo = current.postId)
                         },
-                        avatarPicture = entityAvatars["${current.kind}:${current.channelId}"]?.let { "tima-media://$it" },
+                        avatarPicture = sociumDesk.entityAvatars["${current.kind}:${current.channelId}"]?.let { "tima-media://$it" },
                         focus = current.focus,
                         focusThread = current.focusThread,
                         myId = session.userId,
@@ -5117,7 +4923,7 @@ private fun App(
                                 scope.launch {
                                     val ok = network.channels.subscribe(current.channelId, true)
                                     Journal.note(LogCode.NAV, "подписаться на канал", "откуда" to "комментарии", "итог" to ok.toString())
-                                    social.refresh()
+                                    sociumDesk.social.refresh()
                                 }
                             },
                             onClose = { askSubscribe = false },
@@ -5200,7 +5006,7 @@ private fun App(
                 {
                     Settings(
                         // «Отключённые» — названия по списку переписок (ПЛАН-(ОУ)).
-                        mutedList = mutedAll.map { key ->
+                        mutedList = sociumDesk.mutedAll.map { key ->
                             val id = key.substringAfter(':')
                             val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == id }
                             key to (chat?.let { c -> bookDesk.personOfChat(c)?.line(bookDesk.bookStateForChats.view.look(), io.tima.feature.chat.PERSON_FIRST_LINE) ?: c.title } ?: id.take(8))
@@ -5381,7 +5187,7 @@ private fun App(
                             }
                         },
                         liveStates = assembled.liveStates,
-                        circlesInitial = levelsShown["group:${current.chatId}"] == true,
+                        circlesInitial = sociumDesk.levelsShown["group:${current.chatId}"] == true,
                         onPullGroupNew = { id -> assembled.receiver.pullGroupNew(id) },
                         myDeviceId = assembled.session.deviceId,
                         reregWarn = trustDesk.reregOld,
@@ -5398,11 +5204,11 @@ private fun App(
                         authorLook = catalogDesk.communityView.look(),
                         // Владелец — из списка групп; список свежий: он сверяется при входе
                         // в Социум и при открытии группы ниже.
-                        ownerId = socialState.mine.firstOrNull { it.groupId == current.chatId }?.ownerId?.ifBlank { null },
+                        ownerId = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }?.ownerId?.ifBlank { null },
                         hues = core.peopleHues[current.chatId].orEmpty(),
-                        kind = socialState.mine.firstOrNull { it.groupId == current.chatId }?.kind,
+                        kind = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }?.kind,
                         // Подборка — сообщества, если группа в нём (Решения §11.2).
-                        community = socialState.mine.firstOrNull { it.groupId == current.chatId }?.communityId,
+                        community = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }?.communityId,
                         // Вид группы — из строки переписки (сверка групп пишет его в базу): сначала вид, потом ключ.
                         groupKind = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.groupKind,
                         // Буфер переходов — сообщества, если группа в нём; иначе своей переписки (ПЛАН-(БП)).
@@ -5412,14 +5218,14 @@ private fun App(
                             where = Where.Chat(current.chatId, current.name, jumpTo = root)
                         },
                         jumpPlace = jumpBuffers?.let { buffers ->
-                            val mineGroup = socialState.mine.firstOrNull { it.groupId == current.chatId }
+                            val mineGroup = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }
                             val isGroup = mineGroup != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
                             val home = mineGroup?.communityId?.ifBlank { null }
                             io.tima.feature.chat.JumpPlace(
                                 buffers = buffers,
                                 chatId = current.chatId,
                                 key = io.tima.domain.chat.JumpBuffer.keyOf(current.chatId, isGroup, home),
-                                sameBuffer = { other -> home != null && socialState.mine.any { it.groupId == other && it.communityId == home } },
+                                sameBuffer = { other -> home != null && sociumDesk.socialState.mine.any { it.groupId == other && it.communityId == home } },
                                 // Ссылка в другую переписку — новое звено цепочки: «назад» вернёт сюда (ПЛАН-(МП) М7).
                                 elsewhere = { other, number -> navigator.open(Where.Chat(other, null, jumpTo = number), Via.Link) },
                                 pointers = {
@@ -5441,7 +5247,7 @@ private fun App(
                         // «Сохранить на Стену» (ПЛАН-(ОЛ) §4): публичная группа — ссылкой; личная группа и своё личное —
                         // копией, своей записью (зашифрованы, а Стена — открытый канал); секретная — нельзя.
                         wallSave = run {
-                            val g = socialState.mine.firstOrNull { it.groupId == current.chatId }
+                            val g = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }
                             val isGroupChat = g != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
                             val w = Tima.words.wall
                             when {
@@ -5471,7 +5277,7 @@ private fun App(
                         // Список групп (владелец) и участники (цвета) — при открытии группы,
                         // чтобы полосы стояли верно с первого кадра, а не после чьего-то сообщения.
                         onOpened = { chatId ->
-                            social.refresh()
+                            sociumDesk.social.refresh()
                             scope.launch {
                                 (network.groups.members(chatId) as? MembersResult.Members)?.let { answer ->
                                     people.setHues(chatId, answer.members.mapNotNull { m -> m.hue?.let { m.userId to it } }.toMap())
@@ -5600,20 +5406,20 @@ private fun App(
                         onMembers = { where = Where.Members(current.chatId, current.name) },
                         // Закреплённое (ПЛАН-(ЗО) ЗО3): личная — любой из двух, группа — модератор и выше.
                         pins = assembled.receiver.pins,
-                        pinMay = socialState.mine.firstOrNull { it.groupId == current.chatId }?.myRole?.let {
+                        pinMay = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }?.myRole?.let {
                             it == io.tima.domain.chat.GroupRole.Owner || it == io.tima.domain.chat.GroupRole.Admin ||
                                 it == io.tima.domain.chat.GroupRole.Moderator
                         } ?: (chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Personal),
                         // Текст шапки группы — «Описание» (ЗО4).
                         onShowcase = if (chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group ||
-                            socialState.mine.any { it.groupId == current.chatId }
+                            sociumDesk.socialState.mine.any { it.groupId == current.chatId }
                         ) {
                             { where = Where.Showcase("group", current.chatId, chatsDesk.groupTitleOf(current.chatId)) }
                         } else {
                             null
                         },
                         // Суперсообщение ставят владелец, админ, модератор (ПЛАН-(СЦ) §1.10, 7).
-                        setSuper = if (socialState.mine.firstOrNull { it.groupId == current.chatId }?.myRole.let {
+                        setSuper = if (sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }?.myRole.let {
                                 it == io.tima.domain.chat.GroupRole.Owner || it == io.tima.domain.chat.GroupRole.Admin || it == io.tima.domain.chat.GroupRole.Moderator
                             }
                         ) {
@@ -5623,17 +5429,17 @@ private fun App(
                         },
                         // Правка уровня 0 из «Управления» (СЦ18): новое ушло — прежнее удаляется.
                         dropShowcase = { n -> network.removal.delete(current.chatId, n, true) == io.tima.domain.chat.DeleteStep.Done },
-                        superDraft = superDraft?.takeIf { it.first == current.chatId }?.second,
-                        onSuperTaken = { superDraft = null },
+                        superDraft = sociumDesk.superDraft?.takeIf { it.first == current.chatId }?.second,
+                        onSuperTaken = { sociumDesk.superDraft = null },
                         finder = assembled.receiver.finder,
                         onOpenChat = { id -> where = Where.Chat(id, null) },
                         forwardTargets = chatsDesk.listState.chats.filter { it.chatId != current.chatId }.map { it.chatId to (it.title ?: wordsNow.chat.nameless) },
                         onForward = { id, title, items ->
-                            forwardItems = id to items
+                            sociumDesk.forwardItems = id to items
                             where = Where.Chat(id, title)
                         },
-                        incoming = forwardItems?.takeIf { it.first == current.chatId }?.second,
-                        onIncomingTaken = { forwardItems = null },
+                        incoming = sociumDesk.forwardItems?.takeIf { it.first == current.chatId }?.second,
+                        onIncomingTaken = { sociumDesk.forwardItems = null },
                         // «Сообщить о проблеме» из подокна неотправленного: отчёт с кодом
                         // причины уже в тексте — человеку не надо ничего пересказывать.
                         onReportFailed = { reason, waiting ->
@@ -5865,7 +5671,7 @@ private fun App(
                     }
                     io.tima.feature.group.SubscribersScreen(
                         title = current.title,
-                        tabs = { pageTabBar(current.kind, current.channelId, current.title, io.tima.feature.group.PageTab.Members) },
+                        tabs = { sociumDesk.pageTabBar(current.kind, current.channelId, current.title, io.tima.feature.group.PageTab.Members) },
                         people = if (!loaded) emptyList() else list?.let { s ->
                             val myRank = rankIn(s, me)
                             s.subscribers.map { uid ->
@@ -5940,7 +5746,7 @@ private fun App(
                     }
                     io.tima.feature.group.EntityContentScreen(
                         title = current.title,
-                        tabs = { pageTabBar(current.kind, current.id, current.title, io.tima.feature.group.PageTab.Content) },
+                        tabs = { sociumDesk.pageTabBar(current.kind, current.id, current.title, io.tima.feature.group.PageTab.Content) },
                         items = items,
                         collecting = collecting,
                         section = section,
@@ -5977,7 +5783,7 @@ private fun App(
                     LaunchedEffect(current) {
                         val started = msNow()
                         val got = mutableListOf<io.tima.feature.group.FoundLine>()
-                        val inside = insideOf(current.kind, current.id)
+                        val inside = sociumDesk.insideOf(current.kind, current.id)
                         if (current.kind == "group" && inside) {
                             for (l in environment.chatLines(current.id, 100_000)) {
                                 val text = l.text?.takeIf { it.isNotBlank() } ?: continue
@@ -6003,8 +5809,8 @@ private fun App(
                     }
                     io.tima.feature.group.EntitySearchScreen(
                         title = current.title,
-                        query = findQueries[queryKey].orEmpty(),
-                        onQuery = { findQueries[queryKey] = it },
+                        query = sociumDesk.findQueries[queryKey].orEmpty(),
+                        onQuery = { sociumDesk.findQueries[queryKey] = it },
                         found = found,
                         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
                         onOpen = { f ->
@@ -6034,7 +5840,7 @@ private fun App(
                     var editor by remember(current) { mutableStateOf<EditorRequest?>(null) }
                     var slow by remember(current) { mutableStateOf<Int?>(null) }
                     LaunchedEffect(current, tick) { page = runCatching { assembled.receiver.showcase.page(of) }.getOrNull() }
-                    val role = roleOf(current.kind, current.id)
+                    val role = sociumDesk.roleOf(current.kind, current.id)
                     val w = Tima.words.socium
                     val failWord = Tima.words.showcase.superFailed
                     val uploads = remember(current) { SealedUploads({ network.media }) }
@@ -6238,8 +6044,8 @@ private fun App(
                         page = got
                         state = got?.state ?: state ?: io.tima.domain.chat.ThreadState.On
                     }
-                    val inside = insideOf(current.kind, current.id)
-                    val muted = "${current.kind}:${current.id}" in mutedAll
+                    val inside = sociumDesk.insideOf(current.kind, current.id)
+                    val muted = "${current.kind}:${current.id}" in sociumDesk.mutedAll
                     io.tima.feature.group.NotifySettingsScreen(
                         title = current.title,
                         entityOn = if (inside) !muted else null,
@@ -6260,11 +6066,11 @@ private fun App(
                         threadOfCommunity = page?.let { it.kind != kind || it.entityId != current.id } ?: false,
                         onBack = { where = Where.Nothing },
                         // Разделы видом сущности (§1.14, 3).
-                        entitySection = typeOf(current.kind, current.id).let { t -> Tima.words.socium.notifyIn(current.kind, t.reach != io.tima.domain.chat.EntityReach.Public, t.secret) },
-                        threadSection = typeOf(current.kind, current.id).let { t -> Tima.words.socium.messagesFrom(current.kind, t.reach != io.tima.domain.chat.EntityReach.Public, t.secret) },
-                        showLevels = if (inside && current.kind == "group") levelsShown["group:${current.id}"] == true else null,
+                        entitySection = sociumDesk.typeOf(current.kind, current.id).let { t -> Tima.words.socium.notifyIn(current.kind, t.reach != io.tima.domain.chat.EntityReach.Public, t.secret) },
+                        threadSection = sociumDesk.typeOf(current.kind, current.id).let { t -> Tima.words.socium.messagesFrom(current.kind, t.reach != io.tima.domain.chat.EntityReach.Public, t.secret) },
+                        showLevels = if (inside && current.kind == "group") sociumDesk.levelsShown["group:${current.id}"] == true else null,
                         onShowLevels = { on ->
-                            levelsShown["group:${current.id}"] = on
+                            sociumDesk.levelsShown["group:${current.id}"] = on
                             scope.launch { runCatching { environment.settings.put(PAGE_LEVELS + "group:${current.id}", if (on) "1" else "0") } }
                         },
                     )
@@ -6292,16 +6098,16 @@ private fun App(
                         contacts = bookDesk.bookStateForChats.all.filter { it.inTima }.map { entry ->
                             InviteCandidate(entry.userId!!, (core.peopleCards[entry.userId!!] ?: ChatPerson()).withBookName(entry.name, entry.phone))
                         },
-                        tabs = { pageTabBar("group", current.groupId, current.name.orEmpty(), io.tima.feature.group.PageTab.Members) },
+                        tabs = { sociumDesk.pageTabBar("group", current.groupId, current.name.orEmpty(), io.tima.feature.group.PageTab.Members) },
                         // Нажатие на участника — его страница, как из переписки (2026-11-23).
                         onPerson = { uid -> where = Where.Person(uid) },
                         // Участник без роли — только список имён (СЦ19).
-                        namesOnly = roleOf("group", current.groupId).let {
+                        namesOnly = sociumDesk.roleOf("group", current.groupId).let {
                             it != io.tima.domain.chat.GroupRole.Owner && it != io.tima.domain.chat.GroupRole.Admin && it != io.tima.domain.chat.GroupRole.Moderator
                         },
                         // Секретная (СЦ2): приглашение на сервере и черновик-карточка в личной переписке с приглашённым —
                         // отправляет её сам пригласивший; заблокировал его получатель — не дойдёт, как любое его сообщение.
-                        onInviteCard = if (socialState.mine.firstOrNull { it.groupId == current.groupId }?.secret == true) {
+                        onInviteCard = if (sociumDesk.socialState.mine.firstOrNull { it.groupId == current.groupId }?.secret == true) {
                             { uid ->
                                 scope.launch {
                                     val step = network.invites.invite(io.tima.domain.chat.EntityKind.Group, current.groupId, uid)
@@ -6311,7 +6117,7 @@ private fun App(
                                         val chatId = bookDesk.openPersonalChat(uid, card?.name, card?.phone, "invite")
                                         val title = current.name ?: step.invite.title
                                         runCatching {
-                                            environment.drafts.save(chatId, wordsNowSocium.inviteCard(title) + "\n" +
+                                            environment.drafts.save(chatId, sociumDesk.wordsNowSocium.inviteCard(title) + "\n" +
                                                 io.tima.domain.chat.EntityInvites.inviteLink(step.invite.inviteId))
                                         }
                                         where = Where.Chat(chatId, card?.name)
@@ -6362,7 +6168,7 @@ private fun App(
         covered = { !looking || innerPopups.top != null || screenHold?.held == true },
         cards = people.cards,
         want = people::want,
-        picture = { n -> people.picture(n.who) ?: entityAvatars[n.who]?.let { "tima-media://$it" } },
+        picture = { n -> people.picture(n.who) ?: sociumDesk.entityAvatars[n.who]?.let { "tima-media://$it" } },
         edges = headerEdges,
         sub = where != Where.Nothing,
         onOpen = openInside,
