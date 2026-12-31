@@ -115,7 +115,7 @@ class DesktopFilters(dir: File?) {
         faces.close()
         gl.execute {
             if (window != 0L) {
-                runCatching { GLFW.glfwDestroyWindow(window) }
+                runCatching { synchronized(GLFW_LOCK) { GLFW.glfwDestroyWindow(window) } }
                 window = 0L
             }
         }
@@ -128,10 +128,12 @@ class DesktopFilters(dir: File?) {
         if (tried) return false
         tried = true
         return runCatching {
-            check(GLFW.glfwInit()) { "GLFW не запустился" }
-            GLFW.glfwDefaultWindowHints()
-            GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE)
-            val made = GLFW.glfwCreateWindow(16, 16, "tima-filters", MemoryUtil.NULL, MemoryUtil.NULL)
+            val made = synchronized(GLFW_LOCK) {
+                check(GLFW.glfwInit()) { "GLFW не запустился" }
+                GLFW.glfwDefaultWindowHints()
+                GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE)
+                GLFW.glfwCreateWindow(16, 16, "tima-filters", MemoryUtil.NULL, MemoryUtil.NULL)
+            }
             check(made != MemoryUtil.NULL) { "окно OpenGL не создалось" }
             GLFW.glfwMakeContextCurrent(made)
             val caps = GL.createCapabilities()
@@ -445,15 +447,31 @@ class DesktopFilters(dir: File?) {
         since = now
     }
 
-    private companion object {
-        const val REPORT_MS = 10_000L
-        val RESHAPE_POINTS = intArrayOf(3, 29, 7, 25, 10, 22, 14, 18, 16, 44, 45, 46, 49, 74, 72, 77, 75)
-        val LIPSTICK_BOUNDS = floatArrayOf(502.5f, 710f, 262.5f, 167.5f)
-        val BLUSH_BOUNDS = floatArrayOf(395f, 520f, 489f, 209f)
-        const val LIPSTICK_SOFT = 2.5f
-        const val BLUSH_TINT_SPAN = 34f / 255f
+    companion object {
+        // ── GLFW ОДНА НА ПРОЦЕСС (2026-12-31) ──────────────────────────────────────────
+        //
+        // Её общее состояние вызовов из двух потоков разом не переносит. С 2026-11-19 (звуковой чат сообщества своим
+        // движком) движков на ПК два, и каждый при запуске поднимал свои фильтры: два `glfwInit` наперегонки — второй
+        // не регистрирует класс окна, сдаётся и обнуляет общее, первый в это время создаёт окно и зовёт обнулённое.
+        // Падала вся программа, без строки в журнале и без отчёта: с версии 317 на ПК заказчика (NVIDIA, 24 ядра) —
+        // 30 запусков из 30, здесь на виртуальной — 5 из 5. Поэтому фильтры одни на процесс ([shared]), а
+        // подъём и снятие окна — под одним замком: экземпляр, созданный мимо [shared] (проверки), гонки не устроит.
+        private val GLFW_LOCK = Any()
 
-        fun floats(vararg v: Float): FloatBuffer =
+        @Volatile
+        private var single: DesktopFilters? = null
+
+        /** Фильтры процесса: один поток OpenGL, одно окно, одна модель лица — сколько бы движков ни спросило. */
+        fun shared(dir: File?): DesktopFilters = single ?: synchronized(this) { single ?: DesktopFilters(dir).also { single = it } }
+
+        private const val REPORT_MS = 10_000L
+        private val RESHAPE_POINTS = intArrayOf(3, 29, 7, 25, 10, 22, 14, 18, 16, 44, 45, 46, 49, 74, 72, 77, 75)
+        private val LIPSTICK_BOUNDS = floatArrayOf(502.5f, 710f, 262.5f, 167.5f)
+        private val BLUSH_BOUNDS = floatArrayOf(395f, 520f, 489f, 209f)
+        private const val LIPSTICK_SOFT = 2.5f
+        private const val BLUSH_TINT_SPAN = 34f / 255f
+
+        private fun floats(vararg v: Float): FloatBuffer =
             ByteBuffer.allocateDirect(v.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(v).also { it.position(0) }
     }
 }

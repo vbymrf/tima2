@@ -3,9 +3,13 @@ package io.tima.core.call
 import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -182,6 +186,31 @@ class DesktopFiltersTest {
         studio.close()
     }
 
+    @Test
+    fun фильтры_одни_на_процесс() {
+        // Звонковый движок и движок звукового чата сообщества берут одни и те же: свои у каждого роняли ПК при запуске.
+        assertSame(DesktopFilters.shared(null), DesktopFilters.shared(File("другой")))
+    }
+
+    @Test
+    fun два_первых_подъёма_opengl_разом_не_роняют_программу() {
+        // 2026-12-31: два движка при запуске поднимали OpenGL одновременно, и процесс падал в glfw.dll — без журнала и
+        // без отчёта. Гонка — только у ПЕРВОГО подъёма GLFW в процессе (дальше `glfwInit` ничего не делает), а в этой
+        // машине проверок его уже поднял соседний тест. Поэтому — свежий процесс, как программа при запуске, трижды.
+        // Без замка на машине с OpenGL процесс падает; без OpenGL оба честно отвечают «нет», и это тоже не падение.
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        repeat(3) { n ->
+            val run = ProcessBuilder(
+                java, "-cp", System.getProperty("java.class.path"), "-XX:ErrorFile=build/hs_err_gl_race_%p.log",
+                FirstGlRace::class.java.name,
+            ).redirectErrorStream(true).start()
+            val said = run.inputStream.bufferedReader().readText()
+            val code = run.waitFor()
+            println("гонка подъёма OpenGL, процесс ${n + 1}: код $code, ${said.lines().lastOrNull { it.startsWith("answers") }}")
+            assertEquals(0, code, "процесс с двумя подъёмами OpenGL упал или ответы разошлись:\n${said.take(2000)}")
+        }
+    }
+
     private fun scaled(src: BufferedImage, w: Int, h: Int): BufferedImage {
         // По высоте, с полями по бокам: лицо не сплющивается.
         val out = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
@@ -196,5 +225,23 @@ class DesktopFiltersTest {
 
     private fun gradient(w: Int, h: Int) = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).also { img ->
         for (y in 0 until h) for (x in 0 until w) img.setRGB(x, y, (x * 255 / w shl 16) or (y * 255 / h shl 8) or 128)
+    }
+}
+
+/**
+ * Свежий процесс для гонки первого подъёма OpenGL: два экземпляра фильтров спрашивают `available` в один миг, как
+ * звонковый движок и движок звукового чата при запуске ПК. Код 0 — оба ответили одинаково; упал — код не 0.
+ */
+internal object FirstGlRace {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val pool = Executors.newFixedThreadPool(2)
+        val pair = List(2) { DesktopFilters(null) }
+        val gate = CyclicBarrier(2)
+        val answers = pair.map { studio -> pool.submit<Boolean> { gate.await(); studio.available } }.map { it.get() }
+        println("answers $answers")
+        pair.forEach { it.close() }
+        pool.shutdown()
+        kotlin.system.exitProcess(if (answers[0] == answers[1]) 0 else 2)
     }
 }

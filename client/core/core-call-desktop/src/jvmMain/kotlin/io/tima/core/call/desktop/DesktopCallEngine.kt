@@ -2077,7 +2077,9 @@ class DesktopCallEngine private constructor(private val scope: CoroutineScope) :
     // Тот же набор, что на телефоне, на видеокарте через OpenGL без окна (`DesktopFilters`). Камера на ПК одна и
     // смотрит на человека — «Лицо» и «Морщины» рисуются всегда. Нет OpenGL — строки «Фильтры» нет, звонок без них.
 
-    private val studio by lazy { io.tima.core.call.DesktopFilters(Ffi.libraryFile()?.parentFile) }
+    // Одни на процесс: движков два (звонок и звуковой чат сообщества), и свои у каждого роняли ПК при запуске —
+    // `DesktopFilters.shared`, 2026-12-31.
+    private val studio by lazy { io.tima.core.call.DesktopFilters.shared(Ffi.libraryFile()?.parentFile) }
 
     /** Поднялся ли OpenGL: спрашивается один раз в фоне — первый вопрос создаёт контекст. */
     @Volatile
