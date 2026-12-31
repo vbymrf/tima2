@@ -91,13 +91,20 @@
 .кн-подписки { display: flex; justify-content: center; min-height: 40px; }
 .поле-человека { padding: 9px 16px; border-bottom: 1px solid var(--чёрный-6); }
 .поле-человека .имя { font-size: var(--щ5); }
-.раздел-стены {
-  display: flex; align-items: baseline; justify-content: space-between;
-  padding: 18px 16px 6px; border-top: 8px solid var(--функц); margin-top: 12px;
+/* «Вся Стена» — одной кнопкой: серый фон и стрелка (решение 2026-12-31, 7а) */
+.кн-стены {
+  display: flex; align-items: center; gap: 12px; margin: 16px 16px 20px; padding: 12px 12px 12px 16px;
+  border-radius: 14px; background: var(--чёрный-6); color: var(--текст); text-decoration: none;
 }
-.раздел-стены .заглавие { font-size: var(--щ4); font-weight: 800; }
-.раздел-стены a { font-size: var(--щ6); font-weight: 800; color: var(--текст); text-decoration: none; }
-.пусто-стены { padding: 6px 16px 20px; font-size: var(--щ5); color: var(--чёрный-50); }
+.кн-стены .заглавие { display: block; font-size: var(--щ4); font-weight: 800; }
+.кн-стены .трет { display: block; margin-top: 2px; }
+.кн-стены .стрелка {
+  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%; background: var(--поверхность);
+  display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; line-height: 1;
+}
+
+/* «Убрать со Стены» — на месте пальцев канала (решение 2026-12-31, 2а) */
+.кн-убрать svg { width: 18px; height: 18px; display: block; }
 
 /* ── Переписка под листом в «На Стену» ─────────────────────────────────── */
 .под-листом { flex: 1 1 auto; overflow: hidden; background: var(--поверхность); padding: 12px 0; }

@@ -25,6 +25,16 @@
       var s = win.querySelector('.лист-поверх.' + a.dataset.openSheet);
       if (s) setTimeout(function () { s.classList.add('открыт'); }, 0);
     }
+    if (a.classList.contains('кн-убрать')) {
+      // «Убрать со Стены»: запись и её черта со временем уходят из ленты
+      e.preventDefault();
+      var rec = a.closest('.запись');
+      if (rec) {
+        var prev = rec.previousElementSibling;
+        if (prev && prev.classList.contains('черта-время')) prev.remove();
+        rec.remove();
+      }
+    }
     if (a.hasAttribute('data-ask')) {
       e.preventDefault();
       a.textContent = 'просьба ушла';
