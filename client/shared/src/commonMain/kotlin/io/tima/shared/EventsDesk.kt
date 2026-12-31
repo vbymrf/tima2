@@ -129,7 +129,7 @@ internal fun UpdateDesk.StartJobs() {
  * @return `true` — порог на экране, и корень дальше не рисуется.
  */
 @Composable
-internal fun UpdateDesk.UpdateGateScreen(place: String): Boolean {
+internal fun UpdateDesk.UpdateGateOverlay(place: String): Boolean {
     // ── ЖИВОЙ КАНАЛ ТОЖЕ УМЕЕТ СКАЗАТЬ «УСТАРЕЛО» ───────────────────────────
     //
     // Ручку версии спрашивают при запуске и по кнопке, а соединение живёт сутками.
@@ -260,7 +260,7 @@ internal fun rememberEventsDesk(updateDesk: UpdateDesk, trustDesk: TrustDesk): E
  * @return `true` — событие на экране, и корень дальше не рисуется.
  */
 @Composable
-internal fun EventsDesk.EventsScreen(callHost: CallHost, windowSwitcher: Boolean, place: String): Boolean {
+internal fun EventsDesk.EventsOverlay(callHost: CallHost, windowSwitcher: Boolean, place: String): Boolean {
     DisposableEffect(Unit) {
         BackgroundWatch.onCheck = { bgFacts = it }
         onDispose { BackgroundWatch.onCheck = null }

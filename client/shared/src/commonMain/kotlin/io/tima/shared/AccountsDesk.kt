@@ -130,7 +130,7 @@ internal fun AccountsDesk.Effects(onCard: (name: String, phone: String, nickname
  * @return `true` — вопрос на экране, и корень дальше не рисуется.
  */
 @Composable
-internal fun AccountsDesk.CloseQuestionScreen(onExit: (() -> Unit)?, onLeave: (() -> Unit)?, place: String): Boolean {
+internal fun AccountsDesk.CloseQuestionOverlay(onExit: (() -> Unit)?, onLeave: (() -> Unit)?, place: String): Boolean {
     if (closeAsked && onExit != null) {
         CloseQuestionSheet(
             onClose = {
@@ -158,7 +158,7 @@ internal fun AccountsDesk.CloseQuestionScreen(onExit: (() -> Unit)?, onLeave: ((
  * @return `true` — вопрос на экране, и корень дальше не рисуется.
  */
 @Composable
-internal fun AccountsDesk.LeavingScreen(unsent: Map<String, Int>, onSwitchAccount: (String) -> Unit, place: String): Boolean {
+internal fun AccountsDesk.LeavingOverlay(unsent: Map<String, Int>, onSwitchAccount: (String) -> Unit, place: String): Boolean {
     // Уход из аккаунта с непустой очередью — вопрос, а не сообщение (Д11). Оба ответа
     // законны: молча уйти значит соврать про «отправляется», молча ждать — задержать
     // того, кто спешит.
@@ -191,7 +191,7 @@ internal fun AccountsDesk.LeavingScreen(unsent: Map<String, Int>, onSwitchAccoun
  * @return `true` — панель на экране, и корень дальше не рисуется.
  */
 @Composable
-internal fun AccountsDesk.SwitcherScreen(
+internal fun AccountsDesk.SwitcherOverlay(
     accounts: List<Account>,
     newsOf: suspend (String) -> Int?,
     cardOf: (String) -> io.tima.core.secrets.AccountCard?,

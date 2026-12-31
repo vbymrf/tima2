@@ -1,7 +1,11 @@
 package io.tima.shared
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import io.tima.domain.account.Session
+import io.tima.domain.chat.ChatPerson
 import io.tima.feature.shell.Window
 import kotlinx.coroutines.CoroutineScope
 
@@ -35,6 +39,10 @@ internal interface CoreNames {
     /** Люди за идентификаторами — одно место на книгу, реплики и состав. */
     val people: People
 
+    /** Карточки людей и их цвета в группах; подписку держит ядро, читает тот, кому нужно. */
+    val peopleCards: Map<String, ChatPerson>
+    val peopleHues: Map<String, Map<String, Int>>
+
     val environment: Environment
     val network: Network
     val session: Session
@@ -65,6 +73,18 @@ internal class AppCore(
     override val network: Network get() = assembled.network
     override val session: Session get() = assembled.session
 
+    private val peopleCardsWarm = Warm(people.cards)
+    override val peopleCards: Map<String, ChatPerson> get() = peopleCardsWarm.value
+    private val peopleHuesWarm = Warm(people.hues)
+    override val peopleHues: Map<String, Map<String, Int>> get() = peopleHuesWarm.value
+
+    /** Держать подписки ядра — зовётся в `App` сразу после создания. */
+    @Composable
+    fun hold() {
+        peopleCardsWarm.hold()
+        peopleHuesWarm.hold()
+    }
+
     override var where: Where
         get() = navigator.where
         set(value) {
@@ -76,4 +96,23 @@ internal class AppCore(
         set(value) {
             navigator.window = value
         }
+}
+
+/** Загрузчик картинок получает хранилище сеанса; штамп отправителя из событий обновляет карточки людей. */
+@Composable
+internal fun AppCore.PeopleJobs() {
+    // Загрузчику картинок — хранилище этой сессии: аватары по номеру файла (ПЛАН-(ЗК) ЗК3).
+    val pictureSource = LocalPictureSource.current
+    SideEffect {
+        pictureSource?.media = network.media
+        pictureSource?.links = network.links
+        // Своя папка — первой (Решения §6): фото вне пузыря у почтальона живёт недолго.
+        pictureSource?.local = { id -> assembled.receiver.postman.local(id) }
+        pictureSource?.keep = { id, sealed -> assembled.receiver.postman.keepSeen(id, sealed) }
+    }
+    // Штамп отправителя из каждого события о сообщении (сервер 0052/0053): счётчик профиля
+    // и цвет в группе. Карточка переспрашивается только при разнице счётчика.
+    LaunchedEffect(assembled) {
+        assembled.senderStamps.collect { people.stamp(it.userId, it.profileRev, it.groupId, it.hue) }
+    }
 }

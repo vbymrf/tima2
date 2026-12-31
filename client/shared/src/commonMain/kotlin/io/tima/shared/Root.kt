@@ -1049,9 +1049,6 @@ private fun App(
     val network = assembled.network
     val session = assembled.session
     val scope = rememberCoroutineScope()
-    // Заблокированные не показываются в окне «Телефон» и не считаются (Л8). Потоком,
-    // а не разовым списком: разблокировали — переписка возвращается сама.
-    val list = remember { ChatsStore(environment.chats, scope, blocked = environment.book.blocked()) }
     // Куда человек перешёл и в каком окне — в [Navigator] (ПЛАН-(РФ) РФ1): здесь только чтение и запись через него.
     // Окно начинается с «Телефона» и хранится у процесса ([CallKeep]), а не в окне: Android пересоздаёт окно сам
     // (Redmi 2026-09-30), и открытое окно 0 или 6 не должно пропадать вместе с ним.
@@ -1068,6 +1065,9 @@ private fun App(
     val core = remember(assembled, platform, scope, navigator, people) {
         AppCore(assembled, platform, scope, navigator, people)
     }
+    core.hold()
+    // Список чатов — держателем (ПЛАН-(РК) РК3): `ChatsDesk.kt`.
+    val chatsDesk = rememberChatsDesk(core)
     // Вид главного окна (ПЛАН-(ВО)): панель перехода — показана, пока настройка не сказала «0» (Р2).
     val layoutNav by remember { environment.settings.all().map { it[MainLayoutKeys.NAV] != "0" }.distinctUntilChanged() }.collectAsState(true)
     // Раскладка главного окна (ПЛАН-(ВО) ВО4): где вкладки, разделы и панель перехода относительно списка.
@@ -1193,9 +1193,8 @@ private fun App(
     LaunchedEffect(window) { Journal.note(LogCode.WINDOW_OPEN, window.name, "номер" to window.ordinal) }
     // Аккаунты — держателем (ПЛАН-(РК) РК2): `AccountsDesk.kt`.
     val accountsDesk = rememberAccountsDesk(core)
-    // Подокно «Вид» вкладки «Контакты»: настроек три группы и они независимы, перебор
-    // по кругу не дал бы угадать следующее состояние.
-    var bookView by remember { mutableStateOf(false) }
+    // Контакты и книга — держателем (ПЛАН-(РК) РК2): `BookDesk.kt`.
+    val bookDesk = rememberBookDesk(core, chatsDesk)
     /** Разделы набора сообществ — поток из базы, читают каталог Социума, меню чата и мастер. */
     val communityRows by environment.communitySections.sections().collectAsState(initial = emptyList())
     /** Обычные разделы набора сообществ и отдельно «Общий» — как у книги. */
@@ -1272,8 +1271,6 @@ private fun App(
     }
     var socialTab by remember(windowTabs) { windowTabs.state(Window.Social, WindowTab.Catalogue) }
     LaunchedEffect(socialTab) { Journal.note(LogCode.SCREEN_OPEN, "tab", "окно" to Window.Social.name, "вкладка" to socialTab.name) }
-    // Загрузчику картинок — хранилище этой сессии: аватары по номеру файла (ПЛАН-(ЗК) ЗК3).
-    val pictureSource = LocalPictureSource.current
     // Уборка папки медиа при запуске — по пределам из настроек (Решения §6).
     LaunchedEffect(assembled) {
         val saved = environment.settings.all().first()
@@ -1313,66 +1310,19 @@ private fun App(
             where = Where.Chat(place.chatId, null, jumpTo = place.messageId)
         }
     }
-    SideEffect {
-        pictureSource?.media = network.media
-        pictureSource?.links = network.links
-        // Своя папка — первой (Решения §6): фото вне пузыря у почтальона живёт недолго.
-        pictureSource?.local = { id -> assembled.receiver.postman.local(id) }
-        pictureSource?.keep = { id, sealed -> assembled.receiver.postman.keepSeen(id, sealed) }
-    }
-    val peopleCards by people.cards.collectAsState()
-    val peopleHues by people.hues.collectAsState()
+    core.PeopleJobs()
     val wordsNow = Tima.words
-    // Штамп отправителя из каждого события о сообщении (сервер 0052/0053): счётчик профиля
-    // и цвет в группе. Карточка переспрашивается только при разнице счётчика.
-    LaunchedEffect(assembled) {
-        assembled.senderStamps.collect { people.stamp(it.userId, it.profileRev, it.groupId, it.hue) }
-    }
     var communitySectionsScreen by remember { mutableStateOf(false) }
     /** Выбранный раздел в каталоге и свёрнутые разделы гармошки. */
     var catalogSection by remember { mutableStateOf("") }
     var catalogCollapsed by remember { mutableStateOf(setOf<String>()) }
-    /** Экран управления разделами — из меню «Вид» (ПЛАН-(РЗ)-РАЗДЕЛОВ Р2). */
-    var sectionsScreen by remember { mutableStateOf(false) }
-    // Кого приглашаем. null — подокно закрыто: отдельного флага не заводим, чтобы
-    // «открыто, но некого» не стало возможным состоянием.
-    var inviting by remember { mutableStateOf<BookEntry?>(null) }
-    var newContact by remember { mutableStateOf(false) }
-    // Зачем открыто подокно поиска человека: завести контакт, «Написать», «Позвонить» (заказчик 2026-10-24, 5а#).
-    var findPurpose by remember { mutableStateOf(io.tima.feature.chat.FindPurpose.Contact) }
 
     // Обновление и отчёты — держателем (ПЛАН-(РК) РК2): `EventsDesk.kt`.
     val updateDesk = rememberUpdateDesk(core, build, installer, onLeaving, updateMemory, reportsStore)
     updateDesk.StartJobs()
 
-    val contacts = remember {
-        NewContactStore(
-            add = AddContact(environment.bookStorage, network.friends, network.discovery),
-            book = environment.bookStorage,
-            discovery = network.discovery,
-            scope = scope,
-            // Поиск по нику: единственный способ завести того, у кого номера нет вовсе.
-            nicknames = network.directory,
-            // Карточка найденного — показать, кого добавляют (заказчик 2026-09-26).
-            people = { userId -> people.person(userId) },
-        )
-    }
-    val contactsState by contacts.state.collectAsState()
-    val invite = remember { platformInvite() }
     accountsDesk.Effects(onCard)
 
-    // Контакты: своя книга — прочитанное с телефона плюс заведённое руками (Д2…Д5).
-    // Поток из базы: прочитанное и итог сверки появляются сами, без опроса.
-    val book = remember {
-        BookStore(
-            book = environment.book,
-            settings = environment.settings,
-            sync = SyncBook(platformPhoneBook(), environment.bookStorage, network.discovery),
-            scope = scope,
-            edit = environment.bookStorage,
-            lists = RemoveContact(environment.bookStorage, network.friends),
-        )
-    }
     // Журнал звонков (Ж2): поток из базы плюс поход на сервер при открытии вкладки.
     //
     // Читается как переписка, наполняется иначе: переписка приезжает кадрами событий и
@@ -1412,9 +1362,6 @@ private fun App(
             }.onFailure { Journal.trouble(LogCode.NOTICE, "журнал уведомлений не сверен", "почему" to it.message.orEmpty()) }
         }
     }
-    val noticeCounts by remember {
-        environment.noticeJournal.active().let { flow -> kotlinx.coroutines.flow.flow { flow.collect { emit(io.tima.domain.chat.NoticeCounts(it)) } } }
-    }.collectAsState(io.tima.domain.chat.NoticeCounts.NONE)
 
     // Окно 2 «Социум»: свои группы и карточки, которые открыли контакты. Списки живут
     // здесь, а не в оболочке: рама знает раму, работа с сервером — дело feature-group.
@@ -1571,7 +1518,7 @@ private fun App(
                         // Словарь «Вида» здесь ещё не собран — он ниже; для входящего
                         // довольно того, как человек назвал себя сам. Имя из книги подставит
                         // экран, когда звонок откроется.
-                        fromName = peopleCards[fromId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE).orEmpty(),
+                        fromName = core.peopleCards[fromId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE).orEmpty(),
                         video = kind == "video",
                     )
                     showCall()
@@ -1660,18 +1607,6 @@ private fun App(
         where = Where.Settings()
     }
 
-    val new = remember {
-        NewChatStore(
-            start = StartPersonalChat(
-                directory = network.directory,
-                chats = SqlChatBook(environment.db, environment.cipher),
-                ids = PersonalChatIdsOverKodium,
-            ),
-            myUserId = session.userId,
-            scope = scope,
-        )
-    }
-
     // Код снаружи открывает подтверждение поверх всего: человек только что навёл камеру и
     // ждёт ответа именно на это.
     LaunchedEffect(linkCode) {
@@ -1693,82 +1628,7 @@ private fun App(
     val friendsState by friendsFeed.state.collectAsState()
     // Лист своей Стены — ради числа новых подписчиков на «Странице» и на «⚙ Стена» (Р13).
     val pageNow by page.state.collectAsState()
-    val listState by list.state.collectAsState()
-    LaunchedEffect(listState.chats) {
-        for (chat in listState.chats) {
-            if (chat.kind == ChatKind.Group) chat.title?.takeIf { it.isNotBlank() }?.let { groupTitles[chat.chatId] = it }
-        }
-    }
-    /** Название группы для звонка и приглашения; неизвестной — «Групповой звонок». */
-    fun groupTitleOf(groupId: String): String =
-        listState.chats.firstOrNull { it.chatId == groupId }?.title?.takeIf { it.isNotBlank() }
-            ?: wordsNow.groupCall.title
-
-    // ── Р4: разделы у личных переписок ─────────────────────────────────────────
-    // Раздел переписки — раздел собеседника в книге. Считается здесь, где видны и книга,
-    // и переписки; своего поля у переписки нет и заводить его незачем.
-    var chatSection by remember { mutableStateOf("") }
-    val bookStateForChats by book.state.collectAsState()
-    // ── ЕДИНОЕ ОТОБРАЖЕНИЕ ЧЕЛОВЕКА В ОКНЕ «ТЕЛЕФОН» ──────────────────────────
-    //
-    // Решение заказчика 2026-09-19: «поправь отображение во вкладке „Чаты“, чтобы
-    // отображение встало единым для окна „Телефон“; единый механизм сделай».
-    //
-    // Собеседник личной переписки — тот же человек, что строка книги: карточка справочника
-    // плюс имя из книги поверх неё. Отсюда и имя по «Виду», и аватар, и раздел переписки
-    // (Р4). У группы собеседника нет — там остаётся название переписки.
-    //
-    // **Кто это, спрашивается один раз.** До 2026-09-19 раздел искал человека по `userId`, а
-    // имя не искало вовсе — и на одном экране получались два ответа про одного. Ищется
-    // по `userId`, а **если не нашлось — по номеру карточки**: то же правило, что в
-    // `People.whoIs`. Оно нужно не для красоты — на стенде нашлась переписка, чей
-    // `peer_id` не совпал ни с одним `user_id` книги, хотя номер у человека тот же:
-    // аккаунт был заведён заново, а книга держит прежний идентификатор.
-    //
-    // Ищется по индексу, построенному раз на смену книги, а не проходом по книге в каждой
-    // строке (ПЛАН-(БС) Э5.3). Совпадение по идентификатору главнее совпадения по номеру.
-    val bookIndex = remember(bookStateForChats.all, bookStateForChats.everyone) {
-        BookIndex(bookStateForChats.all, bookStateForChats.everyone)
-    }
-    val entryOfChat: (ChatSummary) -> BookEntry? = { chat ->
-        chat.peerId?.takeIf { chat.kind == ChatKind.Personal }?.let { id ->
-            bookIndex.entry(id, peopleCards[id]?.phone)
-        }
-    }
-    val sectionOfChat: (ChatSummary) -> String = { chat -> entryOfChat(chat)?.sectionId ?: "" }
-
-    // ── СТРОКА ПЕРЕПИСКИ ЗАВОДИТСЯ ПРИ ВХОДЕ, А НЕ ПРИ ПЕРВОМ СООБЩЕНИИ ───────
-    //
-    // Беда 2026-09-19, найдена заказчиком на realme и Samsung: вход в переписку из
-    // «Контактов» строку `chats` НЕ заводил — он только считал `chat_id` из пары и
-    // переходил. Список переписок выводится из сообщений и потому такую переписку
-    // показывал; собеседника у неё при этом не было, и следствий выходило три сразу:
-    //
-    //   1. в списке она звалась «Без имени» — имени неоткуда взять;
-    //   2. личная страница из её шапки не открывалась — некого открывать;
-    //   3. **сообщения молча не уходили**: `Sender.prepare` отказывается, не зная, кому
-    //      адресовать, и человек видел «ждёт» без объяснения.
-    //
-    // Redmi работал потому, что там переписку завели «Новой перепиской» по номеру — а
-    // там строка пишется (`StartPersonalChat`). То есть беда зависела от того, каким
-    // входом человек воспользовался, и потому выглядела как «работает не на всех».
-    val chatBook = remember(environment) { SqlChatBook(environment.db, environment.cipher) }
-    fun openPersonalChat(peerId: String, name: String?, phone: String?, from: String): String {
-        val chatId = PersonalChatIdsOverKodium.personalChatId(session.userId, peerId)
-        if (!environment.chatFacts.knows(chatId)) {
-            chatBook.remember(
-                chatId = chatId,
-                kind = ChatKind.Personal,
-                // Имя — то, что знаем сейчас; показывается оно всё равно по «Виду» (Д14),
-                // а эта строка нужна отправке и странице, а не экрану.
-                title = name?.takeIf { it.isNotBlank() } ?: phone,
-                peerId = peerId,
-            )
-            // Каким входом заведена — иначе пустую переписку в отчёте не объяснить (беда 2026-10-08).
-            Journal.note(LogCode.CHAT_PEER, "переписка заведена", "откуда" to from)
-        }
-        return chatId
-    }
+    chatsDesk.Effects(groupTitles)
 
     // ── ГРУППОВОЙ ЗВОНОК (ПЛАН-(ГЗ)-ГРУППОВЫХ-ЗВОНКОВ ГЗ5–ГЗ7) ──────────────────────
     //
@@ -1791,7 +1651,7 @@ private fun App(
             host = callHost,
             scope = scope,
             me = session.userId,
-            sendTo = { userId, text -> environment.send.send(openPersonalChat(userId, null, null, "приглашение в звонок"), text) },
+            sendTo = { userId, text -> environment.send.send(bookDesk.openPersonalChat(userId, null, null, "приглашение в звонок"), text) },
             // Новая временная группа — сразу в «Чаты»: её срок узнаём сверкой групп.
             onCallGroupCreated = { scope.launch { runCatching { assembled.receiver.syncGroups() } } },
             onShowCall = { showCall() },
@@ -1801,7 +1661,7 @@ private fun App(
             },
             rememberInvited = { groupId, who -> runCatching { environment.settings.put(INVITED_PREFIX + groupId, who.joinToString(",")) } },
             myTitle = {
-                peopleCards[session.userId]?.let { me -> me.nick?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: io.tima.domain.chat.selfName(me.userName) ?: me.name }
+                core.peopleCards[session.userId]?.let { me -> me.nick?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: io.tima.domain.chat.selfName(me.userName) ?: me.name }
             },
         )
     }
@@ -1818,65 +1678,11 @@ private fun App(
     LaunchedEffect(assembled) {
         assembled.groupEvents.collect { (groupId, state) ->
             if (state == "deleted") groupDesk.live.remove(groupId) else groupDesk.refresh(groupId)
-            groupDesk.inviteChanged(groupId, state, groupTitleOf(groupId))
+            groupDesk.inviteChanged(groupId, state, chatsDesk.groupTitleOf(groupId))
         }
     }
 
-    // Починка уже заведённых переписок без собеседника: у кого в книге есть
-    // идентификатор, тому считается тот же `chat_id`, и если строки о переписке нет —
-    // она дописывается. Разовая: после неё `knows` уже правда.
-    LaunchedEffect(listState.chats, bookStateForChats.all) {
-        val broken = listState.personal.filter { it.peerId == null }.map { it.chatId }.toSet()
-        if (broken.isEmpty()) return@LaunchedEffect
-        for (entry in bookStateForChats.all) {
-            val id = entry.userId ?: continue
-            val chatId = PersonalChatIdsOverKodium.personalChatId(session.userId, id)
-            if (chatId !in broken) continue
-            chatBook.remember(chatId, ChatKind.Personal, entry.name ?: entry.phone, id)
-            Journal.note(LogCode.CHAT_PEER, "переписке дописан собеседник", "откуда" to "починка")
-        }
-    }
-    /**
-     * Человек за строкой книги: имя пользователя и ник — со справочника, имя — из книги
-     * поверх них.
-     *
-     * Вынесено из места вызова, когда у книги появилась кнопка «позвонить» (ЗВ13): она
-     * тоже должна звать человека так же, как зовёт его строка. Второй способ назвать
-     * человека — ровно та беда, которую заказчик нашёл 2026-09-19 у «Чатов».
-     */
-    val personOfBook: (BookEntry) -> ChatPerson = { entry ->
-        entry.userId?.let { people.want(listOf(it)) }
-        (entry.userId?.let { peopleCards[it] } ?: ChatPerson()).withBookName(entry.name, entry.phone)
-    }
-
-    /**
-     * Человек за идентификатором — **одним правилом** для вкладки «Звонки» и окна 0
-     * (заказчик 2026-10-08): карточка сервера (как назвал себя, ник) и имя из книги поверх —
-     * то же, что у «Чатов». До этого окно 0 брало только карточку, а «Звонки» — только книгу,
-     * и незнакомый в журнале звался «Без имени».
-     */
-    // Незнакомый — человека нет в книге; то же правило, что у окна 0 (2026-10-08). Себя
-    // незнакомым не называем.
-    val strangerId: (String) -> Boolean = { id ->
-        id.isNotEmpty() && id != session.userId && !bookIndex.has(id)
-    }
-    // Кто человек для меня — для цвета и слова имени в «Чатах» и «Звонках» (2026-10-08).
-    // Заблокированный лежит в книге, но не в её показываемой части — поэтому первым.
-    val blockedId: (String) -> Boolean = { id ->
-        bookIndex.blocked(id)
-    }
-    val kindOfId: (String) -> io.tima.feature.chat.PersonKind = { id ->
-        when {
-            blockedId(id) -> io.tima.feature.chat.PersonKind.Blocked
-            strangerId(id) -> io.tima.feature.chat.PersonKind.Stranger
-            else -> io.tima.feature.chat.PersonKind.Known
-        }
-    }
-    val personOfId: (String) -> ChatPerson = { id ->
-        people.want(listOf(id))
-        val entry = bookIndex.entry(id)
-        (peopleCards[id] ?: ChatPerson()).withBookName(entry?.name, entry?.phone)
-    }
+    bookDesk.Effects()
 
     val mutedAll by (assembled.liveStates?.muted ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>()) }).collectAsState()
     // Строки Социума (ПЛАН-(СЦ) СЦ3): последнее сообщение и его время — из своей базы (личные группы расшифрованы
@@ -2074,17 +1880,6 @@ private fun App(
             )
         }
     }
-    // Отметки и «печатает» для списка «Чаты» (ПЛАН-(ОП)); секунды — чтобы «печатает» гасло само.
-    val liveReceipts by (assembled.liveStates?.receipts ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, io.tima.feature.chat.ChatReceipt>()) }).collectAsState()
-    val liveTyping by (assembled.liveStates?.typing ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, Long>()) }).collectAsState()
-    var liveTick by remember { mutableStateOf(msNow()) }
-    LaunchedEffect(liveTyping) {
-        liveTick = msNow()
-        while (liveTyping.values.any { it > liveTick }) {
-            kotlinx.coroutines.delay(1_000)
-            liveTick = msNow()
-        }
-    }
 
     // Короткое слово во вкладке «Звонки»: «Чат удалён», «Звонок сейчас не идёт» — и гаснет.
     var callsNote by remember { mutableStateOf<String?>(null) }
@@ -2095,13 +1890,6 @@ private fun App(
         }
     }
 
-    val personOfChat: (ChatSummary) -> ChatPerson? = { chat ->
-        chat.peerId?.takeIf { chat.kind == ChatKind.Personal }?.let { id ->
-            people.want(listOf(id))
-            val entry = entryOfChat(chat)
-            (peopleCards[id] ?: ChatPerson()).withBookName(entry?.name, entry?.phone)
-        }
-    }
     // ── ГРУППА ЗВОНКА: СОЗДАТЕЛЬ ─────────────────────────────────────────────
     //
     // Заказчик 2026-10-02: имя человека (не ник), создавшего групповой звонок, — отдельной
@@ -2120,38 +1908,14 @@ private fun App(
             callOwners[gid] ?: socialState.mine.firstOrNull { it.groupId == gid }?.ownerId?.ifBlank { null }
         }
     }
-    // Имя человека: из книги, иначе из его карточки; ник — только если имени нет вовсе.
-    val creatorNameOf: (String) -> String? = { id ->
-        people.want(listOf(id))
-        val card = peopleCards[id]
-        bookStateForChats.all.firstOrNull { it.userId == id }?.name?.takeIf { it.isNotBlank() }
-            ?: card?.name?.takeIf { it.isNotBlank() }
-            ?: io.tima.domain.chat.selfName(card?.userName)
-            ?: card?.nick?.takeIf { it.isNotBlank() }?.let { "@$it" }
-    }
-    val creatorFaceOf: (String) -> String? = { id -> people.picture(id) }
-    val callCreatorName: (String) -> String? = { groupId -> callOwnerOf(groupId)?.let(creatorNameOf) }
-    val callCreatorFace: (String) -> String? = { groupId -> callOwnerOf(groupId)?.let(creatorFaceOf) }
+    val callCreatorName: (String) -> String? = { groupId -> callOwnerOf(groupId)?.let(bookDesk.creatorNameOf) }
+    val callCreatorFace: (String) -> String? = { groupId -> callOwnerOf(groupId)?.let(bookDesk.creatorFaceOf) }
     val callGroupOf: (ChatSummary) -> io.tima.feature.chat.CallGroupLook? = { chat ->
         if (chat.kind == ChatKind.Group && chat.chatId in callGroupsTtl) {
             io.tima.feature.chat.CallGroupLook(callCreatorName(chat.chatId), callCreatorFace(chat.chatId))
         } else {
             null
         }
-    }
-    // Аватар — номером файла: грузит и подгоняет под место загрузчик (ПЛАН-(ЗК) ЗК4).
-    val faceOfChat: (ChatSummary) -> String? = { chat ->
-        chat.peerId?.takeIf { chat.kind == ChatKind.Personal }?.let { id -> people.picture(id) }
-    }
-    // Строка «Чатов».
-    // Янтарная цифра раздела — сколько людей раздела написали новое. Считается по личным
-    // перепискам с новым **в журнале уведомлений** — том же, что у строк, вкладки и значка
-    // приложения (ЖУ2). До 2026-10-05 считалось по `unread` базы, а в нём навсегда оставались
-    // не открывшиеся сообщения: у раздела стояло 3, у строк и на значке — ничего (заказчик, Г).
-    val newInSection: (String) -> Int = { key ->
-        val id = if (key == COMMON_SECTION) "" else key
-        val everyone = key.isEmpty() || key == ALL_SECTION
-        listState.personal.count { chat -> noticeCounts.chat(chat.chatId, null) > 0 && (everyone || sectionOfChat(chat) == id) }
     }
     // Полоса разделов у личных переписок (Р4) — тем же сбором, что книга и сообщества:
     // все заведённые разделы, «Всё» и «Общий». До 2026-09-19 здесь стояло своё правило —
@@ -2162,24 +1926,7 @@ private fun App(
     // смену языка: словарь не был ключом, и полоса разделов оставалась на прежнем языке
     // до следующей пересборки по другой причине.
     val bookWords = Tima.words.book
-    val chatSections: List<SectionTab> = remember(
-        bookStateForChats.sections,
-        bookStateForChats.common,
-        listState.chats,
-        bookWords,
-    ) {
-        sectionTabs(bookStateForChats.sections, bookStateForChats.common, bookWords)
-    }
-    val bookState by book.state.collectAsState()
-    val newState by new.state.collectAsState()
-
-    // Переписка начата — открываем её. Один и тот же признак ведёт и к открытию, и к
-    // закрытию подокна: иначе они однажды разойдутся.
-    LaunchedEffect(newState.started) {
-        val chatId = newState.started ?: return@LaunchedEffect
-        where = Where.Chat(chatId, newState.number)
-        new.reset()
-    }
+    val chatSections: List<SectionTab> = bookDesk.chatSections(bookWords)
 
     // Копия аккаунта между устройствами (Р2а, ЖУ9): книга и отметки «просмотрено до».
     // Один раз на сборку — `remember`, иначе каждая перерисовка заводила бы новый цикл.
@@ -2208,16 +1955,7 @@ private fun App(
         }
     }
 
-    // Фоновые циклы — в своём файле: это политика времени, а не навигация.
-    //
-    // Очередь убыла — сообщение ушло, сеть поднята: копия аккаунта уходит в тот же момент,
-    // если в ней есть неотданное (ЖУ9). Иначе — в конце сессии.
-    var pendingBefore by remember { mutableStateOf(-1) }
-    if (!readOnly) BackgroundLoops(assembled, platform, changeSign = listState, onPending = { howMany ->
-        if (pendingBefore > howMany) accountCopy.sessionEnded()
-        pendingBefore = howMany
-        onPending(howMany)
-    })
+    chatsDesk.Loops(readOnly, accountCopy, onPending)
 
     /**
      * Начать звонок откуда угодно — из шапки переписки, из книги, с личной страницы.
@@ -2318,105 +2056,15 @@ private fun App(
     }
     val innerPopups = remember { InnerPopups() }
 
-    // Переключатель окон лежит ПОВЕРХ стана, а не внутри колонки: он перекрывает
-    // всё окно, включая главную область, и затемняет то, из чего его открыли.
-    inviting?.let { person ->
-        InviteScreen(
-            person = person,
-            // Текст один на все три способа: разница только в том, чем его понесут.
-            onSms = { invite.sms(person.phone, INVITE_TEXT); inviting = null },
-            onCall = { invite.call(person.phone); inviting = null },
-            onShare = { invite.share(INVITE_TEXT); inviting = null },
-            onClose = { inviting = null },
-        )
-        ScreenMarks(place, PopupCode.INVITE)
-        return
-    }
+    if (bookDesk.InviteOverlay(place)) return
 
-    if (newContact) {
-        // Лицо найденного качается по требованию, как у страницы человека.
-        NewContactScreen(
-            state = contactsState,
-            onPhone = contacts::changedPhone,
-            onPhoneLeft = contacts::leftPhone,
-            onCountryCode = contacts::changedCountryCode,
-            onName = contacts::changedName,
-            onSection = contacts::changedSection,
-            // Закрытие — сохранили или ушли — чистит форму: иначе следующее открытие
-            // показывало прошлого человека и работало как правка (заказчик 2026-09-26).
-            // «В контакты» из «Написать» и «Позвонить» подокно не закрывает: дальше — само действие.
-            onSave = {
-                if (findPurpose == io.tima.feature.chat.FindPurpose.Contact) contacts.save { contacts.reset(); newContact = false } else contacts.save { }
-            },
-            onBack = { contacts.reset(); newContact = false },
-            purpose = findPurpose,
-            // Найденному — переписка: есть — открыть, нет — завести (заказчик 2026-10-24, 5а#). В книгу не кладём.
-            onWrite = { userId ->
-                val entry = bookState.all.firstOrNull { it.userId == userId }
-                val name = (entry?.let(personOfBook) ?: contactsState.foundPerson)?.line(bookState.view.look(), io.tima.feature.chat.PERSON_FIRST_LINE)
-                val phone = entry?.phone ?: contactsState.normalized
-                contacts.reset()
-                newContact = false
-                where = Where.Chat(openPersonalChat(userId, name, phone, "написать"), name)
-            },
-            onCall = if (callHost.possible) ({ userId, way ->
-                val entry = bookState.all.firstOrNull { it.userId == userId }
-                val name = (entry?.let(personOfBook) ?: contactsState.foundPerson)?.line(bookState.view.look(), io.tima.feature.chat.PERSON_FIRST_LINE).orEmpty()
-                contacts.reset()
-                newContact = false
-                when (way) {
-                    io.tima.feature.chat.CallWay.Audio -> callPerson(userId, name, false)
-                    io.tima.feature.chat.CallWay.Video -> callPerson(userId, name, true)
-                    // Групповой — настройка, где он уже отмечен (ГЗ7), как со страницы человека.
-                    io.tima.feature.chat.CallWay.Group -> groupDesk.fromPerson(userId)
-                }
-            }) else null,
-            onOpenPerson = { userId ->
-                contacts.reset()
-                newContact = false
-                where = Where.Person(userId)
-            },
-            onBy = contacts::chooseBy,
-            face = contactsState.foundUserId?.let { people.picture(it) },
-            // Завести раздел прямо из подокна контакта: человек уже набрал его имя, и
-            // отсылать его за тем же именем в другое место значит набрать дважды.
-            onCreateSection = contacts::createTypedSection,
-            onNick = contacts::changedNick,
-            onFindNick = contacts::searchNick,
-            onPickNick = contacts::pickNick,
-        )
-        ScreenMarks(
-            place,
-            when (findPurpose) {
-                io.tima.feature.chat.FindPurpose.Contact -> PopupCode.CONTACT_NEW
-                io.tima.feature.chat.FindPurpose.Write -> PopupCode.FIND_WRITE
-                io.tima.feature.chat.FindPurpose.Call -> PopupCode.FIND_CALL
-            },
-        )
-        return
-    }
+    if (bookDesk.NewContactOverlay(callHost, callPerson, groupDesk, place)) return
 
     // Имя «Общего» — заранее и вне обработчиков: словарь читается композицией, а
     // перестановка разделов происходит в обычном обработчике нажатия.
     val commonName = Tima.words.book.commonSection
 
-    if (sectionsScreen) {
-        SectionsScreen(
-            sections = bookState.sections,
-            countOf = bookState::countIn,
-            onAdd = book::addSection,
-            onRename = book::renameSection,
-            // Имя «Общего» уходит в store: если строки у него ещё нет, её заводят
-            // при перестановке — переставить можно только записанное.
-            onMove = { id, up -> book.moveSection(id, up, commonName = commonName) },
-            onRemove = book::removeSection,
-            onBack = { sectionsScreen = false },
-            common = bookState.common,
-            onRenameCommon = book::renameCommon,
-        )
-        ScreenMarks(place, PopupCode.SECTIONS)
-        return
-    }
+    if (bookDesk.SectionsOverlay(commonName, place)) return
 
     // Управление набором сообществ — тот же экран, что у книги, другой набор.
     if (communitySectionsScreen) {
@@ -2426,7 +2074,7 @@ private fun App(
             // «Общий» приходит своим ключом, а у групп он — ПУСТОЙ раздел: переводим.
             countOf = { key ->
                 val id = if (key == COMMON_SECTION) "" else key
-                listState.groups.count { it.sectionId == id }
+                chatsDesk.listState.groups.count { it.sectionId == id }
             },
             onAdd = { name, icon -> scope.launch { shelves.add(name.trim(), icon) } },
             onRename = { id, name, icon -> scope.launch { shelves.rename(id, name.trim(), icon) } },
@@ -2496,19 +2144,19 @@ private fun App(
                 val g = socialState.mine.firstOrNull { it.groupId == id }
                 io.tima.feature.chat.PointerEntity(
                     level,
-                    g?.title ?: listState.chats.firstOrNull { it.chatId == id }?.title ?: id.take(8),
+                    g?.title ?: chatsDesk.listState.chats.firstOrNull { it.chatId == id }?.title ?: id.take(8),
                     if (g?.kind == io.tima.domain.chat.GroupKind.Public) pointerWords.pointerKindGroupOpen else pointerWords.pointerKindGroupClosed,
                     null,
                     list,
                 )
             }
             else -> {
-                val chat = listState.chats.firstOrNull { it.chatId == id }
+                val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == id }
                 io.tima.feature.chat.PointerEntity(
                     level,
-                    chat?.let { personOfChat(it)?.line(bookStateForChats.view.look(), PERSON_FIRST_LINE) ?: it.title } ?: id.take(8),
+                    chat?.let { bookDesk.personOfChat(it)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE) ?: it.title } ?: id.take(8),
                     pointerWords.pointerKindChat,
-                    chat?.let(faceOfChat),
+                    chat?.let(bookDesk.faceOfChat),
                     list,
                 )
             }
@@ -2516,7 +2164,7 @@ private fun App(
     }.sortedByDescending { e -> e.pointers.maxOf { it.atMs } }
     // Подпись над сообщением указателя: автор; у сообщества — ещё и группа (ПЛАН-(УК) УК3).
     val pointerAuthorOf: (ChatLine) -> String? = { line ->
-        val who = line.senderId?.let { peopleCards[it] }?.line(communityView.look(), PERSON_FIRST_LINE)
+        val who = line.senderId?.let { core.peopleCards[it] }?.line(communityView.look(), PERSON_FIRST_LINE)
         val group = socialState.mine.firstOrNull { it.groupId == line.chatId }?.takeIf { it.communityId != null }?.title
         listOfNotNull(if (line.outgoing) null else who, group).joinToString(" · ").ifBlank { null }
     }
@@ -2620,62 +2268,7 @@ private fun App(
         return
     }
 
-    // Выбор мелодии для выделенных в журнале контактов (ВЗ8) и выбранное сейчас — для
-    // строки «♪ мелодия» у каждого.
-    var ledgerSound by remember { mutableStateOf<List<BookEntry>?>(null) }
-    var soundsNow by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val silentWord = Tima.words.settings2.soundSilent
-    LaunchedEffect(Unit) { environment.settings.all().collect { soundsNow = it } }
-    if (bookView) {
-        Box(Modifier.fillMaxSize()) {
-        BookViewSheet(
-            view = bookState.view,
-            onChange = book::changedView,
-            onClose = { bookView = false },
-            onSections = {
-                bookView = false
-                sectionsScreen = true
-            },
-            // У журнала звонков разделов нет: предлагать их там значило бы обещать
-            // несуществующее.
-            withSections = phoneTab != WindowTab.Calls,
-            // «Список» — строки и отступы «Чатов» (заказчик 2026-11-20).
-            withList = true,
-            // Списки — только у контактов: в журнале звонков книги нет, и вход в неё
-            // оттуда вёл бы в чужое окно.
-            everyone = if (phoneTab == WindowTab.Calls) emptyList() else bookState.everyone,
-            onPickList = book::movedTo,
-            personOf = personOfBook,
-            // Журнал контактов (ВЗ8): раздел, список и своя мелодия — нескольким сразу.
-            sections = bookState.sections,
-            onPickSection = { ids, sectionId ->
-                scope.launch { ids.forEach { environment.bookStorage.moveTo(it, sectionId) } }
-            },
-            soundTitleOf = { entry ->
-                entry.userId?.let { uid -> soundsNow[SoundKeys.ringOf(uid)] }
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { soundTitle(soundChoiceOf(it), silentWord) }
-            },
-            onOpenPerson = { entry ->
-                entry.userId?.let {
-                    bookView = false
-                    where = Where.Person(it)
-                }
-            },
-            onSound = { chosen -> ledgerSound = chosen },
-            faceOf = { entry -> entry.userId?.let { people.picture(it) } },
-        )
-        ledgerSound?.let { targets ->
-            ContactSoundSheet(
-                settings = environment.settings,
-                targets = targets,
-                onClose = { ledgerSound = null },
-            )
-        }
-        }
-        ScreenMarks(place, if (ledgerSound != null) PopupCode.CONTACT_SOUND else PopupCode.CONTACT_VIEW)
-        return
-    }
+    if (bookDesk.BookViewOverlay(phoneTab, place)) return
 
     // Вид группового — один на окно 0, область 3 ПК и настройку звонка; выбор сохраняется
     // и становится видом следующего звонка (заказчик 2026-10-01).
@@ -2695,11 +2288,11 @@ private fun App(
     // Окна группового звонка — поверх всего: настройка и журнал звонка (ГЗ5, ГЗ6).
     val groupNameOf: (String) -> String = { uid ->
         if (uid == session.userId) {
-            peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: wordsNow.groupCall.stateSelf
+            core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: wordsNow.groupCall.stateSelf
         } else {
             people.want(listOf(uid))
-            bookState.everyone.firstOrNull { it.userId == uid }?.let { personOfBook(it).line(bookState.view.look(), PERSON_FIRST_LINE) }
-                ?: peopleCards[uid]?.line(bookState.view.look(), PERSON_FIRST_LINE)
+            bookDesk.bookState.everyone.firstOrNull { it.userId == uid }?.let { bookDesk.personOfBook(it).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE) }
+                ?: core.peopleCards[uid]?.line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE)
                 ?: wordsNow.chat.nameless
         }
     }
@@ -2710,13 +2303,13 @@ private fun App(
             me = session.userId,
             nameOf = groupNameOf,
             faceOf = groupFaceOf,
-            book = bookState.everyone.mapNotNull { e ->
+            book = bookDesk.bookState.everyone.mapNotNull { e ->
                 val uid = e.userId?.takeIf { it != session.userId } ?: return@mapNotNull null
-                val name = personOfBook(e).line(bookState.view.look(), PERSON_FIRST_LINE) ?: e.name ?: e.phone
+                val name = bookDesk.personOfBook(e).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE) ?: e.name ?: e.phone
                 io.tima.feature.chat.CallCandidate(uid, name, lettersOf(name), groupFaceOf(uid), e.sectionId)
             }.distinctBy { it.userId },
-            sections = bookState.sections,
-            view = bookState.view,
+            sections = bookDesk.bookState.sections,
+            view = bookDesk.bookState.view,
             onShowCall = { showCall() },
             onOpenChat = { groupId, title ->
                 where = Where.Chat(groupId, title)
@@ -2729,20 +2322,20 @@ private fun App(
         return
     }
 
-    if (accountsDesk.CloseQuestionScreen(onExit, onLeave, place)) return
+    if (accountsDesk.CloseQuestionOverlay(onExit, onLeave, place)) return
 
-    if (accountsDesk.LeavingScreen(unsent, onSwitchAccount, place)) return
+    if (accountsDesk.LeavingOverlay(unsent, onSwitchAccount, place)) return
 
     // Порог совместимости: сервер с этой сборкой больше не работает — дальше не рисуем.
-    if (updateDesk.UpdateGateScreen(place)) return
+    if (updateDesk.UpdateGateOverlay(place)) return
 
     // Очередь событий: её состояние создаётся здесь, ниже порога обновления, — как и раньше.
     val eventsDesk = rememberEventsDesk(updateDesk, trustDesk)
-    if (eventsDesk.EventsScreen(callHost, accountsDesk.windowSwitcher, place)) return
+    if (eventsDesk.EventsOverlay(callHost, accountsDesk.windowSwitcher, place)) return
 
-    if (accountsDesk.SwitcherScreen(
+    if (accountsDesk.SwitcherOverlay(
             accounts, newsOf, cardOf, lostOf, unsent, onSwitchAccount, onLeave, onExit,
-            callHost, benchState, noticeCounts, pageNow, friendsState, goToWindow, place,
+            callHost, benchState, chatsDesk.noticeCounts, pageNow, friendsState, goToWindow, place,
         )
     ) return
 
@@ -3047,12 +2640,12 @@ private fun App(
         } else {
             io.tima.feature.shell.HEADER_NOTICE_WINDOWS.mapNotNull { w ->
                 val tabs = headerTabsOf(w)
-                val n = tabs.sumOf { noticeCounts.tab(it) }
+                val n = tabs.sumOf { chatsDesk.noticeCounts.tab(it) }
                 if (n == 0) {
                     null
                 } else {
                     io.tima.feature.shell.HeaderNotice(w, n) {
-                        val tab = noticeCounts.latest(tabs)?.let { headerTabOf(w, it) }
+                        val tab = chatsDesk.noticeCounts.latest(tabs)?.let { headerTabOf(w, it) }
                         navigator.enter(w, Via.HeaderNotice)
                         tab?.let { windowTabs.choose(w, it) }
                     }
@@ -3064,7 +2657,7 @@ private fun App(
             io.tima.feature.shell.WindowNav(
                 current = window,
                 windows = io.tima.feature.shell.navWindows(),
-                counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
+                counters = windowCounters(chatsDesk.noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
                 onSelect = { goToWindow(it, Via.Panel) },
             )
         } else {
@@ -3089,7 +2682,7 @@ private fun App(
         val tiles = listOf(
             io.tima.feature.call.GroupTile(
                 key = "me", name = selfName,
-                letters = lettersOf(peopleCards[me]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE) ?: selfName),
+                letters = lettersOf(core.peopleCards[me]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE) ?: selfName),
                 video = callHost.localVideo.collectAsState().value,
                 microphoneOn = callHost.state.microphoneOn, speaking = callHost.state.selfSpeaking, paused = false, self = true,
                 cameraOn = callHost.state.cameraOn,
@@ -3099,8 +2692,8 @@ private fun App(
                 face = people.picture(me),
             ),
         ) + peers.map { p ->
-            val name = peopleCards[p.userId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)
-                ?: bookStateForChats.all.firstOrNull { it.userId == p.userId }?.let { it.name ?: it.phone }
+            val name = core.peopleCards[p.userId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)
+                ?: bookDesk.bookStateForChats.all.firstOrNull { it.userId == p.userId }?.let { it.name ?: it.phone }
                 ?: Tima.words.chat.nameless
             io.tima.feature.call.GroupTile(
                 key = p.identity, name = name, letters = lettersOf(name), video = p.video,
@@ -3128,8 +2721,8 @@ private fun App(
         io.tima.feature.call.GroupStage(
             title = g.title,
             // В окне — кто начал звонок; у группы звонка это и её создатель.
-            creator = g.creatorId.ifBlank { null }?.let(creatorNameOf) ?: callCreatorName(g.groupId),
-            creatorFace = g.creatorId.ifBlank { null }?.let(creatorFaceOf) ?: callCreatorFace(g.groupId),
+            creator = g.creatorId.ifBlank { null }?.let(bookDesk.creatorNameOf) ?: callCreatorName(g.groupId),
+            creatorFace = g.creatorId.ifBlank { null }?.let(bookDesk.creatorFaceOf) ?: callCreatorFace(g.groupId),
             tiles = tiles,
             count = peers.distinctBy { it.userId }.size + 1,
             max = g.rules.max,
@@ -3225,7 +2818,7 @@ private fun App(
                 current = window,
                 // Рейка ПК — в точку окна: с его цепочкой подокон (ПЛАН-(МП) М3).
                 onSelect = { selected -> navigator.enter(selected, Via.Rail) },
-                counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
+                counters = windowCounters(chatsDesk.noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
                 onSettings = toSettings,
                 inCall = callHost.active,
                 bench = benchState.on,
@@ -3236,11 +2829,11 @@ private fun App(
             // Собеседник окна 0: (незнакомый ли, как назвать). `null` — звонок групповой
             // или собеседник не известен: тогда название из CallHost.
             val callPeer: Pair<Boolean, String>? = callHost.peerUserId.takeIf { window == Window.Call && it.isNotEmpty() && groupStage == null }?.let { id ->
-                val who = personOfId(id)
-                val look = bookStateForChats.view.look()
+                val who = bookDesk.personOfId(id)
+                val look = bookDesk.bookStateForChats.view.look()
                 // Словом «Незнакомый» — только в этом режиме «Вида»; в прочих — имя как у всех,
                 // а цвет решает `callPeerTint` (заказчик 2026-10-08).
-                if (strangerId(id) && look.stranger == io.tima.domain.chat.StrangerLook.Word) {
+                if (bookDesk.strangerId(id) && look.stranger == io.tima.domain.chat.StrangerLook.Word) {
                     true to look.order.filter { it == PersonField.UserName || it == PersonField.Nick }
                         .firstNotNullOfOrNull { who.field(it) }.orEmpty()
                 } else {
@@ -3250,7 +2843,7 @@ private fun App(
             // Телефон и лицо собеседника окна 0 (заказчик 2026-10-08): номер второй строкой,
             // лицо — настоящим аватаром в голосовом звонке.
             val callPeerId = callHost.peerUserId.takeIf { window == Window.Call && it.isNotEmpty() && groupStage == null }
-            val callPeerPhone = callPeerId?.let { personOfId(it).phone }
+            val callPeerPhone = callPeerId?.let { bookDesk.personOfId(it).phone }
             val callPeerFace = callPeerId?.let { id -> people.picture(id) }
             when (window) {
                 // Окно 0 — звонок. Временное: пока идёт разговор. Экран чистый, всю
@@ -3268,8 +2861,8 @@ private fun App(
                     // Цвет имени: заблокированный — красный, незнакомый «цветом» — светло-оранжевый.
                     peerTint = callHost.peerUserId.takeIf { callPeer != null }?.let { id ->
                         when {
-                            blockedId(id) -> Tima.colors.alarm
-                            strangerId(id) && bookStateForChats.view.stranger == io.tima.domain.chat.StrangerLook.Tinted -> Tima.colors.activity
+                            bookDesk.blockedId(id) -> Tima.colors.alarm
+                            bookDesk.strangerId(id) && bookDesk.bookStateForChats.view.stranger == io.tima.domain.chat.StrangerLook.Tinted -> Tima.colors.activity
                             else -> null
                         }
                     },
@@ -3422,20 +3015,20 @@ private fun App(
                     // Имя и лицо в журнале — тем же механизмом, что везде (Д14): сервер
                     // знает только `user_id`, а «Аня Борисова» живёт в книге.
                     // У группового — создатель звонка: его имя и телефон в строке (2026-10-08).
-                    personOfCall = { record -> personOfId(if (record.group) record.initiatorId else record.other(session.userId)) },
-                    kindOfCall = { record -> kindOfId(if (record.group) record.initiatorId else record.other(session.userId)) },
-                    kindOfChat = { chat -> chat.peerId?.takeIf { chat.kind == ChatKind.Personal }?.let(kindOfId) ?: io.tima.feature.chat.PersonKind.Known },
+                    personOfCall = { record -> bookDesk.personOfId(if (record.group) record.initiatorId else record.other(session.userId)) },
+                    kindOfCall = { record -> bookDesk.kindOfId(if (record.group) record.initiatorId else record.other(session.userId)) },
+                    kindOfChat = { chat -> chat.peerId?.takeIf { chat.kind == ChatKind.Personal }?.let(bookDesk.kindOfId) ?: io.tima.feature.chat.PersonKind.Known },
                     faceOfCall = { record -> people.picture(record.other(session.userId)) },
                     // Повтор звонит ТЕМ ЖЕ видом, каким звонили тогда (Ж6). Кнопка,
                     // молча звонящая голосом вместо видео, выглядит поломкой ровно один
                     // раз — а потом ей перестают верить.
                     // Строка группового звонка (заказчик 2026-10-08): аватар создателя с «ГЗ».
                     groupCallOf = { record ->
-                        if (record.group) io.tima.feature.chat.GroupCallLine(face = creatorFaceOf(record.initiatorId)) else null
+                        if (record.group) io.tima.feature.chat.GroupCallLine(face = bookDesk.creatorFaceOf(record.initiatorId)) else null
                     },
                     // Нажали на строку группового: чат звонка, а его нет — «Чат удалён».
                     onOpenGroupCall = { record ->
-                        val chat = listState.chats.firstOrNull { it.chatId == record.groupId }
+                        val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == record.groupId }
                         if (chat == null) callsNote = wordsNow.groupCall.chatDeleted
                         else where = Where.Chat(chat.chatId, chat.title)
                     },
@@ -3445,18 +3038,18 @@ private fun App(
                             // Кнопка группового: автору — повторить звонок, участнику — войти в
                             // идущий; чата нет — то же «Чат удалён», что у строки.
                             if (record.group) {
-                                val chat = listState.chats.firstOrNull { it.chatId == record.groupId }
+                                val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == record.groupId }
                                 if (chat == null) {
                                     callsNote = wordsNow.groupCall.chatDeleted
                                 } else {
                                     groupDesk.again(
-                                        record.groupId, groupTitleOf(record.groupId), record.video,
+                                        record.groupId, chatsDesk.groupTitleOf(record.groupId), record.video,
                                         mine = record.initiatorId == session.userId,
                                     ) { callsNote = it }
                                 }
                             } else {
                                 val id = record.other(session.userId)
-                                val name = personOfId(id).line(bookState.view.look(), PERSON_FIRST_LINE).orEmpty()
+                                val name = bookDesk.personOfId(id).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty()
                                 callPerson(id, name, record.video)
                             }
                         }
@@ -3468,9 +3061,9 @@ private fun App(
                     onOpenedCalls = { callsLog.opened() },
                     // Снять уведомления «Звонков» — когда вкладку увидели, а не мельком (2026-10-20).
                     onCallsSeen = { assembled.notices.callsViewed() },
-                    noticeCounts = noticeCounts,
+                    noticeCounts = chatsDesk.noticeCounts,
                     // Имя пользователя и ник у контактов — со справочника, пачкой по разу.
-                    personOf = personOfBook,
+                    personOf = bookDesk.personOfBook,
                     // Картинка аватара — по карточке справочника, приезжает потоком.
                     faceOf = { entry -> entry.userId?.let { people.picture(it) } },
                     // ТОЛЬКО личные. Группы ушли на свою вкладку окна 5 — решение
@@ -3481,20 +3074,20 @@ private fun App(
                     // (заказчик 2026-10-08: в «Чатах» они раздвоились).
                     // Запомнено: новый объект на каждую перерисовку окна не давал пропустить
                     // ни одного экрана «Телефона» (Redmi A3, 2026-10-08).
-                    list = remember(listState) { listState.copy(chats = listState.personal) },
+                    list = remember(chatsDesk.listState) { chatsDesk.listState.copy(chats = chatsDesk.listState.personal) },
                     // Ники — со справочника: в книге их нет, а искать по ним надо
                     // (Л19). У человека без номера ник — единственное, чем его найти.
-                    book = remember(bookState, peopleCards) {
-                        bookState.copy(
-                            nicks = peopleCards.mapNotNull { (id, card) -> card.nick?.let { id to it } }.toMap(),
+                    book = remember(bookDesk.bookState, core.peopleCards) {
+                        bookDesk.bookState.copy(
+                            nicks = core.peopleCards.mapNotNull { (id, card) -> card.nick?.let { id to it } }.toMap(),
                         )
                     },
-                    onSearchInBook = book::changedSearch,
-                    personOfChat = personOfChat,
-                    faceOfChat = faceOfChat,
+                    onSearchInBook = bookDesk.book::changedSearch,
+                    personOfChat = bookDesk.personOfChat,
+                    faceOfChat = bookDesk.faceOfChat,
                     callGroupOf = callGroupOf,
-                    receiptOfChat = { chat -> liveReceipts[chat.chatId] },
-                    typingOfChat = { chat -> (liveTyping[chat.chatId] ?: 0) > liveTick },
+                    receiptOfChat = { chat -> chatsDesk.liveReceipts[chat.chatId] },
+                    typingOfChat = { chat -> (chatsDesk.liveTyping[chat.chatId] ?: 0) > chatsDesk.liveTick },
                     mutedKeys = mutedAll,
                     onOpen = { where = Where.Chat(it.chatId, it.title) },
                     // Открыть можно только того, кто в TIMa: у остальных переписки нет
@@ -3502,33 +3095,33 @@ private fun App(
                     onOpenPerson = { person ->
                         val id = person.userId
                         if (id != null) {
-                            where = Where.Chat(openPersonalChat(id, person.name, person.phone, "контакты"), person.name)
+                            where = Where.Chat(bookDesk.openPersonalChat(id, person.name, person.phone, "контакты"), person.name)
                         }
                     },
                     // «Написать» — поиск по нику или телефону, как «Новый контакт» (заказчик 2026-10-24, 5а#).
                     onNew = {
-                        findPurpose = io.tima.feature.chat.FindPurpose.Write
-                        newContact = true
+                        bookDesk.findPurpose = io.tima.feature.chat.FindPurpose.Write
+                        bookDesk.newContact = true
                     },
                     onSettings = toSettings,
                     onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onNeighbourWindow = switchWindow,
-                    onView = { bookView = true },
-                    onToggleSection = book::openedSection,
-                    onChooseSection = book::choseSection,
-                    onSections = { sectionsScreen = true },
-                    sectionOfChat = sectionOfChat,
-                    newInSection = newInSection,
+                    onView = { bookDesk.bookView = true },
+                    onToggleSection = bookDesk.book::openedSection,
+                    onChooseSection = bookDesk.book::choseSection,
+                    onSections = { bookDesk.sectionsScreen = true },
+                    sectionOfChat = bookDesk.sectionOfChat,
+                    newInSection = bookDesk.newInSection,
                     chatSections = chatSections,
-                    chatSection = chatSection,
-                    onChooseChatSection = { chatSection = it },
+                    chatSection = bookDesk.chatSection,
+                    onChooseChatSection = { bookDesk.chatSection = it },
                     onAddContact = {
-                        findPurpose = io.tima.feature.chat.FindPurpose.Contact
-                        newContact = true
+                        bookDesk.findPurpose = io.tima.feature.chat.FindPurpose.Contact
+                        bookDesk.newContact = true
                     },
                     onNewCall = if (callHost.possible) ({
-                        findPurpose = io.tima.feature.chat.FindPurpose.Call
-                        newContact = true
+                        bookDesk.findPurpose = io.tima.feature.chat.FindPurpose.Call
+                        bookDesk.newContact = true
                     }) else null,
                     // Аватар в строке книги ведёт на личную страницу; остальная строка —
                     // в переписку. Того, кого нет в TIMa, открывать нечем: страница
@@ -3537,8 +3130,8 @@ private fun App(
                     onFaceUser = { id -> where = Where.Person(id) },
                     // Строка «Звонков» — переписка; имя — из книги, если человек в ней есть.
                     onOpenUser = { id ->
-                        val entry = bookState.all.firstOrNull { it.userId == id }
-                        where = Where.Chat(openPersonalChat(id, entry?.name, entry?.phone, "звонки"), entry?.name)
+                        val entry = bookDesk.bookState.all.firstOrNull { it.userId == id }
+                        where = Where.Chat(bookDesk.openPersonalChat(id, entry?.name, entry?.phone, "звонки"), entry?.name)
                     },
                     // Звонок из строки книги. Только тому, у кого есть аккаунт: остальным
                     // звонит системный набиратель из подокна «Пригласить», и это другой
@@ -3546,7 +3139,7 @@ private fun App(
                     onCallPerson = if (callHost.possible) {
                         { entry ->
                             entry.userId?.let { peerId ->
-                                callPerson(peerId, personOfBook(entry).line(bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), false)
+                                callPerson(peerId, bookDesk.personOfBook(entry).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), false)
                             }
                         }
                     } else {
@@ -3559,14 +3152,14 @@ private fun App(
                     onVideoCallPerson = if (callHost.possible) {
                         { entry ->
                             entry.userId?.let { peerId ->
-                                callPerson(peerId, personOfBook(entry).line(bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), true)
+                                callPerson(peerId, bookDesk.personOfBook(entry).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), true)
                             }
                         }
                     } else {
                         null
                     },
-                    onInvite = { inviting = it },
-                    onOpenedContacts = book::refresh,
+                    onInvite = { bookDesk.inviting = it },
+                    onOpenedContacts = bookDesk.book::refresh,
                     // ── КНОПКА РАЗРЕШЕНИЯ НАЗЫВАЕТ СЕБЯ (Л1) ────────────────
                     //
                     // Путь спрашивается у платформы при составе, а не в момент
@@ -3575,7 +3168,7 @@ private fun App(
                     onAllowContacts = if (contactsAccessWay() == ContactsAccessWay.None) {
                         null
                     } else {
-                        { askContactsAccess { granted -> if (granted) book.refresh() } }
+                        { askContactsAccess { granted -> if (granted) bookDesk.book.refresh() } }
                     },
                     allowInSettings = contactsAccessWay() == ContactsAccessWay.Settings,
                     // Сверка по требованию (Л2). На ПК сверять неоткуда — кнопки нет.
@@ -3583,9 +3176,9 @@ private fun App(
                         null
                     } else {
                         // «Обновить» спрашивает снова, даже если от просьбы отказались.
-                        book::askAgain
+                        bookDesk.book::askAgain
                     },
-                    onRefuseContacts = if (contactsAccessWay() == ContactsAccessWay.None) null else book::refusePermission,
+                    onRefuseContacts = if (contactsAccessWay() == ContactsAccessWay.None) null else bookDesk.book::refusePermission,
                 )
 
                 Window.Social -> {
@@ -3597,13 +3190,13 @@ private fun App(
                     // Раздел группы — из местной базы (`chats.section_id`); сервер разделов
                     // не знает. Группы без строки в базе — общий раздел.
                     val sectionOfGroup: (String) -> String = { id ->
-                        listState.groups.firstOrNull { it.chatId == id }?.sectionId.orEmpty()
+                        chatsDesk.listState.groups.firstOrNull { it.chatId == id }?.sectionId.orEmpty()
                     }
                     // Тот же журнал уведомлений, что у строк (ЖУ2), — не `unread` базы.
                     val freshInCatalog: (String) -> Int = { key ->
                         val id = if (key == COMMON_SECTION) "" else key
                         val everyone = key.isEmpty() || key == ALL_SECTION
-                        listState.groups.count { noticeCounts.chat(it.chatId, null) > 0 && (everyone || it.sectionId == id) }
+                        chatsDesk.listState.groups.count { chatsDesk.noticeCounts.chat(it.chatId, null) > 0 && (everyone || it.sectionId == id) }
                     }
                     val catalogTabs = sectionTabs(communityShelves, communityCommon, Tima.words.book)
                     // Поиск сущностей (ПЛАН-(СЦ) §1.22; заказчик 2026-12-09: «П1 а, П2 а, П3 а, П4 а»): кнопка поиска шапки —
@@ -3742,7 +3335,7 @@ private fun App(
                                 friends = true,
                                 nameOf = { uid ->
                                     if (uid == session.userId) youWord
-                                    else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                                    else core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
                                 },
                                 trouble = friendsState.trouble,
                                 onCloseTrouble = friendsFeed::troubleDismissed,
@@ -3823,7 +3416,7 @@ private fun App(
                             replies = replies,
                             seenMs = seenMs,
                             replyTitle = { r -> names[r.entityId] ?: r.entityId.take(8) },
-                            replyAuthor = { r -> bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
+                            replyAuthor = { r -> bookDesk.bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
                             // Аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09).
                             onPage = { k, id, t -> where = Where.Showcase(k, id, t) },
                             picture = { k, id -> entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
@@ -3943,7 +3536,7 @@ private fun App(
                         LaunchedEffect(Unit) { social.refresh() }
                         val w = Tima.words.wall
                         val nameOfPerson: (String) -> String = { uid ->
-                            peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                            core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
                         }
                         SubscriptionsTab(
                             channels = socialState.channels.map { c ->
@@ -4038,7 +3631,7 @@ private fun App(
                         LaunchedEffect(state.entries) { people.want(state.entries.flatMap { listOf(it.authorId, it.carriedBy) }.filter { it.isNotBlank() }.distinct()) }
                         val nameOf: (String) -> String = { uid ->
                             if (uid == session.userId) youWord
-                            else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                            else core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
                         }
                         val shown = state.entries.map { e -> wallReactions[e.postId]?.let { e.copy(reactions = it) } ?: e }
                         val openOriginal: (io.tima.domain.chat.PageEntry) -> Unit = { e ->
@@ -4195,7 +3788,7 @@ private fun App(
                     io.tima.feature.group.OwnershipScreen(
                         state = ownState,
                         title = current.title,
-                        nameOf = { id -> peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8) },
+                        nameOf = { id -> core.peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8) },
                         onChoose = store::choose,
                         onPhrase = store::phrase,
                         onGive = { Journal.note(LogCode.NAV, "владение", "итог" to "offer"); store.give() },
@@ -4249,7 +3842,7 @@ private fun App(
                         val youWord = Tima.words.socium.you
                         val nameOf: (String) -> String = { id ->
                             if (id == session.userId) youWord
-                            else peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8)
+                            else core.peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8)
                         }
                         LaunchedEffect(chat?.present) { chat?.present?.let { people.want(it) } }
                         Column(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -4345,7 +3938,7 @@ private fun App(
                             entityLine(chatId, m.messageId, d?.text?.takeIf { it.isNotBlank() } ?: m.preview, d?.rich, m.fromEntity == asEntity, m.atMs, m.authorId)
                         }
                     }
-                    val personName = peopleCards[current.userId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: current.userId.take(8)
+                    val personName = core.peopleCards[current.userId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: current.userId.take(8)
                     Box(Modifier.fillMaxSize()) {
                         EntityChat(
                             title = if (asEntity) personName else current.title,
@@ -4394,7 +3987,7 @@ private fun App(
                     io.tima.feature.group.AppealsScreen(
                         title = current.title,
                         appeals = appeals,
-                        nameOf = { id -> peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8) },
+                        nameOf = { id -> core.peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8) },
                         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
                         onAccept = { on -> scope.launch { network.threads.setAccepts(kind, current.id, on); tick++ } },
                         onOpen = { row -> where = Where.Thread(current.kind, current.id, current.title, row.userId) },
@@ -4686,7 +4279,7 @@ private fun App(
                                                 chosen = emptyList()
                                             }
                                         },
-                                        onForward = if (listState.chats.isNotEmpty()) ({ forwardChosen = true }) else null,
+                                        onForward = if (chatsDesk.listState.chats.isNotEmpty()) ({ forwardChosen = true }) else null,
                                         onDelete = if (staffHere) ({
                                             val ids = chosen.map { it.serverId }
                                             chosen = emptyList()
@@ -4778,7 +4371,7 @@ private fun App(
                         }
                         // Переслать выбранное — в переписку из списка, текстом (§1.18, 8).
                         if (forwardChosen) {
-                            val targets = listState.chats.map { it.chatId to (it.title ?: chatWords.nameless) }
+                            val targets = chatsDesk.listState.chats.map { it.chatId to (it.title ?: chatWords.nameless) }
                             io.tima.feature.chat.ChoiceSheet(
                                 title = chatWords.photoForwardTitle,
                                 items = targets.map { io.tima.feature.chat.Choice(title = it.second) },
@@ -4828,7 +4421,7 @@ private fun App(
                         entries = entries,
                         nameOf = { id ->
                             if (id == session.userId) youWord
-                            else peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8)
+                            else core.peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8)
                         },
                         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
                         onMembers = if (group) ({ where = Where.Members(current.id, current.title) }) else null,
@@ -4922,7 +4515,7 @@ private fun App(
                     io.tima.feature.group.EntityRepliesScreen(
                         title = current.title,
                         replies = list,
-                        name = { uid -> bookState.all.firstOrNull { it.userId == uid }?.name ?: uid.take(8) },
+                        name = { uid -> bookDesk.bookState.all.firstOrNull { it.userId == uid }?.name ?: uid.take(8) },
                         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
                         // Как по указателю: к комментарию — вложение раскрывается, комментарий подсвечивается.
                         onOpen = open@{ r ->
@@ -5313,7 +4906,7 @@ private fun App(
                                             val key = network.invites.linkKey(t.kind, id)
                                             Journal.note(LogCode.NAV, "поделиться сущностью", "вид" to kind, "ссылка" to if (key != null) "есть" else "нет связи")
                                             shareTrouble = if (key == null) shareOfflineText else null
-                                            key?.let { invite.share(shownTitle + "\n" + io.tima.domain.chat.EntityInvites.webLink(it)) }
+                                            key?.let { bookDesk.invite.share(shownTitle + "\n" + io.tima.domain.chat.EntityInvites.webLink(it)) }
                                         }
                                     }
                                 },
@@ -5621,7 +5214,7 @@ private fun App(
                         // Имя берётся из книги: экран её не читает сам, иначе у каждого
                         // экрана завёлся бы свой способ звать человека.
                         nameOf = { userId ->
-                            bookState.all.firstOrNull { it.userId == userId }?.name
+                            bookDesk.bookState.all.firstOrNull { it.userId == userId }?.name
                                 // Имени нет — показываем короткий номер, а не пустоту:
                                 // строка без подписи читается как поломка списка.
                                 ?: userId.take(8)
@@ -5774,13 +5367,13 @@ private fun App(
             Where.New -> {
                 {
                     NewChatScreen(
-                        state = newState,
-                        onNumber = new::changedNumber,
-                        onCountryCode = new::changedCountryCode,
-                        onFind = new::find,
+                        state = bookDesk.newState,
+                        onNumber = bookDesk.new::changedNumber,
+                        onCountryCode = bookDesk.new::changedCountryCode,
+                        onFind = bookDesk.new::find,
                         onBack = {
                             where = Where.Nothing
-                            new.reset()
+                            bookDesk.new.reset()
                         },
                     )
                 }
@@ -5792,8 +5385,8 @@ private fun App(
                         // «Отключённые» — названия по списку переписок (ПЛАН-(ОУ)).
                         mutedList = mutedAll.map { key ->
                             val id = key.substringAfter(':')
-                            val chat = listState.chats.firstOrNull { it.chatId == id }
-                            key to (chat?.let { c -> personOfChat(c)?.line(bookStateForChats.view.look(), io.tima.feature.chat.PERSON_FIRST_LINE) ?: c.title } ?: id.take(8))
+                            val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == id }
+                            key to (chat?.let { c -> bookDesk.personOfChat(c)?.line(bookDesk.bookStateForChats.view.look(), io.tima.feature.chat.PERSON_FIRST_LINE) ?: c.title } ?: id.take(8))
                         },
                         onUnmute = { key -> assembled.liveStates?.mute(key.substringBefore(':'), key.substringAfter(':'), false) },
                         pin = pin,
@@ -5977,7 +5570,7 @@ private fun App(
                         reregWarn = trustDesk.reregOld,
                         notices = assembled.notices,
                         shelves = communityShelves,
-                        currentShelf = listState.chats.firstOrNull { it.chatId == current.chatId }?.sectionId ?: "",
+                        currentShelf = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.sectionId ?: "",
                         onMoveToShelf = { chatId, sectionId ->
                             scope.launch { environment.communitySections.moveTo(chatId, sectionId) }
                         },
@@ -5989,12 +5582,12 @@ private fun App(
                         // Владелец — из списка групп; список свежий: он сверяется при входе
                         // в Социум и при открытии группы ниже.
                         ownerId = socialState.mine.firstOrNull { it.groupId == current.chatId }?.ownerId?.ifBlank { null },
-                        hues = peopleHues[current.chatId].orEmpty(),
+                        hues = core.peopleHues[current.chatId].orEmpty(),
                         kind = socialState.mine.firstOrNull { it.groupId == current.chatId }?.kind,
                         // Подборка — сообщества, если группа в нём (Решения §11.2).
                         community = socialState.mine.firstOrNull { it.groupId == current.chatId }?.communityId,
                         // Вид группы — из строки переписки (сверка групп пишет его в базу): сначала вид, потом ключ.
-                        groupKind = listState.chats.firstOrNull { it.chatId == current.chatId }?.groupKind,
+                        groupKind = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.groupKind,
                         // Буфер переходов — сообщества, если группа в нём; иначе своей переписки (ПЛАН-(БП)).
                         // Шапка ветки — к её корню в этой же переписке: звено заменяется, цепочка не растёт.
                         onThreadRoot = { root ->
@@ -6003,7 +5596,7 @@ private fun App(
                         },
                         jumpPlace = jumpBuffers?.let { buffers ->
                             val mineGroup = socialState.mine.firstOrNull { it.groupId == current.chatId }
-                            val isGroup = mineGroup != null || listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
+                            val isGroup = mineGroup != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
                             val home = mineGroup?.communityId?.ifBlank { null }
                             io.tima.feature.chat.JumpPlace(
                                 buffers = buffers,
@@ -6032,7 +5625,7 @@ private fun App(
                         // копией, своей записью (зашифрованы, а Стена — открытый канал); секретная — нельзя.
                         wallSave = run {
                             val g = socialState.mine.firstOrNull { it.groupId == current.chatId }
-                            val isGroupChat = g != null || listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
+                            val isGroupChat = g != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
                             val w = Tima.words.wall
                             when {
                                 g?.secret == true -> null
@@ -6086,11 +5679,11 @@ private fun App(
                         },
                         // Личная переписка: раздел — у собеседника в книге (Р4), меню «•••»
                         // переносит его туда же (заказчик 2026-09-18).
-                        bookSections = bookStateForChats.sections,
-                        currentBookSection = listState.chats.firstOrNull { it.chatId == current.chatId }?.let(sectionOfChat) ?: "",
+                        bookSections = bookDesk.bookStateForChats.sections,
+                        currentBookSection = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.let(bookDesk.sectionOfChat) ?: "",
                         onMoveToBookSection = { chatId, sectionId ->
-                            val peer = listState.chats.firstOrNull { it.chatId == chatId }?.peerId
-                            val entry = bookStateForChats.all.firstOrNull { it.userId != null && it.userId == peer }
+                            val peer = chatsDesk.listState.chats.firstOrNull { it.chatId == chatId }?.peerId
+                            val entry = bookDesk.bookStateForChats.all.firstOrNull { it.userId != null && it.userId == peer }
                             scope.launch {
                                 if (entry != null) {
                                     environment.bookStorage.moveTo(entry.id, sectionId)
@@ -6106,21 +5699,21 @@ private fun App(
                         chatId = current.chatId,
                         // Нажатие на аватар с именем в шапке — личная страница собеседника.
                         // Только у личной переписки: за шапкой группы не один человек.
-                        onPerson = listState.chats.firstOrNull { it.chatId == current.chatId }
+                        onPerson = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
                             ?.takeIf { it.kind == ChatKind.Personal }
                             ?.peerId
                             ?.let { peerId -> { where = Where.Person(peerId) } },
                         // Имя — тем же механизмом, что в списке (Д14): собеседник по «Виду»,
                         // иначе название переписки, иначе то, с чем её открыли. Иначе один
                         // человек звался бы в списке одним, а в шапке другим.
-                        name = listState.chats.firstOrNull { it.chatId == current.chatId }
+                        name = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
                             ?.let { chat ->
-                                personOfChat(chat)?.line(bookStateForChats.view.look(), PERSON_FIRST_LINE)
+                                bookDesk.personOfChat(chat)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE)
                                     ?: chat.title
                             }
                             ?: current.name,
-                        peerFace = listState.chats.firstOrNull { it.chatId == current.chatId }
-                            ?.let(faceOfChat),
+                        peerFace = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
+                            ?.let(bookDesk.faceOfChat),
                         // Позвонить можно только человеку и только там, где есть чем:
                         // у группы собеседника нет, на ПК нет движка. Кнопки тогда нет.
                         // Видеозвонок — «три точки», а не шапка (решение заказчика
@@ -6128,17 +5721,17 @@ private fun App(
                         // и есть чем звонить.
                         // Групповой звонок (ГЗ7): в личной — с этим человеком (решение 9), в
                         // группе — в ней самой (решение 1); полоса «Идёт звонок» и приглашения.
-                        onGroupCall = if (!callHost.possible) null else listState.chats.firstOrNull { it.chatId == current.chatId }?.let { chat ->
+                        onGroupCall = if (!callHost.possible) null else chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.let { chat ->
                             if (chat.kind == ChatKind.Personal) {
                                 chat.peerId?.let { peer -> { groupDesk.fromPerson(peer) } }
                             } else {
-                                { groupDesk.fromGroup(current.chatId, groupTitleOf(current.chatId)) }
+                                { groupDesk.fromGroup(current.chatId, chatsDesk.groupTitleOf(current.chatId)) }
                             }
                         },
                         groupCall = groupDesk.live[current.chatId]?.call,
                         onWatchGroupCall = { groupDesk.watchGroup(current.chatId) },
                         onJoinGroupCall = { callId ->
-                            groupDesk.join(callId, current.chatId, groupTitleOf(current.chatId))
+                            groupDesk.join(callId, current.chatId, chatsDesk.groupTitleOf(current.chatId))
                             showCall()
                         },
                         inCallHere = callHost.active && callHost.group?.groupId == current.chatId,
@@ -6146,7 +5739,7 @@ private fun App(
                         // (заказчик 2026-10-08).
                         onRepeatGroupCall = if (callHost.possible && callOwnerOf(current.chatId) == session.userId) {
                             {
-                                groupDesk.again(current.chatId, groupTitleOf(current.chatId), video = true, mine = true) {}
+                                groupDesk.again(current.chatId, chatsDesk.groupTitleOf(current.chatId), video = true, mine = true) {}
                             }
                         } else {
                             null
@@ -6155,33 +5748,33 @@ private fun App(
                         callCreator = callCreatorName(current.chatId),
                         callCreatorFace = callCreatorFace(current.chatId),
                         inviteOf = { line ->
-                            io.tima.feature.chat.CallInviteLink.groupOf(line.text)?.let { g -> groupDesk.inviteOf(g, groupTitleOf(g)) }
+                            io.tima.feature.chat.CallInviteLink.groupOf(line.text)?.let { g -> groupDesk.inviteOf(g, chatsDesk.groupTitleOf(g)) }
                         },
                         onInvite = { line ->
                             io.tima.feature.chat.CallInviteLink.groupOf(line.text)?.let { g ->
-                                groupDesk.joinInvite(g, groupTitleOf(g))
+                                groupDesk.joinInvite(g, chatsDesk.groupTitleOf(g))
                                 showCall()
                             }
                         },
-                        onVideoCall = listState.chats.firstOrNull { it.chatId == current.chatId }
+                        onVideoCall = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
                             ?.takeIf { it.kind == ChatKind.Personal && callHost.possible }
                             ?.peerId
                             ?.let { peerId ->
                                 {
-                                    val name = personOfChat(
-                                        listState.chats.first { it.chatId == current.chatId },
-                                    )?.line(bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
+                                    val name = bookDesk.personOfChat(
+                                        chatsDesk.listState.chats.first { it.chatId == current.chatId },
+                                    )?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
                                     callPerson(peerId, name, true)
                                 }
                             },
-                        onCall = listState.chats.firstOrNull { it.chatId == current.chatId }
+                        onCall = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
                             ?.takeIf { it.kind == ChatKind.Personal && callHost.possible }
                             ?.peerId
                             ?.let { peerId ->
                                 {
-                                    val name = personOfChat(
-                                        listState.chats.first { it.chatId == current.chatId },
-                                    )?.line(bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
+                                    val name = bookDesk.personOfChat(
+                                        chatsDesk.listState.chats.first { it.chatId == current.chatId },
+                                    )?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
                                     callPerson(peerId, name, false)
                                 }
                             },
@@ -6193,12 +5786,12 @@ private fun App(
                         pinMay = socialState.mine.firstOrNull { it.groupId == current.chatId }?.myRole?.let {
                             it == io.tima.domain.chat.GroupRole.Owner || it == io.tima.domain.chat.GroupRole.Admin ||
                                 it == io.tima.domain.chat.GroupRole.Moderator
-                        } ?: (listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Personal),
+                        } ?: (chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Personal),
                         // Текст шапки группы — «Описание» (ЗО4).
-                        onShowcase = if (listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group ||
+                        onShowcase = if (chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group ||
                             socialState.mine.any { it.groupId == current.chatId }
                         ) {
-                            { where = Where.Showcase("group", current.chatId, groupTitleOf(current.chatId)) }
+                            { where = Where.Showcase("group", current.chatId, chatsDesk.groupTitleOf(current.chatId)) }
                         } else {
                             null
                         },
@@ -6217,7 +5810,7 @@ private fun App(
                         onSuperTaken = { superDraft = null },
                         finder = assembled.receiver.finder,
                         onOpenChat = { id -> where = Where.Chat(id, null) },
-                        forwardTargets = listState.chats.filter { it.chatId != current.chatId }.map { it.chatId to (it.title ?: wordsNow.chat.nameless) },
+                        forwardTargets = chatsDesk.listState.chats.filter { it.chatId != current.chatId }.map { it.chatId to (it.title ?: wordsNow.chat.nameless) },
                         onForward = { id, title, items ->
                             forwardItems = id to items
                             where = Where.Chat(id, title)
@@ -6260,12 +5853,12 @@ private fun App(
                     LaunchedEffect(current.userId, wallTick) {
                         myFriend = (network.walls?.friends() as? io.tima.domain.chat.WallStep.Ok)?.value?.any { it.userId == current.userId }
                     }
-                    val entry = bookStateForChats.all.firstOrNull {
+                    val entry = bookDesk.bookStateForChats.all.firstOrNull {
                         it.userId == current.userId ||
-                            (peopleCards[current.userId]?.phone != null &&
-                                it.phone == peopleCards[current.userId]?.phone)
+                            (core.peopleCards[current.userId]?.phone != null &&
+                                it.phone == core.peopleCards[current.userId]?.phone)
                     }
-                    val who = (peopleCards[current.userId] ?: ChatPerson())
+                    val who = (core.peopleCards[current.userId] ?: ChatPerson())
                         .withBookName(entry?.name, entry?.phone)
                     GuestPageScreen(
                         person = who,
@@ -6275,11 +5868,11 @@ private fun App(
                         // человека по номеру, и пустая строка завела бы пустого.
                         onAddToContacts = who.phone?.let { phone ->
                             {
-                                contacts.changedPhone(phone)
-                                newContact = true
+                                bookDesk.contacts.changedPhone(phone)
+                                bookDesk.newContact = true
                             }
                         },
-                        look = bookStateForChats.view.look(),
+                        look = bookDesk.bookStateForChats.view.look(),
                         friend = friend,
                         access = wallPage?.access,
                         following = wallPage?.following,
@@ -6293,7 +5886,7 @@ private fun App(
                             }
                         },
                         onWholeWall = if (wallPage?.access == "open") ({
-                            where = Where.PersonWall(current.userId, who.line(bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty())
+                            where = Where.PersonWall(current.userId, who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty())
                         }) else null,
                         // В книге, но убран из друзей — «Сделать другом»: возвращает ему мою Стену, книгу не трогает.
                         onMakeFriend = if (entry != null && myFriend == false) ({
@@ -6317,7 +5910,7 @@ private fun App(
                             {
                                 callPerson(
                                     current.userId,
-                                    who.line(bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
+                                    who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
                                     false,
                                 )
                             }
@@ -6328,7 +5921,7 @@ private fun App(
                             {
                                 callPerson(
                                     current.userId,
-                                    who.line(bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
+                                    who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
                                     true,
                                 )
                             }
@@ -6344,7 +5937,7 @@ private fun App(
                             val chatId = PersonalChatIdsOverKodium.personalChatId(session.userId, current.userId)
                             where = Where.Chat(
                                 chatId,
-                                who.line(bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
+                                who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
                             )
                         },
                     )
@@ -6358,7 +5951,7 @@ private fun App(
                     LaunchedEffect(state.followers) { state.followers?.let { list -> people.want(list.map { it.userId }) } }
                     io.tima.feature.chat.WallFollowersScreen(
                         followers = state.followers,
-                        nameOf = { uid -> peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
+                        nameOf = { uid -> core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
                         onBack = { where = Where.Nothing },
                         onRemove = { uid, ban ->
                             page.removeFollower(uid, ban)
@@ -6388,7 +5981,7 @@ private fun App(
                         io.tima.feature.chat.WallScreen(
                             entries = st.entries,
                             loaded = st.loaded,
-                            nameOf = { uid -> peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
+                            nameOf = { uid -> core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
                             trouble = st.trouble,
                             onCloseTrouble = wall::troubleDismissed,
                             onComments = if (st.commentsEnabled) ({ e -> if (st.channelId.isNotBlank()) where = Where.Comments(st.channelId, e.postId) }) else null,
@@ -6437,7 +6030,7 @@ private fun App(
                     val list = got
                     val youWord = Tima.words.socium.you
                     val nameOf: (String) -> String = { uid ->
-                        if (uid == me) youWord else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                        if (uid == me) youWord else core.peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
                     }
                     // Ранг для правила «ниже меня»: владелец 3, админ 2, модератор 1, подписчик 0 (то же на сервере).
                     fun rankIn(s: io.tima.core.network.ChannelSubscribers, uid: String): Int = when {
@@ -6864,7 +6457,7 @@ private fun App(
             is Where.Members -> {
                 {
                     // Кандидаты из книги — кто в TIMa; «уже в группе» отмечает сам экран.
-                    LaunchedEffect(bookStateForChats.all) { people.want(bookStateForChats.all.mapNotNull { it.userId }) }
+                    LaunchedEffect(bookDesk.bookStateForChats.all) { people.want(bookDesk.bookStateForChats.all.mapNotNull { it.userId }) }
                     Members(
                         environment = environment,
                         network = network,
@@ -6876,11 +6469,11 @@ private fun App(
                         // чата возвращал сюда же, по кругу.
                         onBack = { where = Where.Nothing },
                         onAccess = { where = Where.Access(current.groupId, current.name) },
-                        groupKind = listState.chats.firstOrNull { it.chatId == current.groupId }?.groupKind,
+                        groupKind = chatsDesk.listState.chats.firstOrNull { it.chatId == current.groupId }?.groupKind,
                         people = people,
                         look = communityView.look(),
-                        contacts = bookStateForChats.all.filter { it.inTima }.map { entry ->
-                            InviteCandidate(entry.userId!!, (peopleCards[entry.userId!!] ?: ChatPerson()).withBookName(entry.name, entry.phone))
+                        contacts = bookDesk.bookStateForChats.all.filter { it.inTima }.map { entry ->
+                            InviteCandidate(entry.userId!!, (core.peopleCards[entry.userId!!] ?: ChatPerson()).withBookName(entry.name, entry.phone))
                         },
                         tabs = { pageTabBar("group", current.groupId, current.name.orEmpty(), io.tima.feature.group.PageTab.Members) },
                         // Нажатие на участника — его страница, как из переписки (2026-11-23).
@@ -6897,8 +6490,8 @@ private fun App(
                                     val step = network.invites.invite(io.tima.domain.chat.EntityKind.Group, current.groupId, uid)
                                     Journal.note(LogCode.NAV, "приглашение", "итог" to (step::class.simpleName ?: "?"))
                                     if (step is io.tima.domain.chat.InviteStep.Sent) {
-                                        val card = peopleCards[uid]
-                                        val chatId = openPersonalChat(uid, card?.name, card?.phone, "invite")
+                                        val card = core.peopleCards[uid]
+                                        val chatId = bookDesk.openPersonalChat(uid, card?.name, card?.phone, "invite")
                                         val title = current.name ?: step.invite.title
                                         runCatching {
                                             environment.drafts.save(chatId, wordsNowSocium.inviteCard(title) + "\n" +
@@ -7027,19 +6620,6 @@ internal const val ANSWERS_SEEN_KEY = "answers.seen"
 /** Сколько ответов закрытых групп открывать ради текста строки за один заход (ПЛАН-(УО)). */
 internal const val ANSWER_TEXTS = 40
 
-/**
- * Текст приглашения — один на все три способа.
- *
- * СМС и «поделиться» несут одну и ту же строку: разница только в том, чем её понесут.
- * Ссылки-приглашения с меткой пригласившего здесь нет — она отдельная работа, и без неё
- * нельзя узнать, кто кого привёл (развилка в ПЛАН-(Д)-КОНТАКТОВ.md).
- */
-// Последняя фраза — куда идти ставить (заказчик 2026-10-08): адрес сайта, а не «ставится по
-// номеру телефона». С `https://` — тогда мессенджеры и СМС делают его ссылкой.
-private const val INVITE_TEXT =
-    "Пишу из TIMa — это мессенджер, где переписка видна только собеседникам. " +
-        "Установить: https://timadd.ru"
-
 /** Где лежит «Позже» беды: время, до которого полоса молчит, мс. Пусто — не откладывали. */
 internal fun bgLaterKey(trouble: BackgroundTrouble): String = "bg.later." + trouble.name.lowercase()
 
@@ -7113,74 +6693,6 @@ internal fun soundRow(
             is SoundChoice.File -> io.tima.feature.shell.SoundPicked.File
         },
     )
-}
-
-/** Как назвать выбранный звук в строке: имя мелодии или файла, «Без звука». */
-private fun soundTitle(choice: SoundChoice, silent: String): String? = when (choice) {
-    SoundChoice.Default -> null
-    SoundChoice.Silent -> silent
-    is SoundChoice.System -> choice.title
-    is SoundChoice.File -> choice.title
-}
-
-/**
- * Мелодия звонка для выделенных в журнале контактов — ВЗ8.
- *
- * Своя мелодия есть только у тех, кто в TIMa: остальные не звонят через приложение, и
- * назначать им нечего. Выбор ложится каждому своим ключом; «Как в настройках» снимает
- * свою — звучит общая.
- */
-@Composable
-private fun ContactSoundSheet(
-    settings: io.tima.domain.chat.Settings,
-    targets: List<BookEntry>,
-    onClose: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val words = Tima.words
-    val users = targets.mapNotNull { it.userId }
-    var trouble by remember { mutableStateOf<String?>(null) }
-    val put: (String) -> Unit = { value ->
-        scope.launch { users.forEach { settings.put(SoundKeys.ringOf(it), value) } }
-        onClose()
-    }
-    val onPick: (SoundPick?) -> Unit = { pick ->
-        when (pick) {
-            null -> Unit
-            SoundPick.Default -> put(SoundChoice.Default.wire())
-            is SoundPick.System -> put(SoundChoice.System(pick.uri, pick.title).wire())
-            is SoundPick.File -> put(SoundChoice.File(pick.path, pick.title).wire())
-            SoundPick.TooBig -> trouble = words.settings2.soundTooBig
-            SoundPick.BadType -> trouble = words.settings2.soundBadType
-        }
-    }
-    val system = rememberSystemSoundPicker(SoundUse.Ring, onPick)
-    // Имя файла у себя — своё на каждый выбор: общий файл нескольких людей не затирается
-    // выбором одного из них.
-    val file = rememberSoundFilePicker("ring_c" + msNow(), onPick)
-    io.tima.core.ui.ProvidePlace(io.tima.core.ui.TextPlace.MENU) {
-    Box(
-        Modifier.fillMaxSize().background(Tima.colors.text.copy(alpha = 0.45f)).clickable(onClick = onClose),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().background(Tima.colors.surface).clickable(enabled = false) {}
-                .padding(TimaSpacing.about4),
-            verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
-        ) {
-            Name(words.book.ledgerSoundTitle + " · " + users.size)
-            if (users.size < targets.size) Tertiary(words.book.ledgerSoundOnlyTima)
-            if (users.isNotEmpty()) {
-                if (systemSoundsAvailable) Button(label = words.settings2.soundFromSystem, onClick = system, kind = ButtonKind.Quiet)
-                Button(label = words.settings2.soundFromFile, onClick = file, kind = ButtonKind.Quiet)
-                Button(label = words.settings2.soundSilent, onClick = { put(SoundChoice.Silent.wire()) }, kind = ButtonKind.Quiet)
-                // «Как в настройках» — снять свою: звучит общая мелодия.
-                Button(label = words.book.ledgerSoundAsSettings, onClick = { put("") }, kind = ButtonKind.Quiet)
-            }
-            trouble?.let { Secondary(it) }
-        }
-    }
-    }
 }
 
 /** Кому уже уходило приглашение в группу звонка — ключ настроек устройства + номер группы. */
