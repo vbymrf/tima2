@@ -126,3 +126,9 @@
 .полоса-выбора .чипы-выбора { flex: 1 1 100%; flex-wrap: wrap; overflow: visible; gap: 8px; }
 .полоса-выбора .чип-выбора { font-size: var(--щ4); padding: 8px 14px; }
 .полоса-выбора .выбрано { font-size: var(--щ4); }
+
+/* ── «Подписки» (2026-12-31): аватар — страница сущности, строка — открыть; колокольчик под пометкой ── */
+.строка-подписки > a { color: inherit; text-decoration: none; }
+.строка-подписки > a.ава { text-decoration: none; }
+.колокол { font-size: 13px; line-height: 1; }
+.колокол.выкл { opacity: 0.75; }

@@ -11,6 +11,12 @@
   }
   toWall();
   window.addEventListener('load', toWall);
+  // Список «Подписок», прокрученный к концу (сообщества и группы)
+  function toEnd() {
+    document.querySelectorAll('.зона-2[data-scroll-end]').forEach(function (z) { z.scrollTop = z.scrollHeight; });
+  }
+  toEnd();
+  window.addEventListener('load', toEnd);
 
   document.addEventListener('click', function (e) {
     var a = e.target.closest('a');
