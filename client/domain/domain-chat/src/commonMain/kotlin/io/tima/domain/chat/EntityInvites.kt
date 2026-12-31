@@ -55,7 +55,8 @@ interface EntityNames {
 interface EntityInvites {
     suspend fun invite(kind: EntityKind, entityId: String, userId: String): InviteStep
     suspend fun mine(): List<EntityInvite>?
-    suspend fun answer(inviteId: String, accept: Boolean): InviteStep
+    /** [announce] — «Рассказать на Стене» при принятии приглашения в группу (ПЛАН-(ОЛ) ОЛ15); у канала и сообщества не читается. */
+    suspend fun answer(inviteId: String, accept: Boolean, announce: Boolean = true): InviteStep
 
     companion object {
         /**

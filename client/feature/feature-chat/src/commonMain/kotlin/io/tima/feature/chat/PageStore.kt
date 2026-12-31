@@ -56,9 +56,28 @@ class PageStore(
     private val drafts: io.tima.domain.chat.Drafts? = null,
     /** Документ редактора строкой и обратно — для [drafts]. */
     private val bodies: io.tima.domain.chat.ComposedBodies? = null,
+    /** Стена (ПЛАН-(ОЛ)): лист, подписчики, подписка на чужую. `null` — без Стены (проверки). */
+    private val walls: io.tima.domain.chat.Walls? = null,
+    /** Закреплённая запись канала Стены — прочитать и поставить (Р24); `null` — без закрепления. */
+    private val pinOf: (suspend (String) -> Long?)? = null,
+    private val setPin: (suspend (String, Long?) -> Boolean)? = null,
+    /**
+     * Лента на устройстве (ПЛАН-(ОЛ) ОЛ20): [restore] — сохранённое, показывается сразу; [keep] — пришедшее.
+     * [mergeKept] — чужая Стена: пришедшее сливается с прежним, удалённое у источника остаётся («что забрали —
+     * лежит у них»); своя — заменяется.
+     */
+    private val restore: (suspend () -> List<PageEntry>)? = null,
+    private val keep: (suspend (List<PageEntry>) -> Unit)? = null,
+    private val mergeKept: Boolean = false,
 ) {
 
     init {
+        restore?.let { r ->
+            scope.launch {
+                val saved = runCatching { r() }.getOrNull().orEmpty()
+                if (saved.isNotEmpty() && !_state.value.loaded) _state.value = _state.value.copy(entries = saved, loaded = true)
+            }
+        }
         val d = drafts
         val b = bodies
         if (d != null && b != null && writer != null) {
@@ -141,11 +160,16 @@ class PageStore(
         scope.launch {
             _state.value = when (val outcome = read.page(userId)) {
                 is PageStep.Page -> _state.value.copy(
-                    entries = outcome.entries,
+                    entries = keptOf(outcome.entries),
                     channelId = outcome.channelId,
                     commentsEnabled = outcome.commentsEnabled,
                     loaded = true,
                     trouble = null,
+                    friend = outcome.friend,
+                    access = outcome.access,
+                    following = outcome.following,
+                    canFollow = outcome.canFollow,
+                    followersCount = outcome.followers,
                 )
                 // Не ошибка и не тайна: страницу просто ещё не завели.
                 PageStep.NoPage -> _state.value.copy(entries = emptyList(), loaded = true, trouble = null)
@@ -154,6 +178,18 @@ class PageStore(
                     _state.value.copy(loaded = true, trouble = words().trouble.refused(outcome.reason))
             }
         }
+    }
+
+    /** Пришедшее с сервера — с прежним (чужая Стена) или вместо него (своя); и на устройство. */
+    private fun keptOf(fresh: List<PageEntry>): List<PageEntry> {
+        val entries = if (mergeKept) {
+            val byId = LinkedHashMap<Long, PageEntry>()
+            for (e in _state.value.entries) byId[e.postId] = e
+            for (e in fresh) byId[e.postId] = e
+            byId.values.sortedByDescending { it.postId }
+        } else fresh
+        keep?.let { k -> scope.launch { runCatching { k(entries) } } }
+        return entries
     }
 
     /**
@@ -247,6 +283,98 @@ class PageStore(
     fun troubleDismissed() {
         _state.value = _state.value.copy(trouble = null)
     }
+
+    // ── Стена (ПЛАН-(ОЛ) ОЛ13, ОЛ17) ───────────────────────────────────────────────────
+
+    /** Лист своей Стены и закреплённая запись — после записей: канал Стены приходит с ними. */
+    fun refreshWall() {
+        val w = walls ?: return
+        scope.launch {
+            if (userId == ReadPage.PAGE_MINE) {
+                (w.settings() as? io.tima.domain.chat.WallStep.Ok)?.let { _state.value = _state.value.copy(wall = it.value) }
+            }
+            val channel = _state.value.channelId
+            val pin = pinOf
+            if (channel.isNotBlank() && pin != null) {
+                runCatching { pin(channel) }.getOrNull()?.let { _state.value = _state.value.copy(pinnedPostId = it) }
+            }
+        }
+    }
+
+    /** «Показывать»: никому, друзьям, друзьям и подписчикам. */
+    fun showTo(choice: Int) = updateWall(showTo = choice)
+
+    /** «Обсуждение записей» — тот же выключатель канала Стены. */
+    fun wallComments(enabled: Boolean) = updateWall(comments = enabled)
+
+    private fun updateWall(showTo: Int? = null, comments: Boolean? = null) {
+        val w = walls ?: return
+        scope.launch {
+            when (val outcome = w.update(showTo, comments)) {
+                is io.tima.domain.chat.WallStep.Ok -> {
+                    _state.value = _state.value.copy(wall = outcome.value, commentsEnabled = outcome.value.commentsEnabled)
+                }
+                is io.tima.domain.chat.WallStep.Offline -> _state.value = _state.value.copy(trouble = words().trouble.offline)
+                is io.tima.domain.chat.WallStep.Refused -> _state.value = _state.value.copy(trouble = words().trouble.refused(outcome.reason))
+            }
+        }
+    }
+
+    /** Подписчики: список и «посмотрел» — новых больше нет (Р13). */
+    fun loadFollowers() {
+        val w = walls ?: return
+        scope.launch {
+            when (val outcome = w.followers()) {
+                is io.tima.domain.chat.WallStep.Ok -> {
+                    _state.value = _state.value.copy(followers = outcome.value)
+                    if (outcome.value.any { it.isNew } && w.followersSeen()) {
+                        _state.value = _state.value.copy(wall = _state.value.wall?.copy(followersNew = 0))
+                    }
+                }
+                is io.tima.domain.chat.WallStep.Offline -> _state.value = _state.value.copy(trouble = words().trouble.offline)
+                is io.tima.domain.chat.WallStep.Refused -> _state.value = _state.value.copy(trouble = words().trouble.refused(outcome.reason))
+            }
+        }
+    }
+
+    /** «Убрать» или «Запретить». */
+    fun removeFollower(userId: String, ban: Boolean) {
+        val w = walls ?: return
+        scope.launch {
+            if (w.removeFollower(userId, ban)) {
+                _state.value = _state.value.copy(
+                    followers = _state.value.followers?.filterNot { it.userId == userId },
+                    wall = _state.value.wall?.let { it.copy(followers = (it.followers - 1).coerceAtLeast(0)) },
+                )
+            } else {
+                _state.value = _state.value.copy(trouble = words().page.couldNotRemove)
+            }
+        }
+    }
+
+    /** Закрепить запись своей Стены или снять (`null`). */
+    fun pin(postId: Long?) {
+        val set = setPin ?: return
+        val channel = _state.value.channelId
+        if (channel.isBlank()) return
+        scope.launch {
+            if (set(channel, postId)) _state.value = _state.value.copy(pinnedPostId = postId ?: 0)
+            else _state.value = _state.value.copy(trouble = words().page.couldNotRemove)
+        }
+    }
+
+    /** Подписаться на чужую Стену или отписаться (ОЛ17). */
+    fun follow(on: Boolean) {
+        val w = walls ?: return
+        if (userId == ReadPage.PAGE_MINE) return
+        scope.launch {
+            when (val outcome = w.follow(userId, on)) {
+                is io.tima.domain.chat.WallStep.Ok -> refresh()
+                is io.tima.domain.chat.WallStep.Offline -> _state.value = _state.value.copy(trouble = words().trouble.offline)
+                is io.tima.domain.chat.WallStep.Refused -> _state.value = _state.value.copy(trouble = words().trouble.refused(outcome.reason))
+            }
+        }
+    }
 }
 
 /** Что видно на странице. */
@@ -281,6 +409,18 @@ data class PageState(
     /** Унесённые в этот заход — по ним у реплики гаснет кнопка. */
     val carried: Set<Long> = emptySet(),
     val trouble: String? = null,
+    /** Лист своей Стены (ПЛАН-(ОЛ) §3.5); `null` — ещё не читали. */
+    val wall: io.tima.domain.chat.WallSettings? = null,
+    /** Подписчики своей Стены; `null` — список не открывали. */
+    val followers: List<io.tima.domain.chat.WallFollower>? = null,
+    /** Закреплённая запись (Р24); 0 — нет. */
+    val pinnedPostId: Long = 0,
+    /** Чужая Стена: друг ли он мне, доступ, подписка, число подписчиков (ОЛ17). `null` — не сказано. */
+    val friend: Boolean? = null,
+    val access: String? = null,
+    val following: Boolean? = null,
+    val canFollow: Boolean = false,
+    val followersCount: Int? = null,
 )
 
 /** Уровень записи страницы по умолчанию — «всем» (ADR-0019): страница для того и есть. */

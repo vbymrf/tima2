@@ -128,13 +128,16 @@ class GroupsApi(
             ?: CardsResult.Refused(response.status.value, "ответ без cards")
     }
 
-    /** `POST /api/v1/groups/{id}/join-requests` — попроситься в группу. */
-    suspend fun askToJoin(groupId: String): AskResult {
+    /**
+     * `POST /api/v1/groups/{id}/join-requests` — попроситься в группу. [announce] — «Рассказать на Стене» (ПЛАН-(ОЛ)
+     * ОЛ15): сервер помнит его с просьбой и пишет событие, когда её примут. По умолчанию включён.
+     */
+    suspend fun askToJoin(groupId: String, announce: Boolean = true): AskResult {
         val response = try {
             client.post(route.api("/api/v1/groups/$groupId/join-requests")) {
                 header("Authorization", "Bearer ${token()}")
                 contentType(ContentType.Application.Json)
-                setBody("{}")
+                setBody(if (announce) "{\"announce\":true}" else "{}")
             }
         } catch (e: Throwable) {
             return AskResult.NoConnection(classifyFailure(e))

@@ -97,6 +97,9 @@ fun NewGroupScreen(
     onComments: (Boolean) -> Unit = {},
     /** «Секретная» (ПЛАН-(СЦ) СЦ2); `null` — галочки нет. */
     onSecret: ((Boolean) -> Unit)? = null,
+    /** «Рассказать на Стене» у группы (ПЛАН-(ОЛ) ОЛ15): включён по умолчанию; у секретной — нет. `null` — выключателя нет. */
+    tellOnWall: Boolean = true,
+    onTell: ((Boolean) -> Unit)? = null,
     /** Имя для ссылки (ПЛАН-(СЦ) §1.21); `null` — поля нет. */
     onLinkName: ((String) -> Unit)? = null,
     /** Сообщество: отметить или снять элемент на шаге «что вносим». */
@@ -135,6 +138,7 @@ fun NewGroupScreen(
                             onLinkName = onLinkName,
                         )
                         if (onSecret != null) SecretLine(state.secret, onSecret)
+                        if (onTell != null && state.section == Section.Group && !state.secret) TellLine(tellOnWall, onTell)
                     }
                     Step.Bringing -> BringingStep(state, onItem)
                 }
@@ -600,6 +604,23 @@ private fun SecretLine(secret: Boolean, onSecret: (Boolean) -> Unit) {
     }
 }
 
+/** «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15): друзья увидят «Создал(а) группу». */
+@Composable
+private fun TellLine(on: Boolean, onTell: (Boolean) -> Unit) {
+    val words = Tima.words.wall
+    Row(
+        Modifier.fillMaxWidth().clickable { onTell(!on) }.testTag(WizardTags.TELL),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
+    ) {
+        io.tima.core.ui.CheckMark(on = on)
+        Column {
+            Caption(words.tellOnWall, fontSize = TimaType.sz5, weight = FontWeight.Bold)
+            Secondary(words.tellCreateAbout)
+        }
+    }
+}
+
 /** Приглушение недоступной строки. Отдельной функцией, чтобы не плодить магию в разметке. */
 private fun Modifier.alphaOfUnavailable(): Modifier = this.background(Color.Transparent)
 
@@ -608,6 +629,8 @@ private fun Modifier.alphaOfUnavailable(): Modifier = this.background(Color.Tran
  * Строкой, а не из имени перечня: учёт сценариев (`ScenarioTagsTest`) ищет метку в коде дословно.
  */
 object WizardTags {
+    /** «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15). */
+    const val TELL = "wizard:tell"
     const val GROUP = "wizard:group"
     const val CHANNEL = "wizard:channel"
     const val COMMUNITY = "wizard:community"

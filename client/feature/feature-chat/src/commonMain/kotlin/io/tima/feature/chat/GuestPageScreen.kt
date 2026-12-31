@@ -1,6 +1,12 @@
 package io.tima.feature.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -134,6 +140,20 @@ fun GuestPageScreen(
     onRename: ((String?) -> Unit)? = null,
     /** Наше имя как есть — с него начинается правка. `null` — не задавали. */
     ownName: String? = null,
+    /**
+     * Стена человека (ПЛАН-(ОЛ) §8): доступ (`open`, `friends_only`, `hidden`), подписан ли я, можно ли
+     * подписаться, число его подписчиков. `null` — сервер не сказал (прежний).
+     */
+    access: String? = null,
+    following: Boolean? = null,
+    canFollow: Boolean = false,
+    followers: Int? = null,
+    /** «Подписаться» / «Отписаться»; `null` — кнопки нет. */
+    onFollow: ((Boolean) -> Unit)? = null,
+    /** «Вся Стена» — подокно его Стены; `null` — Стену не видно, кнопки нет. */
+    onWholeWall: (() -> Unit)? = null,
+    /** «Сделать другом» — он в моих контактах, но убран из друзей; `null` — не нужно. */
+    onMakeFriend: (() -> Unit)? = null,
 ) {
     val colors = Tima.colors
     val words = Tima.words.page
@@ -176,6 +196,10 @@ fun GuestPageScreen(
             ProvidePlace(TextPlace.HEADERS) {
                 ActionPanel(cells, Modifier.padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about2), perRow = 2)
             }
+
+            // Строка состояния и «Подписаться» — сразу под плашкой действий (ПЛАН-(ОЛ) §8): друг, подписаны,
+            // не подписаны, только друзьям, скрыта. Кнопка — прежней кнопкой, не ячейкой (заказчик 2026-12-18).
+            WallStatus(friend, access, following, canFollow, onFollow, onMakeFriend)
 
             // «Имя» при возможности правки показывается и пустым: иначе ✎ негде поставить,
             // а задать имя тому, у кого его нет, — ровно тот случай, когда правка нужна.
@@ -235,49 +259,84 @@ fun GuestPageScreen(
                 }
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(TimaSpacing.about4),
-                verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
-            ) {
-                // Тихая, а не действующая: она ничего не делает, и вид обязан это
-                // повторять. Объяснение строкой ниже — молчаливо неработающая кнопка
-                // неотличима от сломанной.
-                Button(
-                    label = words.subscribe,
-                    kind = ButtonKind.Quiet,
-                    onClick = {},
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                // Что подписка сделает, когда заработает, — решение заказчика 2026-09-19:
-                // заберёт историю человека и попросит его добавить вас в контакты.
-                Caption(words.subscribeAsks, fontSize = TimaType.sz6, color = colors.text2)
-                Caption(words.subscribeNotYet, fontSize = TimaType.sz6, color = colors.text3)
-
-                // В друзьях мы или нет — заказчик просил показывать это уже в заглушке.
-                // Вопрос про ЕГО список, а не про мой: дружба односторонняя (Д1б).
-                Caption(
-                    when (friend) {
-                        true -> words.theyAddedYou
-                        false -> words.theyDidNotAddYou
-                        null -> words.friendshipUnknown
-                    },
-                    fontSize = TimaType.sz6,
-                    weight = FontWeight.SemiBold,
-                    color = if (friend == true) colors.text2 else colors.text3,
-                )
-
-                if (inContacts) {
-                    Caption(
-                        words.alreadyInContacts + " · " + words.contactMeansFriend,
-                        fontSize = TimaType.sz6,
-                        weight = FontWeight.SemiBold,
-                        color = colors.text2,
-                    )
-                } else if (onAddToContacts != null) {
-                    // Сама кнопка — в плашке наверху, здесь — что она значит.
-                    Caption(words.contactMeansFriend, fontSize = TimaType.sz6, color = colors.text3)
+            // «Вся Стена» — внизу, одной кнопкой: серый фон и стрелка; под надписью — число подписчиков,
+            // видно всем (ПЛАН-(ОЛ) §8, Р7, Р14). Стену не видно — кнопки нет: причина в строке состояния.
+            if (onWholeWall != null) {
+                val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about4)
+                        .background(colors.quiet, shape).clickable(onClick = onWholeWall)
+                        .padding(start = TimaSpacing.about4, end = TimaSpacing.about3, top = TimaSpacing.about3, bottom = TimaSpacing.about3)
+                        .testTag(PersonPageTags.WALL),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Name(Tima.words.wall.wholeWall)
+                        followers?.let { Tertiary(Tima.words.wall.followersOf(it), lineOne = true) }
+                    }
+                    Box(
+                        Modifier.size(34.dp).background(colors.surface, androidx.compose.foundation.shape.CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Caption("›", fontSize = TimaType.sz3, weight = FontWeight.ExtraBold) }
                 }
             }
+        }
+    }
+}
+
+/** Строка состояния Стены человека и «Подписаться» (ПЛАН-(ОЛ) §8). */
+@Composable
+private fun WallStatus(
+    friend: Boolean?,
+    access: String?,
+    following: Boolean?,
+    canFollow: Boolean,
+    onFollow: ((Boolean) -> Unit)?,
+    onMakeFriend: (() -> Unit)?,
+) {
+    if (access == null && friend == null) return
+    val colors = Tima.colors
+    val w = Tima.words.wall
+    val (title, about, sign) = when {
+        access == "hidden" -> Triple(w.statusHidden, w.statusHiddenAbout, "–")
+        friend == true -> Triple(w.statusFriend, w.statusFriendAbout, "✓")
+        following == true -> Triple(w.statusFollowing, w.statusFollowingAbout, "✓")
+        canFollow -> Triple(w.statusNotFollowing, w.statusNotFollowingAbout, "–")
+        else -> Triple(w.statusFriendsOnly, w.statusFriendsOnlyAbout, "–")
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about2),
+        verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(colors.functional, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .padding(horizontal = TimaSpacing.about3, vertical = TimaSpacing.about2).testTag(PersonPageTags.STATUS),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+        ) {
+            val on = sign == "✓"
+            Box(
+                Modifier.size(22.dp).background(if (on) colors.navigation else colors.line, androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Caption(sign, fontSize = TimaType.sz6, weight = FontWeight.Black, color = if (on) colors.onAccent else colors.text) }
+            Column(Modifier.weight(1f)) {
+                Caption(title, fontSize = TimaType.sz5, weight = FontWeight.Bold)
+                Tertiary(about)
+            }
+        }
+        // Подписка — кому разрешили и кто уже подписан; у друга кнопки нет (Р6): его Стена и так открыта.
+        if (onFollow != null && friend != true && access != "hidden" && (canFollow || following == true)) {
+            val subscribed = following == true
+            Button(
+                label = if (subscribed) w.unsubscribe else Tima.words.page.subscribe,
+                kind = if (subscribed) ButtonKind.Quiet else ButtonKind.Action,
+                onClick = { onFollow(!subscribed) },
+                modifier = Modifier.fillMaxWidth().testTag(PersonPageTags.SUBSCRIBE),
+            )
+        }
+        onMakeFriend?.let {
+            Tertiary(w.inContactsNotFriend)
+            Button(label = w.makeFriend, kind = ButtonKind.Quiet, onClick = it, modifier = Modifier.fillMaxWidth().testTag(PersonPageTags.MAKE_FRIEND))
         }
     }
 }
@@ -289,4 +348,9 @@ object PersonPageTags {
     const val GROUP_CALL = "page:group.call"
     const val WRITE = "page:write"
     const val CONTACT = "page:contact"
+    /** Строка состояния Стены, «Подписаться» / «Отписаться», «Сделать другом», «Вся Стена» (ПЛАН-(ОЛ) §8). */
+    const val STATUS = "page:wall.status"
+    const val SUBSCRIBE = "page:subscribe"
+    const val MAKE_FRIEND = "page:make.friend"
+    const val WALL = "page:wall"
 }

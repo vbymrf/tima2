@@ -75,6 +75,8 @@ fun ReactionBand(
     onVote: (Int) -> Unit = {},
     /** Окно комментариев: все эмоции целиком с переносом и «Оценить». */
     wrap: Boolean = false,
+    /** Справа, на месте пальцев: корзина «Убрать со Стены» (ПЛАН-(ОЛ), Р2); `null` — ничего. */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = Tima.colors
     val shown = reactions.counts.mapNotNull { c -> Emotion.of(c.emotion)?.let { it to c.count } }
@@ -128,6 +130,10 @@ fun ReactionBand(
         if (vote != null) {
             Spacer(Modifier.width(8.dp))
             Thumbs(vote, onVote)
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
         }
     }
 }

@@ -49,6 +49,8 @@ interface Words {
     val auth: AuthWords
     /** Пин-код и вид «Секретной фразы и устройств» (ПЛАН-(ПН)). */
     val pin: PinWords
+    /** Стена, лента друзей, «Подписки», «Сохранить на Стену» (ПЛАН-(ОЛ)-ЛЕНТ). */
+    val wall: WallWords
     /** Редактор сообщений (РЕДАКТОР-СООБЩЕНИЙ §10). */
     val editor: EditorWords
     /** Закреплённое и окно «Описание» (ПЛАН-(ЗО)). */
@@ -2547,6 +2549,13 @@ interface TabWords {
     val messages: String
     val open: String
     val personal: String
+
+    // Окно «Страница» и его «Подписки» (ПЛАН-(ОЛ)-ЛЕНТ).
+    val wall: String
+    val subscriptions: String
+    val channels: String
+    val communities: String
+    val people: String
 }
 
 /** Слова, встречающиеся всюду: кнопки, состояния, беды. */
@@ -4632,6 +4641,7 @@ object RussianWords : Words {
     }
 
     override val pin: PinWords = RussianPinWords
+    override val wall: WallWords = RussianWallWords
     override val editor: EditorWords = RussianEditorWords
     override val showcase: ShowcaseWords = RussianShowcaseWords
     override val groupLook: GroupLookWords = RussianGroupLookWords
@@ -5141,7 +5151,8 @@ object RussianWords : Words {
         override val unknown = "Незнакомые"
         override val missed = "Пропущенные"
 
-        override val common = "Общая"
+        // «Общая» → «Мир» (ПЛАН-(ОЛ), решение 1а 2026-12-31).
+        override val common = "Мир"
         override val friends = "Друзья"
         override val catalogue = "Каталог"
 
@@ -5163,6 +5174,12 @@ object RussianWords : Words {
         override val messages = "Сообщения"
         override val open = "Открытое"
         override val personal = "Личное"
+
+        override val wall = "Стена"
+        override val subscriptions = "Подписки"
+        override val channels = "Каналы"
+        override val communities = "Сообщества"
+        override val people = "Люди"
     }
 
     override val communities = object : CommunityWords {

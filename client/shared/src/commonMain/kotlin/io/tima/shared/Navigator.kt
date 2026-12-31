@@ -398,6 +398,12 @@ internal sealed interface Where {
      */
     data class Person(val userId: String) : Where
 
+    /** Подписчики своей Стены (ПЛАН-(ОЛ) §3.5): новые отмечены, «Убрать» и «Запретить». */
+    data object WallFollowers : Where
+
+    /** «Вся Стена» человека (ПЛАН-(ОЛ) §8) — подокно стилем ленты канала. */
+    data class PersonWall(val userId: String, val title: String) : Where
+
     /**
      * Страница сообщества: состав, описание, подписка (ПЛАН-(СО)-СООБЩЕСТВ С6).
      *
@@ -548,6 +554,8 @@ internal fun whereCode(where: Where): String = when (where) {
     is Where.ManageMessages -> "manage.messages"
     is Where.Chat -> "chat"
     is Where.Person -> "page.person"
+    Where.WallFollowers -> "wall.followers"
+    is Where.PersonWall -> "page.person.wall"
     is Where.Access -> "group.access"
     is Where.Comments -> "comments"
     is Where.Community -> "community"

@@ -52,3 +52,27 @@ SELECT up_to FROM content_scan WHERE entity_key = ?;
 
 putScan:
 INSERT OR REPLACE INTO content_scan(entity_key, up_to) VALUES (?, ?);
+
+-- Ленты Стены и «Друзей» на устройстве (ПЛАН-(ОЛ) ОЛ20): те же строки `channel_post`, ключ — «feed:…».
+-- Своя таблица не заводится: запись ленты — та же запись канала Стены, JSON сервера закрыт ключом устройства.
+
+dropPost:
+DELETE FROM channel_post WHERE channel_id = ? AND post_id = ?;
+
+dropFeed:
+DELETE FROM channel_post WHERE channel_id = ?;
+
+feedBytes:
+SELECT CAST(COALESCE(SUM(length(raw_enc)), 0) AS INTEGER) FROM channel_post WHERE channel_id LIKE 'feed:%';
+
+dropFeedsOlder:
+DELETE FROM channel_post WHERE channel_id LIKE 'feed:%' AND at_ms < ?;
+
+feedOldest:
+SELECT channel_id, post_id, length(raw_enc) AS bytes FROM channel_post WHERE channel_id LIKE 'feed:%' ORDER BY at_ms ASC LIMIT ?;
+
+dropFeeds:
+DELETE FROM channel_post WHERE channel_id LIKE 'feed:%';
+
+feedCount:
+SELECT COUNT(*) FROM channel_post WHERE channel_id LIKE 'feed:%';

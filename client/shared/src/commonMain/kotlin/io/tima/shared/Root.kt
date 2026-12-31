@@ -1524,6 +1524,8 @@ private fun App(
     }
     // Окно 5 «Страница»: своя лента — своё и принесённое. Один Store на приложение: одна
     // страница у человека, и второй показывал бы то же самое со своим отставанием.
+    // Ленты на устройстве (ПЛАН-(ОЛ) ОЛ20): Стена своя и чужие, «Друзья».
+    val feedShelf = rememberFeedShelf(environment)
     val page = remember {
         PageStore(
             network.pages, scope, switches = network.commentSwitches,
@@ -1532,8 +1534,24 @@ private fun App(
             // Черновик записи — зашифрованным, переживает перезапуск (журнал работ, строка 30).
             drafts = LoggedDrafts(environment.drafts),
             bodies = io.tima.core.encryption.ComposedBodiesOverKodium,
+            // Стена (ПЛАН-(ОЛ) ОЛ13): лист, подписчики, закрепление — Стена и есть канал.
+            walls = network.walls,
+            pinOf = { ch -> network.reactions.channelPin(ch) },
+            setPin = { ch, post -> network.reactions.setChannelPin(ch, post) },
+            restore = { feedShelf.load(FeedShelf.wall(session.userId)) },
+            keep = { list -> feedShelf.keep(FeedShelf.wall(session.userId), list, replace = true) },
         )
     }
+    // Стена: лист, «Показывать», меню записи, «Удалить запись?», эмоции — состояние окна (ПЛАН-(ОЛ) ОЛ13).
+    var wallSheet by remember { mutableStateOf(false) }
+    var wallShow by remember { mutableStateOf(false) }
+    var wallMenu by remember { mutableStateOf<io.tima.domain.chat.PageEntry?>(null) }
+    var wallConfirm by remember { mutableStateOf<io.tima.domain.chat.PageEntry?>(null) }
+    var wallRate by remember { mutableStateOf<io.tima.domain.chat.PageEntry?>(null) }
+    var friendsRate by remember { mutableStateOf<io.tima.domain.chat.PageEntry?>(null) }
+    // «Сохранить на Стену» — WallKit.kt (вынесено из App: предел размера метода JVM).
+    val wallKit = remember(page) { WallKit(network, page) }
+    val wallReactions = remember { androidx.compose.runtime.mutableStateMapOf<Long, io.tima.domain.chat.Reactions>() }
 
     // Звонок: окно 0 живёт, пока идёт разговор (макет 21-call.md, решение заказчика
     // 2026-09-19). Движок приходит от платформы — общий код Context не видит; `null`
@@ -1764,6 +1782,12 @@ private fun App(
     }
 
     val socialState by social.state.collectAsState()
+    // «Друзья» в «Социуме» — лента Стен друзей и подписок (ПЛАН-(ОЛ) ОЛ16). Полученное не вычищается; число новых —
+    // на вкладке и на окне, без уведомлений на телефон (11а).
+    val friendsFeed = rememberFriendsFeed(network, environment, session.userId, scope, feedShelf, page)
+    val friendsState by friendsFeed.state.collectAsState()
+    // Лист своей Стены — ради числа новых подписчиков на «Странице» и на «⚙ Стена» (Р13).
+    val pageNow by page.state.collectAsState()
     val listState by list.state.collectAsState()
     LaunchedEffect(listState.chats) {
         for (chat in listState.chats) {
@@ -3482,7 +3506,7 @@ private fun App(
             alias = profileState.savedNickname.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "",
             phone = profileState.phone,
             avatar = remember(profileState.avatarBytes) { profileState.avatarBytes?.let(::decodeImage) },
-            counters = windowCounters(noticeCounts),
+            counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
             onSelect = { selected ->
                 goToWindow(selected, Via.Switcher)
                 windowSwitcher = false
@@ -3504,7 +3528,7 @@ private fun App(
             currentAccount = session.userId,
             unsent = unsent,
             // У текущего — непрочитанное окон: оно уже посчитано для чисел на окнах выше.
-            news = accountNews + (session.userId to windowCounters(noticeCounts).values.sum()),
+            news = accountNews + (session.userId to windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount).values.sum()),
             onAccount = { userId ->
                 if ((unsent[session.userId] ?: 0) > 0) {
                     leavingTo = userId
@@ -3855,7 +3879,7 @@ private fun App(
             io.tima.feature.shell.WindowNav(
                 current = window,
                 windows = io.tima.feature.shell.navWindows(),
-                counters = windowCounters(noticeCounts),
+                counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
                 onSelect = { goToWindow(it, Via.Panel) },
             )
         } else {
@@ -4016,7 +4040,7 @@ private fun App(
                 current = window,
                 // Рейка ПК — в точку окна: с его цепочкой подокон (ПЛАН-(МП) М3).
                 onSelect = { selected -> navigator.enter(selected, Via.Rail) },
-                counters = windowCounters(noticeCounts),
+                counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
                 onSettings = toSettings,
                 inCall = callHost.active,
                 bench = benchState.on,
@@ -4435,6 +4459,7 @@ private fun App(
                         onCatalogView = { communityViewSheet = true },
                         tab = socialTab,
                         onTab = { socialTab = it },
+                        countOf = { t -> if (t == io.tima.feature.shell.WindowTab.Friends) friendsState.newCount else 0 },
                         // Полоса разделов (В/Г) — только в виде «полоса» и когда есть что выбирать.
                         catalogRow = if (!communityView.folders && communityShelves.isNotEmpty()) {
                             {
@@ -4517,12 +4542,50 @@ private fun App(
                                 },
                             )
                         },
+                        // Лента друзей вместо карточек групп (10а): карточка стала событием «создал / вступил» с
+                        // «Попроситься»; записи — стилем ленты канала, над записью — чья Стена и что сделал(а).
                         friends = {
-                            FriendsTab(
-                                state = socialState,
-                                onAsk = social::ask,
-                                onShowcase = { k, id, t -> where = Where.Showcase(k, id, t) },
+                            LaunchedEffect(Unit) { friendsFeed.refresh() }
+                            LaunchedEffect(friendsState.entries) {
+                                people.want(friendsState.entries.flatMap { listOf(it.wallOwner, it.authorId) }.filter { it.isNotBlank() }.distinct())
+                                friendsFeed.seenAll()
+                            }
+                            val youWord = Tima.words.socium.you
+                            io.tima.feature.chat.WallScreen(
+                                entries = friendsState.entries.map { e -> wallReactions[e.postId]?.let { e.copy(reactions = it) } ?: e },
+                                loaded = friendsState.loaded,
+                                friends = true,
+                                nameOf = { uid ->
+                                    if (uid == session.userId) youWord
+                                    else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                                },
+                                trouble = friendsState.trouble,
+                                onCloseTrouble = friendsFeed::troubleDismissed,
+                                onEmotions = { e -> friendsRate = e },
+                                onComments = { e -> if (e.channelId.isNotBlank() && (!e.commentsClosed || e.comments > 0)) where = Where.Comments(e.channelId, e.postId) },
+                                onOpenOriginal = { e ->
+                                    where = if (e.refKind == "channel") Where.ChannelFeed(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
+                                    else Where.Chat(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
+                                },
+                                onOpenGroup = { e -> where = Where.Chat(e.eventGroupId, e.eventGroupTitle) },
+                                onAsk = { e -> friendsFeed.ask(e.eventGroupId); Journal.note(LogCode.NAV, "попроситься из ленты друзей") },
+                                asked = friendsState.asked,
+                                onOwner = { uid -> where = Where.Person(uid) },
                             )
+                            friendsRate?.let { e ->
+                                val before = wallReactions[e.postId] ?: e.reactions
+                                io.tima.feature.chat.EmotionSheet(
+                                    reactions = before,
+                                    onPick = { em ->
+                                        wallReactions[e.postId] = before.with(em)
+                                        scope.launch {
+                                            val after = network.reactions.react("channel", e.channelId, e.postId, em)
+                                            wallReactions[e.postId] = after ?: before
+                                        }
+                                    },
+                                    onClose = { friendsRate = null },
+                                )
+                            }
                         },
                     )
                 }
@@ -4676,30 +4739,193 @@ private fun App(
                     onSearch = {},
                     onSettings = toSettings,
                     onNeighbourWindow = switchWindow,
-                    // Одна вкладка «Лента» (заказчик 2026-11-19): группы и прочие сущности — в «Социуме».
-                    // Своя страница: принесённое и своё вперемешку. Обновляется при открытии вкладки — список
-                    // меняется от чужих действий (автор удалил, автор сузил).
+                    // Стена (ПЛАН-(ОЛ) ОЛ13, заказчик 2026-12-31): вкладки «Стена · Подписки»; справа от «Стены» —
+                    // «⚙ Стена» с числом новых подписчиков, она открывает лист Стены.
+                    wallButton = {
+                        val state by page.state.collectAsState()
+                        io.tima.feature.shell.WallSettingsButton(state.wall?.followersNew ?: 0) { wallSheet = true }
+                    },
+                    // «Подписки» (ПЛАН-(ОЛ) §3.7): каналы, группы, сообщества — из списков «Социума»; друзья и подписки на
+                    // Стены — с сервера. Колокольчик — та же настройка уведомлений, что в описании сущности.
+                    subscriptions = {
+                        var circles by remember { mutableStateOf<WallCircles?>(null) }
+                        var circlesTick by remember { mutableStateOf(0) }
+                        var leaveAsk by remember { mutableStateOf<SubscriptionRow?>(null) }
+                        LaunchedEffect(circlesTick) {
+                            circles = loadWallCircles(network.walls)
+                            circles?.let { c -> people.want(c.friends.map { it.userId } + c.following) }
+                        }
+                        LaunchedEffect(Unit) { social.refresh() }
+                        val w = Tima.words.wall
+                        val nameOfPerson: (String) -> String = { uid ->
+                            peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                        }
+                        SubscriptionsTab(
+                            channels = socialState.channels.map { c ->
+                                SubscriptionRow("channel:" + c.channelId, "channel", c.channelId, c.title, Tima.words.socium.channel,
+                                    if (c.owner) w.ownerRole else w.subscribed, c.owner, bell = "channel:${c.channelId}" !in mutedAll)
+                            },
+                            groups = socialState.mine.map { g ->
+                                val owner = g.myRole == io.tima.domain.chat.GroupRole.Owner
+                                SubscriptionRow("group:" + g.groupId, "group", g.groupId, g.title,
+                                    if (g.kind == io.tima.domain.chat.GroupKind.Public) w.publicGroup else w.privateGroup,
+                                    if (owner) w.ownerRole else w.memberRole, owner, bell = "group:${g.groupId}" !in mutedAll)
+                            },
+                            communities = socialState.communities.filter { it.subscribed || it.owner }.map { m ->
+                                SubscriptionRow("community:" + m.communityId, "community", m.communityId, m.title, Tima.words.socium.community,
+                                    if (m.owner) w.ownerRole else w.subscribed, m.owner, bell = "community:${m.communityId}" !in mutedAll)
+                            },
+                            friends = circles?.friends?.map { f ->
+                                SubscriptionRow("friend:" + f.userId, "friend", f.userId, nameOfPerson(f.userId),
+                                    w.inContacts + if (f.mutual) " · " + w.mutual else "", w.friend)
+                            }.orEmpty(),
+                            people = circles?.following?.map { uid ->
+                                SubscriptionRow("person:$uid", "person", uid, nameOfPerson(uid), Tima.words.tabs.wall + " · " + w.subscription, w.subscription)
+                            }.orEmpty(),
+                            loaded = circles != null && socialState.loaded,
+                            onAvatar = { r ->
+                                where = if (r.kind == "friend" || r.kind == "person") Where.Person(r.id) else Where.Showcase(r.kind, r.id, r.title)
+                            },
+                            onOpen = { r ->
+                                where = when (r.kind) {
+                                    "group" -> Where.Chat(r.id, r.title)
+                                    "channel" -> Where.ChannelFeed(r.id, r.title)
+                                    "community" -> Where.Showcase("community", r.id, r.title)
+                                    else -> Where.PersonWall(r.id, r.title)
+                                }
+                            },
+                            onMute = { r, on ->
+                                assembled.liveStates?.mute(r.kind, r.id, on)
+                                Journal.note(LogCode.NAV, "уведомления из подписок", "вид" to r.kind, "выключены" to on)
+                            },
+                            onUnsubscribe = { r ->
+                                scope.launch {
+                                    when (r.kind) {
+                                        "channel" -> network.channels.subscribe(r.id, false)
+                                        "community" -> network.communities.subscribe(r.id, false)
+                                        "person" -> network.walls?.follow(r.id, false)
+                                    }
+                                    Journal.note(LogCode.NAV, "отписаться из подписок", "вид" to r.kind)
+                                    social.refresh()
+                                    circlesTick++
+                                }
+                            },
+                            onLeaveGroup = { r -> leaveAsk = r },
+                            onRemoveFriend = { r ->
+                                scope.launch {
+                                    // Без удаления из контактов (заказчик 2026-12-31): закрыть ему Стену, книгу не трогать.
+                                    network.friends.set(r.id, false)
+                                    Journal.note(LogCode.NAV, "убрать из друзей")
+                                    circlesTick++
+                                }
+                            },
+                        )
+                        leaveAsk?.let { r -> io.tima.core.ui.ProvidePlace(io.tima.core.ui.TextPlace.MENU) {
+                            androidx.compose.foundation.layout.Box(
+                                Modifier.fillMaxSize().background(Tima.colors.text.copy(alpha = 0.45f)).clickable { leaveAsk = null },
+                                contentAlignment = androidx.compose.ui.Alignment.Center,
+                            ) {
+                                androidx.compose.foundation.layout.Box(Modifier.padding(16.dp).clickable(enabled = false) {}) {
+                                    io.tima.core.ui.ConfirmPlate(
+                                        title = w.leaveGroup + "?", text = r.title, cancel = Tima.words.common.cancel, action = w.leaveGroup,
+                                        danger = true, onCancel = { leaveAsk = null },
+                                        onAction = {
+                                            leaveAsk = null
+                                            scope.launch {
+                                                network.groups.removeMember(r.id, session.userId)
+                                                Journal.note(LogCode.NAV, "выйти из группы из подписок")
+                                                social.refresh()
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        } }
+                    },
+                    // Записи — стилем ленты канала: черта со временем, плашка откликов, новые внизу; на месте
+                    // пальцев — корзина. Обновляется при открытии вкладки — список меняется от чужих действий.
                     feed = {
                         val state by page.state.collectAsState()
                         LaunchedEffect(Unit) { page.refresh() }
-                        PageScreen(
-                            state = state,
-                            onRemove = page::remove,
-                            onComments = { postId ->
-                                // Канал страницы приходит вместе с ней: адрес разговора —
-                                // канал и запись, и вычислять его здесь было бы вторым
-                                // источником того же знания.
-                                if (state.channelId.isNotBlank()) {
-                                    where = Where.Comments(state.channelId, postId)
-                                }
-                            },
-                            // Своя страница — значит выключатели свои. На чужой их нет
-                            // вовсе: PageStore получает их только для «me».
-                            onPageComments = page::commentsOnPage,
-                            onPostComments = { postId, closed -> page.commentsOnPost(postId, closed) },
+                        LaunchedEffect(state.channelId) { if (state.channelId.isNotBlank()) page.refreshWall() }
+                        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                        val youWord = Tima.words.socium.you
+                        LaunchedEffect(state.entries) { people.want(state.entries.flatMap { listOf(it.authorId, it.carriedBy) }.filter { it.isNotBlank() }.distinct()) }
+                        val nameOf: (String) -> String = { uid ->
+                            if (uid == session.userId) youWord
+                            else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                        }
+                        val shown = state.entries.map { e -> wallReactions[e.postId]?.let { e.copy(reactions = it) } ?: e }
+                        val openOriginal: (io.tima.domain.chat.PageEntry) -> Unit = { e ->
+                            where = if (e.refKind == "channel") Where.ChannelFeed(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
+                            else Where.Chat(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
+                        }
+                        val openGroup: (io.tima.domain.chat.PageEntry) -> Unit = { e -> where = Where.Chat(e.eventGroupId, e.eventGroupTitle) }
+                        io.tima.feature.chat.WallScreen(
+                            entries = shown,
+                            loaded = state.loaded,
+                            mine = true,
+                            nameOf = nameOf,
+                            trouble = state.trouble,
                             onCloseTrouble = page::troubleDismissed,
-                            onWrite = if (page.canWrite && state.channelId.isNotBlank()) page::openEditor else null,
+                            pinnedPostId = state.pinnedPostId,
+                            // Своя запись — удаление, другой копии нет: спрашиваем (Р16); ссылка и событие — без вопроса.
+                            onRemove = { e -> if (e.isOwn) wallConfirm = e else page.remove(e.postId) },
+                            onMenu = { e -> wallMenu = e },
+                            onEmotions = { e -> wallRate = e },
+                            onComments = if (state.commentsEnabled) ({ e -> if (state.channelId.isNotBlank()) where = Where.Comments(state.channelId, e.postId) }) else null,
+                            onOpenOriginal = openOriginal,
+                            onOpenGroup = openGroup,
                         )
+                        if (wallSheet) {
+                            io.tima.feature.chat.WallSheet(
+                                settings = state.wall,
+                                onClose = { wallSheet = false },
+                                onAdd = if (page.canWrite && state.channelId.isNotBlank()) ({ wallSheet = false; page.openEditor() }) else null,
+                                onFollowers = { wallSheet = false; page.loadFollowers(); where = Where.WallFollowers },
+                                onShowTo = { wallSheet = false; wallShow = true },
+                                onComments = page::wallComments,
+                            )
+                        }
+                        if (wallShow) {
+                            io.tima.feature.chat.WallShowToSheet(
+                                current = state.wall?.showTo ?: io.tima.domain.chat.WallSettings.SHOW_FRIENDS,
+                                onPick = { c -> page.showTo(c); wallShow = false; Journal.note(LogCode.NAV, "показывать Стену", "кому" to c) },
+                                onClose = { wallShow = false },
+                            )
+                        }
+                        wallMenu?.let { e ->
+                            io.tima.feature.chat.WallRecordMenu(
+                                entry = e,
+                                pinned = state.pinnedPostId == e.postId,
+                                onClose = { wallMenu = null },
+                                onPin = if (e.isOwn) ({ page.pin(if (state.pinnedPostId == e.postId) null else e.postId); wallMenu = null }) else null,
+                                onCopy = e.text?.takeIf { it.isNotBlank() }?.let { t -> { clipboard.setText(androidx.compose.ui.text.AnnotatedString(t)); wallMenu = null } },
+                                onRemove = { wallMenu = null; if (e.isOwn) wallConfirm = e else page.remove(e.postId) },
+                                onOpenOriginal = { wallMenu = null; openOriginal(e) },
+                                onOpenGroup = { wallMenu = null; openGroup(e) },
+                            )
+                        }
+                        wallConfirm?.let { e ->
+                            io.tima.feature.chat.WallConfirmDelete(
+                                onCancel = { wallConfirm = null },
+                                onDelete = { page.remove(e.postId); wallConfirm = null; Journal.note(LogCode.NAV, "удалить свою запись Стены") },
+                            )
+                        }
+                        wallRate?.let { e ->
+                            val before = wallReactions[e.postId] ?: e.reactions
+                            io.tima.feature.chat.EmotionSheet(
+                                reactions = before,
+                                onPick = { em ->
+                                    wallReactions[e.postId] = before.with(em)
+                                    scope.launch {
+                                        val after = network.reactions.react("channel", state.channelId, e.postId, em)
+                                        wallReactions[e.postId] = after ?: before
+                                    }
+                                },
+                                onClose = { wallRate = null },
+                            )
+                        }
                         if (state.editorOpen) {
                             val settingsNow by environment.settings.all().collectAsState(initial = emptyMap())
                             PageEditor(
@@ -5217,6 +5443,10 @@ private fun App(
                                     },
                                     onPick = { pickOne(line) },
                                     onChoose = { chosen = listOf(line) },
+                                    // «Сохранить на Стену» — ссылкой на запись канала; секретный канал — нельзя (ПЛАН-(ОЛ) §4).
+                                    onSaveToWall = if (socialState.channels.firstOrNull { it.channelId == current.channelId }?.secret == true || line.serverId <= 0) null else ({
+                                        scope.launch { wallKit.saveRefs("channel", current.channelId, listOf(line))?.let { said = it } }
+                                    }),
                                     onPin = if (staffHere) ({
                                         val next = if (pinnedId == line.serverId) null else line.serverId
                                         scope.launch { if (network.reactions.setChannelPin(current.channelId, next)) pinnedId = next ?: 0L }
@@ -5476,6 +5706,7 @@ private fun App(
                         state = inviteState,
                         onAccept = { Journal.note(LogCode.NAV, "приглашение", "итог" to "accept"); store.answer(true) },
                         onDecline = { Journal.note(LogCode.NAV, "приглашение", "итог" to "decline"); store.answer(false) },
+                        onTell = store::tell,
                         onOpen = { inv ->
                             where = when (inv.kind) {
                                 io.tima.domain.chat.EntityKind.Community -> Where.Community(inv.entityId)
@@ -6451,6 +6682,7 @@ private fun App(
                         deviceSettings = environment.settings,
                         mediaFolder = environment.media,
                         postman = assembled.receiver.postman,
+                        feedShelf = feedShelf,
                         callDevices = callEngine as? io.tima.core.call.CallDevices,
                         filterPreview = callEngine as? io.tima.core.call.FilterPreview,
                         loginStart = loginStart,
@@ -6610,6 +6842,31 @@ private fun App(
                         openByPhrase = { chat, words, isGroup ->
                             runCatching { assembled.keyCopy?.onPhrase(words) }
                             assembled.receiver.openFromCopy(chat, words, isGroup)
+                        },
+                        // «Сохранить на Стену» (ПЛАН-(ОЛ) §4): публичная группа — ссылкой; личная группа и своё личное —
+                        // копией, своей записью (зашифрованы, а Стена — открытый канал); секретная — нельзя.
+                        wallSave = run {
+                            val g = socialState.mine.firstOrNull { it.groupId == current.chatId }
+                            val isGroupChat = g != null || listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
+                            val w = Tima.words.wall
+                            when {
+                                g?.secret == true -> null
+                                isGroupChat && g?.kind == io.tima.domain.chat.GroupKind.Public -> WallSave(
+                                    allowed = { l -> l.serverId > 0 && l.level in 0..2 },
+                                    copy = false, note = w.saveRefAbout,
+                                    save = { lines -> wallKit.saveRefs("group", current.chatId, lines) },
+                                )
+                                isGroupChat -> WallSave(
+                                    allowed = { l -> l.serverId > 0 && !l.text.isNullOrBlank() },
+                                    copy = true, note = w.saveCopyGroupAbout,
+                                    save = { lines -> wallKit.saveCopies(lines) },
+                                )
+                                else -> WallSave(
+                                    allowed = { l -> l.outgoing && l.serverId > 0 && !l.text.isNullOrBlank() },
+                                    copy = true, note = w.saveCopyAbout,
+                                    save = { lines -> wallKit.saveCopies(lines) },
+                                )
+                            }
                         },
                         fromPhoneMay = platform.server !in io.tima.domain.account.PHONES,
                         // Вид группы — один на сообщества (2026-10-07); нажатие на аватар — страница.
@@ -6805,8 +7062,18 @@ private fun App(
                     // ответ полем `friend` туда же (Д1б). Отдельной ручки «дружим ли» нет,
                     // и заводить её ради заглушки рано — сначала решение по §1 плана.
                     var friend by remember(current.userId) { mutableStateOf<Boolean?>(null) }
-                    LaunchedEffect(current.userId) {
-                        friend = (network.pages.page(current.userId) as? PageStep.Page)?.friend
+                    // Стена человека (ПЛАН-(ОЛ) §8): доступ, подписка, число подписчиков — тем же чтением его Стены.
+                    var wallPage by remember(current.userId) { mutableStateOf<PageStep.Page?>(null) }
+                    var wallTick by remember(current.userId) { mutableStateOf(0) }
+                    LaunchedEffect(current.userId, wallTick) {
+                        val p = network.pages.page(current.userId) as? PageStep.Page
+                        wallPage = p
+                        friend = p?.friend
+                    }
+                    // Мой ли он друг — открыта ли ему моя Стена: для «Сделать другом» у контакта, убранного из друзей.
+                    var myFriend by remember(current.userId) { mutableStateOf<Boolean?>(null) }
+                    LaunchedEffect(current.userId, wallTick) {
+                        myFriend = (network.walls?.friends() as? io.tima.domain.chat.WallStep.Ok)?.value?.any { it.userId == current.userId }
                     }
                     val entry = bookStateForChats.all.firstOrNull {
                         it.userId == current.userId ||
@@ -6829,6 +7096,28 @@ private fun App(
                         },
                         look = bookStateForChats.view.look(),
                         friend = friend,
+                        access = wallPage?.access,
+                        following = wallPage?.following,
+                        canFollow = wallPage?.canFollow ?: false,
+                        followers = wallPage?.followers,
+                        onFollow = { on ->
+                            scope.launch {
+                                val r = network.walls?.follow(current.userId, on)
+                                Journal.note(LogCode.NAV, if (on) "подписаться на Стену" else "отписаться от Стены", "итог" to (r is io.tima.domain.chat.WallStep.Ok).toString())
+                                wallTick++
+                            }
+                        },
+                        onWholeWall = if (wallPage?.access == "open") ({
+                            where = Where.PersonWall(current.userId, who.line(bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty())
+                        }) else null,
+                        // В книге, но убран из друзей — «Сделать другом»: возвращает ему мою Стену, книгу не трогает.
+                        onMakeFriend = if (entry != null && myFriend == false) ({
+                            scope.launch {
+                                network.friends.set(current.userId, true)
+                                Journal.note(LogCode.NAV, "сделать другом")
+                                wallTick++
+                            }
+                        }) else null,
                         onBack = { where = Where.Nothing },
                         // Наше имя человека — ✎ напротив «Имя» (заказчик 2026-09-26). Только у
                         // того, кто в книге: имя пишется в его строку, и синхронизируется
@@ -6874,6 +7163,58 @@ private fun App(
                             )
                         },
                     )
+                }
+            }
+
+            Where.WallFollowers -> {
+                {
+                    // Подписчики своей Стены (ПЛАН-(ОЛ) §3.5): новые отмечены, «Убрать» и «Запретить».
+                    val state by page.state.collectAsState()
+                    LaunchedEffect(state.followers) { state.followers?.let { list -> people.want(list.map { it.userId }) } }
+                    io.tima.feature.chat.WallFollowersScreen(
+                        followers = state.followers,
+                        nameOf = { uid -> peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
+                        onBack = { where = Where.Nothing },
+                        onRemove = { uid, ban ->
+                            page.removeFollower(uid, ban)
+                            Journal.note(LogCode.NAV, if (ban) "запретить подписчика" else "убрать подписчика")
+                        },
+                        onPerson = { where = Where.Person(it) },
+                    )
+                }
+            }
+
+            is Where.PersonWall -> {
+                {
+                    // «Вся Стена» человека (ПЛАН-(ОЛ) §8): подокно стилем ленты канала; кнопок «Убрать» нет — Стена чужая.
+                    val wall = remember(current.userId) {
+                        PageStore(
+                            network.pages, scope, userId = current.userId, walls = network.walls,
+                            restore = { feedShelf.load(FeedShelf.wall(current.userId)) },
+                            keep = { list -> feedShelf.keep(FeedShelf.wall(current.userId), list, replace = false) },
+                            mergeKept = true,
+                        )
+                    }
+                    val st by wall.state.collectAsState()
+                    LaunchedEffect(current.userId) { wall.refresh() }
+                    LaunchedEffect(st.entries) { people.want(st.entries.flatMap { listOf(it.authorId) }.filter { it.isNotBlank() }.distinct()) }
+                    Column(Modifier.fillMaxSize()) {
+                        io.tima.core.ui.SubwindowHeader(title = current.title, caption = Tima.words.tabs.wall, onBack = { where = Where.Nothing })
+                        io.tima.feature.chat.WallScreen(
+                            entries = st.entries,
+                            loaded = st.loaded,
+                            nameOf = { uid -> peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
+                            trouble = st.trouble,
+                            onCloseTrouble = wall::troubleDismissed,
+                            onComments = if (st.commentsEnabled) ({ e -> if (st.channelId.isNotBlank()) where = Where.Comments(st.channelId, e.postId) }) else null,
+                            onOpenOriginal = { e ->
+                                where = if (e.refKind == "channel") Where.ChannelFeed(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
+                                else Where.Chat(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
+                            },
+                            onOpenGroup = { e -> where = Where.Chat(e.eventGroupId, e.eventGroupTitle) },
+                            onAsk = { e -> scope.launch { network.groups.askToJoin(e.eventGroupId) } },
+                        )
+                    }
                 }
             }
 

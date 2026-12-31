@@ -323,7 +323,13 @@ internal fun placeCode(window: Window, where: Where, call: CallHost, tabOf: (Win
     else -> window.name + (tabOf(window)?.let { "." + it.name } ?: "")
 }
 
-internal fun windowCounters(counts: io.tima.domain.chat.NoticeCounts): Map<Window, Int> {
+internal fun windowCounters(
+    counts: io.tima.domain.chat.NoticeCounts,
+    /** Новые подписчики Стены — на «Странице», как новые сообщения (ПЛАН-(ОЛ) Р13). */
+    wallFollowersNew: Int = 0,
+    /** Новое в «Друзьях» — на «Социуме» (ПЛАН-(ОЛ) 11а). */
+    friendsNew: Int = 0,
+): Map<Window, Int> {
     // Счётчик идёт ЗА перепиской, а не остаётся там, где она лежала. Группы уехали на
     // вкладку окна 5 — значит и новое в них считается окну 5. Иначе человек видит
     // янтарную точку на «Телефоне», открывает его и не находит там ничего: счётчик
@@ -338,7 +344,8 @@ internal fun windowCounters(counts: io.tima.domain.chat.NoticeCounts): Map<Windo
     val social = counts.tab(io.tima.domain.chat.NoticeTab.Channels) + counts.tab(io.tima.domain.chat.NoticeTab.Groups)
     return buildMap {
         if (phone > 0) put(Window.Phone, phone)
-        if (social > 0) put(Window.Social, social)
+        if (social + friendsNew > 0) put(Window.Social, social + friendsNew)
+        if (wallFollowersNew > 0) put(Window.Page, wallFollowersNew)
     }
 }
 

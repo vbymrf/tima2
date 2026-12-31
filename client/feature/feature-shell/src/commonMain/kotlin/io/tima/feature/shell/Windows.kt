@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import io.tima.core.ui.TabButton
 import io.tima.core.ui.Tima
 import io.tima.core.ui.words
@@ -56,6 +58,8 @@ fun SocialWindow(
     friends: (@Composable () -> Unit)? = null,
     /** «Вид» каталога — кнопка в хвосте вкладок, только на «Каталоге». `null` — кнопки нет. */
     onCatalogView: (() -> Unit)? = null,
+    /** Число вкладки: новое в «Друзьях» (ПЛАН-(ОЛ), 11а). */
+    countOf: (WindowTab) -> Int = { 0 },
     /** Второй ряд каталога — полоса разделов набора сообществ (В/Г). `null` — ряда нет. */
     catalogRow: (@Composable () -> Unit)? = null,
     /**
@@ -74,17 +78,15 @@ fun SocialWindow(
     onSettings = onSettings,
     onNeighbourWindow = onNeighbourWindow,
     modifier = modifier,
+    countOf = countOf,
     // «Вид» — только на «Каталоге»: у лент настраивать нечего, и кнопка там означала бы
     // несуществующее (то же правило, что у «Контактов» окна 1).
     tabsTrailing = onCatalogView?.let { view -> { tab -> if (tab == WindowTab.Catalogue) CatalogViewButton(view) } },
     secondRow = catalogRow?.let { row -> { tab -> if (tab == WindowTab.Catalogue) row() } },
 ) { tab ->
     when (tab) {
-        WindowTab.Common -> TabStub(
-            "Здесь будет общая лента",
-            "Рекомендации и подписки. Сервер социального слоя не готов: постов, " +
-                "оценок и подписок на нём нет вовсе.",
-        )
+        // «Общая» → «Мир» (ПЛАН-(ОЛ), 1а): до своей части плана — заглушка со словами.
+        WindowTab.Common -> TabStub(Tima.words.wall.worldTitle, Tima.words.wall.worldAbout)
 
         WindowTab.Friends -> friends?.invoke() ?: TabStub(
             "Здесь будет лента друзей",
@@ -236,12 +238,16 @@ fun PageWindow(
     onNeighbourWindow: (InSide) -> Unit,
     modifier: Modifier = Modifier,
     /**
-     * Содержимое вкладки «Лента». `null` — заглушка.
+     * Содержимое вкладки «Стена». `null` — заглушка.
      *
      * Слотом, а не экраном внутри: оболочка не знает ни о страницах, ни о переносе — она
      * знает про окна и вкладки.
      */
     feed: (@Composable () -> Unit)? = null,
+    /** Вкладка «Подписки» (ПЛАН-(ОЛ) §3.7); `null` — заглушка. */
+    subscriptions: (@Composable () -> Unit)? = null,
+    /** «⚙ Стена» справа от вкладки «Стена» — как «Вид» в других окнах (§3.1); `null` — кнопки нет. */
+    wallButton: (@Composable () -> Unit)? = null,
 ) {
     WindowWithTabs(
         window = Window.Page,
@@ -251,17 +257,40 @@ fun PageWindow(
         onSettings = onSettings,
         onNeighbourWindow = onNeighbourWindow,
         modifier = modifier,
-    ) { _ ->
-        if (feed != null) {
-            feed()
-        } else {
-            TabStub(
+        // Кнопка — только на «Стене»: у «Подписок» настраивать нечего.
+        tabsTrailing = wallButton?.let { b -> { tab -> if (tab == WindowTab.Wall) b() } },
+    ) { tab ->
+        when {
+            tab == WindowTab.Subscriptions -> subscriptions?.invoke() ?: TabStub(
+                Tima.words.wall.subscriptionsEmpty,
+                Tima.words.wall.subscriptionsEmptyAbout,
+            )
+            feed != null -> feed()
+            else -> TabStub(
                 "Здесь будет то, что вы показываете",
                 "Записи вашей страницы.",
             )
         }
     }
 }
+
+/**
+ * «⚙ Стена» — та же таблетка, что «Вид» (ПЛАН-(ОЛ) §3.1): значок настроек и надпись «Стена»; рядом — число новых
+ * подписчиков, как число новых сообщений (Р13). Открывает лист Стены.
+ */
+@Composable
+fun WallSettingsButton(newFollowers: Int, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+    ) {
+        TabButton(label = Tima.words.tabs.label(WindowTab.Wall), glyph = "⚙", onClick = onClick, modifier = Modifier.testTag(WALL_BUTTON_TAG))
+        if (newFollowers > 0) io.tima.core.ui.Counter(newFollowers)
+    }
+}
+
+/** Метка «⚙ Стена» — для сценариев (СЦЕНАРИИ-ПО-ОКНАМ). */
+const val WALL_BUTTON_TAG = "page:wall.button"
 
 /**
  * Надписи рядов — все, какие есть в окнах, в одном месте.
@@ -280,7 +309,7 @@ internal val SOCIUM_TABS = listOf(WindowTab.Catalogue, WindowTab.Common, WindowT
 internal val SOCIAL_TABS = listOf(WindowTab.Answers, WindowTab.Reactions, WindowTab.Pointers)
 
 /** Вкладки окна 5 (`§7`). */
-internal val PAGE_TABS = listOf(WindowTab.Feed)
+internal val PAGE_TABS = listOf(WindowTab.Wall, WindowTab.Subscriptions)
 
 /** «Лента» и «Слайды» — два способа смотреть одно и то же (`§5`). */
 internal val MEDIA_MODES = listOf(WindowTab.Feed, WindowTab.Slides)

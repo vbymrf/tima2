@@ -117,6 +117,10 @@ fun StorageScreen(
     /** Качать файлы по мобильной сети (заказчик 2026-10-22); `null` — выключателя нет. */
     mobileFiles: Boolean? = null,
     onMobileFiles: (Boolean) -> Unit = {},
+    /** «Ленты» (ПЛАН-(ОЛ) ОЛ20): Стена и «Друзья» на устройстве; `null` — раздела нет. */
+    feeds: MediaKindState? = null,
+    onFeedsLimits: (keep: KeepFor?, megabytes: Int) -> Unit = { _, _ -> },
+    onFeedsClear: () -> Unit = {},
 ) = Column(
     modifier.fillMaxSize().padding(TimaSpacing.about4).verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
@@ -151,6 +155,18 @@ fun StorageScreen(
     Tertiary(
         words.messagesAbout,
     )
+    feeds?.let { f ->
+        val wall = Tima.words.wall
+        Caption(wall.feedsSection, fontSize = TimaType.sz4, weight = FontWeight.Bold, modifier = Modifier.testTag(FEEDS_TAG))
+        Tertiary(wall.feedsAbout)
+        MediaKindSection(
+            f, words,
+            onLimits = { _, keep, mb -> onFeedsLimits(keep, mb) },
+            onClear = { onFeedsClear() },
+            title = null,
+            clearLabel = wall.clearFeedsNow,
+        )
+    }
 
     // ── ЖУРНАЛ ЗВОНКОВ ──────────────────────────────────────────────────────
     //
@@ -267,8 +283,11 @@ private fun MediaKindSection(
     words: StorageWords,
     onLimits: (String, KeepFor?, Int) -> Unit,
     onClear: (String) -> Unit,
+    /** Подзаголовок раздела; `null` — без него (у «Лент» заголовок свой, выше). */
+    title: String? = when (m.kind) { "photo" -> words.mediaPhotos; "voice" -> words.mediaVoices; else -> words.mediaFiles },
+    clearLabel: String = words.clearNow,
 ) {
-    Caption(when (m.kind) { "photo" -> words.mediaPhotos; "voice" -> words.mediaVoices; else -> words.mediaFiles }, fontSize = TimaType.sz5, weight = FontWeight.Bold)
+    title?.let { Caption(it, fontSize = TimaType.sz5, weight = FontWeight.Bold) }
     ListLine(middle = { Name(words.occupies) }, right = { Secondary(megabytes(m.occupied, words)) })
     Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
         KeepUnit.entries.forEach { unit ->
@@ -301,8 +320,14 @@ private fun MediaKindSection(
             )
         }
     }
-    Button(label = words.clearNow, onClick = { onClear(m.kind) }, kind = ButtonKind.Dangerous)
+    Button(label = clearLabel, onClick = { onClear(m.kind) }, kind = ButtonKind.Dangerous)
 }
+
+/** Вид раздела «Ленты» в [MediaKindState] (ПЛАН-(ОЛ) ОЛ20). */
+const val FEEDS_KIND = "feeds"
+
+/** Метка раздела «Ленты». */
+const val FEEDS_TAG = "storage:feeds"
 
 /** Предел папки медиа: 300 МБ … 5 ГБ (Решения §6). */
 private val MEDIA_SIZES = listOf(300, 1024, 2048, 5120)

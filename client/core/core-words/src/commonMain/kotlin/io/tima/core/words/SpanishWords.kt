@@ -1826,6 +1826,7 @@ object SpanishWords : Words {
     }
 
     override val pin: PinWords = SpanishPinWords
+    override val wall: WallWords = SpanishWallWords
     override val editor: EditorWords = SpanishEditorWords
     override val showcase: ShowcaseWords = SpanishShowcaseWords
     override val groupLook: GroupLookWords = SpanishGroupLookWords
@@ -2341,7 +2342,7 @@ object SpanishWords : Words {
         override val fromBook = "De contactos"
         override val unknown = "Desconocidas"
         override val missed = "Perdidas"
-        override val common = "Común"
+        override val common = "Mundo"
         override val friends = "Amigos"
         override val catalogue = "Catálogo"
         override val feed = "Novedades"
@@ -2358,6 +2359,12 @@ object SpanishWords : Words {
         override val messages = "Mensajes"
         override val open = "Abierto"
         override val personal = "Privado"
+
+        override val wall = "Muro"
+        override val subscriptions = "Suscripciones"
+        override val channels = "Canales"
+        override val communities = "Comunidades"
+        override val people = "Personas"
     }
 
     override val communities = object : CommunityWords {

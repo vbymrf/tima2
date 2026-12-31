@@ -1825,6 +1825,7 @@ object EnglishWords : Words {
     }
 
     override val pin: PinWords = EnglishPinWords
+    override val wall: WallWords = EnglishWallWords
     override val editor: EditorWords = EnglishEditorWords
     override val showcase: ShowcaseWords = EnglishShowcaseWords
     override val groupLook: GroupLookWords = EnglishGroupLookWords
@@ -2341,7 +2342,7 @@ object EnglishWords : Words {
         override val fromBook = "In contacts"
         override val unknown = "Strangers"
         override val missed = "Missed"
-        override val common = "Common"
+        override val common = "World"
         override val friends = "Friends"
         override val catalogue = "Catalogue"
         override val feed = "Feed"
@@ -2358,6 +2359,12 @@ object EnglishWords : Words {
         override val messages = "Messages"
         override val open = "Open"
         override val personal = "Private"
+
+        override val wall = "Wall"
+        override val subscriptions = "Subscriptions"
+        override val channels = "Channels"
+        override val communities = "Communities"
+        override val people = "People"
     }
 
     override val communities = object : CommunityWords {

@@ -170,6 +170,8 @@ internal object RecordIcons {
     val next = RecordGlyph("m6 9 6 6 6-6")
     val end = RecordGlyph("M12 3v13", "m6 10 6 6 6-6", "M5 21h14")
     val more = RecordGlyph("M5 12h.01", "M12 12h.01", "M19 12h.01")
+    /** «Убрать со Стены» — на месте пальцев канала (ПЛАН-(ОЛ), Р2). */
+    val trash = RecordGlyph("M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6")
     val feed = RecordGlyph(
         "M5.5 3h13a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 8.5v-4A1.5 1.5 0 0 1 5.5 3Z",
         "M5.5 14h13a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5v-4A1.5 1.5 0 0 1 5.5 14Z",

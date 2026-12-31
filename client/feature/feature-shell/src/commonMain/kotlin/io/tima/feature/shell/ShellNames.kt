@@ -104,6 +104,12 @@ fun TabWords.label(tab: WindowTab): String = when (tab) {
     WindowTab.Subscribed -> subscribed
     WindowTab.Groups -> groups
 
+    WindowTab.Wall -> wall
+    WindowTab.Subscriptions -> subscriptions
+    WindowTab.Channels -> channels
+    WindowTab.Communities -> communities
+    WindowTab.People -> people
+
     WindowTab.Media -> media
     WindowTab.Messages -> messages
     WindowTab.Open -> open

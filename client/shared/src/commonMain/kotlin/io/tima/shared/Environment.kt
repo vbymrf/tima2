@@ -543,6 +543,10 @@ class Network(
     override val pagePosts: io.tima.domain.chat.PagePosts =
         io.tima.core.network.PagePostsOverHttp(link.route, link.client, token = { token() })
 
+    /** Стена (ПЛАН-(ОЛ) ОЛ10–ОЛ12): лист, подписчики, подписка, друзья, лента друзей. */
+    override val walls: io.tima.domain.chat.Walls =
+        io.tima.core.network.WallsOverHttp(link.route, link.client, token = { token() }, codec = TextBodyCodec)
+
     /**
      * Комментарии: текст приходит открытым, кодек здесь не нужен вовсе.
      *

@@ -86,6 +86,11 @@ class UserPagesOverHttp(
                     // Поля нет у своей страницы — там вопрос «дружит ли он со мной» не
                     // имеет смысла. `null` — «не сказано», а не «не дружит».
                     friend = body?.bool("friend"),
+                    // Стена (ПЛАН-(ОЛ) ОЛ10): доступ, подписка, число подписчиков. Прежний сервер полей не шлёт.
+                    access = body?.str("access"),
+                    following = body?.bool("following"),
+                    canFollow = body?.bool("can_follow") ?: false,
+                    followers = body?.int("followers"),
                 )
             response.status == HttpStatusCode.NotFound -> PageStep.NoPage
             else -> PageStep.Refused(body.codeOf())
@@ -107,12 +112,20 @@ class UserPagesOverHttp(
         }
     }
 
-    /** Текст своей записи узлами: перевод строки между узлами, как у сообщения с разметкой. */
-    private fun nodesText(row: JsonObject): String? = runCatching {
-        row["nodes"]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.content }
-    }.getOrNull()?.filter { it.isNotEmpty() }?.joinToString("\n")?.takeIf { it.isNotEmpty() }
+    private fun entriesOf(body: JsonObject?): List<PageEntry> = pageEntriesOf(body, codec)
+}
 
-    private fun entriesOf(body: JsonObject?): List<PageEntry> {
+/** Текст своей записи узлами: перевод строки между узлами, как у сообщения с разметкой. */
+private fun nodesText(row: JsonObject): String? = runCatching {
+    row["nodes"]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.content }
+}.getOrNull()?.filter { it.isNotEmpty() }?.joinToString("\n")?.takeIf { it.isNotEmpty() }
+
+/**
+ * Записи Стены из ответа сервера — одна разборка на свою Стену, чужую и ленту друзей (ПЛАН-(ОЛ) ОЛ12): второй
+ * способ разобрать то же самое завёл бы второй способ его испортить.
+ */
+internal fun pageEntriesOf(body: JsonObject?, codec: MessageBodyCodec): List<PageEntry> {
+    run {
         val items = runCatching { body?.get("items")?.jsonArray }.getOrNull() ?: return emptyList()
         return items.mapNotNull { element ->
             val row = element.jsonObjectOrNull() ?: return@mapNotNull null
@@ -143,7 +156,27 @@ class UserPagesOverHttp(
                 refMessageId = row.long("ref_message_id") ?: 0,
                 comments = row.int("comments") ?: 0,
                 commentsClosed = row.bool("comments_closed") ?: false,
+                reactions = io.tima.domain.chat.Reactions(emotionCountsOf(row), row.str("my_emotion")?.takeIf { it.isNotEmpty() }),
+                eventKind = row.str("event_kind").orEmpty(),
+                eventGroupId = row.str("event_group_id").orEmpty(),
+                eventGroupTitle = row.str("event_group_title").orEmpty(),
+                eventGroupKind = row.str("event_group_kind").orEmpty(),
+                eventGroupMembers = row.int("event_group_members") ?: 0,
+                eventViewerMember = row.bool("event_viewer_member") ?: false,
+                wallOwner = row.str("wall_owner").orEmpty(),
+                via = row.str("via").orEmpty(),
+                channelId = row.str("channel_id").orEmpty(),
+                raw = row.toString(),
             )
         }
     }
+}
+
+/**
+ * Записи ленты, сохранённые на устройстве строками JSON сервера (ПЛАН-(ОЛ) ОЛ20), — обратно в [PageEntry] тем же
+ * разбором, что у ответа. Битая строка пропускается, а не роняет ленту.
+ */
+fun storedPageEntries(raws: List<String>, codec: MessageBodyCodec): List<PageEntry> {
+    val items = raws.mapNotNull { r -> runCatching { kotlinx.serialization.json.Json.parseToJsonElement(r) }.getOrNull() }
+    return pageEntriesOf(JsonObject(mapOf("items" to kotlinx.serialization.json.JsonArray(items))), codec)
 }

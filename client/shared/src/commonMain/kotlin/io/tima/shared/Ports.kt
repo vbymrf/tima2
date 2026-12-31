@@ -118,6 +118,10 @@ interface ChatPorts {
      */
     val pages: UserPages
 
+    /** Стена (ПЛАН-(ОЛ)): лист, подписчики, подписка, друзья, лента друзей. Умолчание — `null` (проверки). */
+    val walls: io.tima.domain.chat.Walls?
+        get() = null
+
     /** Своя запись на странице — редактором (Решения §10.2). Умолчание — писать некуда (проверки). */
     val pagePosts: io.tima.domain.chat.PagePosts
         get() = io.tima.domain.chat.PagePosts { _, _, _ -> io.tima.domain.chat.PublishStep.Refused("no_page_posts") }

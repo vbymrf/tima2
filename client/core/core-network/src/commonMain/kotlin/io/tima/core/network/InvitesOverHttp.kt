@@ -67,12 +67,14 @@ class InvitesOverHttp(
         return response.jsonBody()?.get("invites")?.jsonArrayOrNull()?.mapNotNull { it.jsonObjectOrNull()?.let(::inviteOf) }
     }
 
-    override suspend fun answer(inviteId: String, accept: Boolean): InviteStep {
+    override suspend fun answer(inviteId: String, accept: Boolean, announce: Boolean): InviteStep {
         val response = try {
             client.put(route.api("/api/v1/invites/$inviteId")) {
                 header("Authorization", "Bearer ${token()}")
                 contentType(ContentType.Application.Json)
-                setBody(buildJsonObject { put("accept", JsonPrimitive(accept)) }.toString())
+                // «Рассказать на Стене» при принятии приглашения в группу (ПЛАН-(ОЛ) ОЛ15): у канала и сообщества сервер его
+                // не читает.
+                setBody(buildJsonObject { put("accept", JsonPrimitive(accept)); if (accept && announce) put("announce", JsonPrimitive(true)) }.toString())
             }
         } catch (_: Throwable) {
             return InviteStep.Offline

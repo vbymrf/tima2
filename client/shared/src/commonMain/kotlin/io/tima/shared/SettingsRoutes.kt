@@ -389,6 +389,8 @@ internal fun Settings(
     mediaFolder: io.tima.core.media.MediaFolder = io.tima.core.media.MediaFolder.NONE,
     /** Файлы почтальона — «Качать по мобильной сети» забирает отложенное сразу. */
     postman: PostmanFiles? = null,
+    /** Ленты на устройстве — раздел «Ленты» в «Памяти и трафике» (ПЛАН-(ОЛ) ОЛ20). */
+    feedShelf: FeedShelf? = null,
     /** Микрофон, колонки, камера — есть только у ПК; `null` — пункта нет. */
     callDevices: io.tima.core.call.CallDevices? = null,
     /** Своё изображение с фильтрами без звонка (ФЗ12); `null` — движок фильтров не умеет. */
@@ -733,7 +735,7 @@ internal fun Settings(
             // «Частые вопросы» (заказчик 2026-10-24): разделы, вкладки, страницы нашим же markdown.
             SettingsItem.QUESTIONS -> Questions(help)
 
-            SettingsItem.STORAGE -> Storage(diaryPolicy, callsLog, callsState, deviceSettings, mediaFolder, postman)
+            SettingsItem.STORAGE -> Storage(diaryPolicy, callsLog, callsState, deviceSettings, mediaFolder, postman, feedShelf)
 
             // Испытательный режим звонков. Пункт временный и уйдёт вместе со стендом —
             // держать его «на всякий случай» после испытаний незачем (С-В1).
@@ -1020,6 +1022,7 @@ internal fun Storage(
     settings: io.tima.domain.chat.Settings? = null,
     media: io.tima.core.media.MediaFolder = io.tima.core.media.MediaFolder.NONE,
     postman: PostmanFiles? = null,
+    feedShelf: FeedShelf? = null,
 ) {
     // ── Медиа и другие файлы (Решения §6): срок и предел по разделу, в настройках базы аккаунта ──
     val saved by (settings?.all() ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, String>()) })
@@ -1045,6 +1048,19 @@ internal fun Storage(
                 megabytes = l.maxMegabytes,
             )
         }
+    }
+
+    // «Ленты»: занятое — запросом к базе, поэтому через состояние; пересчёт — после действия.
+    var feedRow by remember { mutableStateOf<io.tima.feature.shell.MediaKindState?>(null) }
+    LaunchedEffect(saved, mediaTick, feedShelf) {
+        val shelf = feedShelf ?: return@LaunchedEffect
+        val days = saved[FeedShelf.DAYS_KEY]?.toIntOrNull() ?: FeedShelf.DEFAULT_DAYS
+        feedRow = io.tima.feature.shell.MediaKindState(
+            kind = io.tima.feature.shell.FEEDS_KIND,
+            occupied = runCatching { shelf.bytes() }.getOrDefault(0L),
+            keep = if (days <= 0) null else keepForDays(days),
+            megabytes = saved[FeedShelf.MB_KEY]?.toIntOrNull() ?: FeedShelf.DEFAULT_MB,
+        )
     }
 
     var limits by remember { mutableStateOf(limitsOf(Journal.diary.policy)) }
@@ -1101,6 +1117,24 @@ internal fun Storage(
             media.clear(kind)
             Journal.note(LogCode.FILE_STORE, "очищено", "раздел" to kind)
             mediaTick++
+        },
+        // «Ленты» (ПЛАН-(ОЛ) ОЛ20): Стена и «Друзья» в базе устройства — срок, объём, «Очистить ленты сейчас».
+        feeds = feedRow,
+        onFeedsLimits = { keep, mb ->
+            mediaScope.launch {
+                settings?.put(FeedShelf.DAYS_KEY, (keep?.days ?: 0).toString())
+                settings?.put(FeedShelf.MB_KEY, mb.toString())
+                val removed = feedShelf?.prune(msNow(), keep?.days ?: 0, mb) ?: 0
+                Journal.note(LogCode.FILE_STORE, "уборка лент по новым пределам", "убрано" to removed)
+                mediaTick++
+            }
+        },
+        onFeedsClear = {
+            mediaScope.launch {
+                feedShelf?.clear()
+                Journal.note(LogCode.FILE_STORE, "очищено", "раздел" to "ленты")
+                mediaTick++
+            }
         },
         // Карточки ссылок (Решения §4): выключены — запросов к сайтам с телефона нет вовсе.
         linkCards = settings?.let { saved[LINK_CARDS_KEY] != "0" },

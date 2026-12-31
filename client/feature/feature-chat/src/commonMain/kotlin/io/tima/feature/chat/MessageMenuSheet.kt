@@ -45,6 +45,8 @@ object MessageMenuTags {
     const val CHOOSE = "msg:choose"
     const val CLOSE = "msg:close"
     const val SUPER = "msg:super"
+    /** «Сохранить на Стену» (ПЛАН-(ОЛ) §4). */
+    const val TO_WALL = "msg:to.wall"
 }
 
 /**
@@ -88,6 +90,12 @@ fun MessageMenuSheet(
     onSuper: (() -> Unit)? = null,
     /** Это сообщение и есть суперсообщение — пункт «Снять». */
     superNow: Boolean = false,
+    /** «Сохранить на Стену» (ПЛАН-(ОЛ) §4); `null` — пункта нет (секретное, чужое личное). */
+    onSaveToWall: (() -> Unit)? = null,
+    /** Строка под пунктом: «ссылкой на источник» или про копию. */
+    saveToWallNote: String? = null,
+    /** Копия уходит на Стену открытой — строка красным (`опасно` палитры). */
+    saveToWallDanger: Boolean = false,
 ) {
     val colors = Tima.colors
     val words = Tima.words.chat
@@ -151,6 +159,23 @@ fun MessageMenuSheet(
             onCopy?.let { Item(words.menuCopy, MessageMenuTags.COPY, onClick = one(it)) }
             onSave?.let { Item(words.fileSaveAs, MessageMenuTags.SAVE, onClick = one(it)) }
             onPick?.let { Item(words.menuPick, MessageMenuTags.PICK, onClick = one(it)) }
+            // «Сохранить на Стену» — рядом с «В указатели» (ПЛАН-(ОЛ) §4). Копией — красной строкой: увидят другие.
+            onSaveToWall?.let { save ->
+                ListLine(
+                    modifier = Modifier.testTag(MessageMenuTags.TO_WALL),
+                    onClick = one(save),
+                    middle = {
+                        androidx.compose.foundation.layout.Column {
+                            Name(Tima.words.wall.saveToWall)
+                            saveToWallNote?.let { note ->
+                                Caption(note, fontSize = TimaType.sz6, weight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = if (saveToWallDanger) colors.alarm else colors.text3)
+                            }
+                        }
+                    },
+                    right = { Tertiary("›", lineOne = true) },
+                )
+            }
             onChoose?.let { Item(Tima.words.socium.chooseMany, MessageMenuTags.CHOOSE, onClick = one(it)) }
         }
     }

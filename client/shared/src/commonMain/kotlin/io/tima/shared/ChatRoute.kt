@@ -363,6 +363,8 @@ internal fun Chat(
     reopenUnreadable: (suspend () -> Int)? = null,
     /** «Открыть через фразу» (план КК, КК4): переписка, слова, группа ли. `null` — нечем (проверки). */
     openByPhrase: (suspend (String, List<String>, Boolean) -> io.tima.domain.chat.PhraseOpen)? = null,
+    /** «Сохранить на Стену» (ПЛАН-(ОЛ) §4): правило этой переписки; `null` — нельзя (секретная, проверки). */
+    wallSave: WallSave? = null,
     /** ПК: «Передать с телефона» в окне недоступного (КК4). */
     fromPhoneMay: Boolean = false,
     /** Где аватар автора в группе — «Вид» в «Социуме»; в личной переписке аватара нет. */
@@ -935,6 +937,15 @@ internal fun Chat(
                 onForward = if (onForward != null && forwardTargets.isNotEmpty()) ({ chosenForward = true }) else null,
                 onDelete = { chosenDelete = true },
                 onClose = { chosenLines = emptyList() },
+                // «На Стену» — каждое выбранное отдельной записью; чужое личное и неотправленное — мимо.
+                onToWall = wallSave?.let { ws ->
+                    chosenLines.filter { ws.allowed(it) }.takeIf { it.isNotEmpty() }?.let { lines ->
+                        {
+                            scope.launch { ws.save(lines)?.let(store::said) }
+                            chosenLines = emptyList()
+                        }
+                    }
+                },
             )
         }
     }
@@ -1456,6 +1467,9 @@ internal fun Chat(
                 Journal.note(LogCode.PICKS, "добавить", "уровень" to io.tima.domain.chat.MessagePicks.levelOf(chatId, group, community).substringBefore(':'))
                 close()
             },
+            onSaveToWall = wallSave?.takeIf { it.allowed(line) }?.let { ws -> { scope.launch { ws.save(listOf(line))?.let(store::said) }; close() } },
+            saveToWallNote = wallSave?.note,
+            saveToWallDanger = wallSave?.copy == true,
             // Закрепить и открепить (ПЛАН-(ЗО) ЗО3): у кого право и у отправленного.
             // Закреплённые группой (ПЛАН-(СЦ) СЦ12): «Открепить» убирает только это сообщение; «Закрепить», когда уже
             // закреплено, — окно выбора «Добавить · Заменить · Удалить все · Удалить часть · Отмена».
@@ -1650,6 +1664,15 @@ internal fun NewGroup(
         )
     }
     val state by store.state.collectAsState()
+    // «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15): включён по умолчанию; у секретной группы события нет.
+    var tellOnWall by remember { mutableStateOf(true) }
+    LaunchedEffect(state.created) {
+        val gid = state.created ?: return@LaunchedEffect
+        if (tellOnWall && !state.secret && state.section == io.tima.feature.group.Section.Group) {
+            val ok = social.walls?.announce(gid, "created") == true
+            Journal.note(LogCode.NAV, "рассказать на Стене", "о чём" to "создал", "итог" to ok.toString())
+        }
+    }
 
     // Группа создана — открываем её. Оставаться на экране создания нечем: он своё сделал,
     // а человек ждёт переписку, а не подтверждение.
@@ -1693,6 +1716,8 @@ internal fun NewGroup(
         onCatalogue = store::choseCatalogue,
         onComments = store::choseComments,
         onSecret = store::choseSecret,
+        tellOnWall = tellOnWall,
+        onTell = { tellOnWall = it },
         onLinkName = if (store.namesAllowed) store::changedLinkName else null,
         onItem = store::choseItem,
         // «Назад» с первого шага закрывает мастер, с остальных — шаг назад: человек,
@@ -2160,3 +2185,21 @@ internal object ChatAssembly {
             }
         }
 }
+
+/**
+ * «Сохранить на Стену» в этой переписке (ПЛАН-(ОЛ) §4): что можно, какой строкой подписать пункт и как сохранить.
+ *
+ * Публичная группа — ссылкой на источник; личная группа и своё личное — **копией**, своей записью без ссылки
+ * (они зашифрованы, а Стена — открытый канал): пункт подписан красным — сообщение увидят другие. Секретное — нельзя
+ * вовсе: правила нет.
+ */
+class WallSave(
+    /** Можно ли это сообщение: отправленное, с текстом; в личной — только своё. */
+    val allowed: (io.tima.domain.chat.ChatLine) -> Boolean,
+    /** Копией (своя запись) или ссылкой. */
+    val copy: Boolean,
+    /** Строка под пунктом меню. */
+    val note: String,
+    /** Сохранить; ответ — строка для плашки («Сохранено на Стену», «Уже на Стене», беда). */
+    val save: suspend (List<io.tima.domain.chat.ChatLine>) -> String?,
+)

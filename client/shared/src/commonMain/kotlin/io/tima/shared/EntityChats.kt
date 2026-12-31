@@ -65,6 +65,8 @@ internal class EntityMenu(
     val onChoose: (() -> Unit)? = null,
     val onPin: (() -> Unit)? = null,
     val pinned: Boolean = false,
+    /** «Сохранить на Стену» ссылкой на запись канала (ПЛАН-(ОЛ) §4); `null` — секретный канал. */
+    val onSaveToWall: (() -> Unit)? = null,
 )
 
 /**
@@ -244,6 +246,8 @@ internal fun EntityChat(
                 pinned = m?.pinned ?: false,
                 onSuper = m?.onSuper?.let { s -> { menuLine = null; s() } },
                 superNow = m?.superNow ?: false,
+                onSaveToWall = m?.onSaveToWall?.let { s -> { menuLine = null; s() } },
+                saveToWallNote = io.tima.core.ui.Tima.words.wall.saveRefAbout,
             )
         }
         PanelAttachDialogs(panel, sink, environment, uploads, scope)

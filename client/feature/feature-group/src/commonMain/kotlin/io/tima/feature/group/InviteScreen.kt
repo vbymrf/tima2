@@ -3,6 +3,7 @@ package io.tima.feature.group
 import io.tima.core.ui.TextPlace
 import io.tima.core.ui.ProvidePlace
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,11 +52,16 @@ class InviteStore(private val invites: EntityInvites, private val scope: Corouti
         }
     }
 
+    /** «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15) — у приглашения в несекретную группу; включён по умолчанию. */
+    fun tell(on: Boolean) {
+        _state.value = _state.value.copy(tell = on)
+    }
+
     fun answer(accept: Boolean) {
         if (_state.value.busy || _state.value.answered != null) return
         _state.value = _state.value.copy(busy = true)
         scope.launch {
-            val step = invites.answer(inviteId, accept)
+            val step = invites.answer(inviteId, accept, announce = _state.value.tell)
             _state.value = when (step) {
                 InviteStep.Answered -> _state.value.copy(busy = false, answered = accept)
                 InviteStep.Offline -> _state.value.copy(busy = false, offline = true)
@@ -73,6 +79,8 @@ data class InviteState(
     val busy: Boolean = false,
     /** Ответ дан: `true` — принял, `false` — отказался. */
     val answered: Boolean? = null,
+    /** «Рассказать на Стене» при принятии (ОЛ15). */
+    val tell: Boolean = true,
 )
 
 /** Метки подокна приглашения — для сценариев. */
@@ -80,6 +88,8 @@ object InviteTags {
     const val ACCEPT = "invite:accept"
     const val DECLINE = "invite:decline"
     const val OPEN = "invite:open"
+    /** «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15). */
+    const val TELL = "invite:tell"
 }
 
 @Composable
@@ -90,6 +100,8 @@ fun InviteScreen(
     onOpen: (EntityInvite) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15); `null` — выключателя нет. */
+    onTell: ((Boolean) -> Unit)? = null,
 ) {
     // «Меню и настройки» «Шрифтов и размеров» (заказчик 2026-11-23); шапка и вкладки ставят своё.
     ProvidePlace(TextPlace.MENU) {
@@ -114,6 +126,20 @@ fun InviteScreen(
                 else -> {
                     Caption(invite.title, fontSize = TimaType.sz3, weight = FontWeight.ExtraBold)
                     Secondary(invite.type().words(words))
+                    if (onTell != null && invite.kind == io.tima.domain.chat.EntityKind.Group && !invite.secret) {
+                        val wall = Tima.words.wall
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.fillMaxWidth().clickable { onTell(!state.tell) }.testTag(InviteTags.TELL),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
+                        ) {
+                            io.tima.core.ui.CheckMark(on = state.tell)
+                            Column {
+                                Caption(wall.tellOnWall, fontSize = TimaType.sz5, weight = FontWeight.Bold)
+                                Secondary(wall.tellJoinAbout)
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3)) {
                         Button(words.inviteAccept, onClick = onAccept, modifier = Modifier.testTag(InviteTags.ACCEPT), enabled = !state.busy)
                         Button(words.inviteDecline, onClick = onDecline, kind = ButtonKind.Quiet, modifier = Modifier.testTag(InviteTags.DECLINE), enabled = !state.busy)

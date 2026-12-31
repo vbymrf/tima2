@@ -39,6 +39,48 @@ class SqlSocialCache(
         }
     }
 
+    /**
+     * Лента Стены или «Друзей» (ПЛАН-(ОЛ) ОЛ20): сохранить пришедшее. [replace] — своя Стена: что я убрал, того нет и
+     * у меня; чужая и «Друзья» — слить: **что забрали — лежит у них** (заказчик 2026-12-31).
+     */
+    suspend fun keepFeed(key: String, posts: List<Triple<Long, Long, String>>, replace: Boolean): Unit = withContext(io) {
+        db.transaction {
+            if (replace) db.socialQueries.dropFeed(key)
+            for ((id, at, raw) in posts) db.socialQueries.putPost(key, id, at, cipher.seal(raw.encodeToByteArray()))
+        }
+    }
+
+    /** Убрать одну запись ленты — «Убрать со Стены» у своей. */
+    suspend fun dropFeedPost(key: String, postId: Long): Unit = withContext(io) { db.socialQueries.dropPost(key, postId) }
+
+    /** Сколько байт занимают ленты — «Память и трафик» → «Ленты». */
+    suspend fun feedBytes(): Long = withContext(io) { db.socialQueries.feedBytes().executeAsOne() }
+
+    /**
+     * Уборка лент: старше [olderThanMs] — прочь, потом, пока больше [maxBytes], — с самых старых (как «Журнал»).
+     * Возвращает, сколько записей убрано.
+     */
+    suspend fun pruneFeeds(olderThanMs: Long, maxBytes: Long): Int = withContext(io) {
+        val before = db.socialQueries.feedCount().executeAsOne()
+        if (olderThanMs > 0) db.socialQueries.dropFeedsOlder(olderThanMs)
+        var total = db.socialQueries.feedBytes().executeAsOne()
+        while (maxBytes in 1..<total) {
+            val batch = db.socialQueries.feedOldest(200).executeAsList()
+            if (batch.isEmpty()) break
+            db.transaction {
+                for (r in batch) {
+                    if (total <= maxBytes) break
+                    db.socialQueries.dropPost(r.channel_id, r.post_id)
+                    total -= r.bytes ?: 0L
+                }
+            }
+        }
+        (before - db.socialQueries.feedCount().executeAsOne()).toInt()
+    }
+
+    /** «Очистить ленты сейчас». */
+    suspend fun clearFeeds(): Unit = withContext(io) { db.socialQueries.dropFeeds() }
+
     /** Записи канала новее номера, от старых к новым — «Содержимому» (СЦ20). */
     suspend fun postsAfter(channelId: String, after: Long): List<Triple<Long, Long, String>> = withContext(io) {
         db.socialQueries.postsAfter(channelId, after).executeAsList().mapNotNull { row ->

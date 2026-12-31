@@ -95,6 +95,8 @@ fun SelectionBar(
     onDelete: (() -> Unit)?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** «На Стену» — каждое выбранное отдельной записью (ПЛАН-(ОЛ) §4); `null` — чипа нет. */
+    onToWall: (() -> Unit)? = null,
 ) {
     val colors = Tima.colors
     val w = Tima.words.chat
@@ -128,6 +130,7 @@ fun SelectionBar(
                 verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
             ) {
                 onPick?.let { Action(w.selectPick, "pick", ChipKind.Quiet, it) }
+                onToWall?.let { Action(Tima.words.wall.chipToWall, "wall", ChipKind.Quiet, it) }
                 onCopy?.let { Action(w.selectCopy, "copy", ChipKind.Quiet, it) }
                 onSave?.let { Action(w.fileSaveAs, "save", ChipKind.Quiet, it) }
                 onForward?.let { Action(w.selectForward, "forward", ChipKind.Quiet, it) }
