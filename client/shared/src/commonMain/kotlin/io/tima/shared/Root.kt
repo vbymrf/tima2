@@ -1195,39 +1195,12 @@ private fun App(
     val accountsDesk = rememberAccountsDesk(core)
     // Контакты и книга — держателем (ПЛАН-(РК) РК2): `BookDesk.kt`.
     val bookDesk = rememberBookDesk(core, chatsDesk)
-    /** Разделы набора сообществ — поток из базы, читают каталог Социума, меню чата и мастер. */
-    val communityRows by environment.communitySections.sections().collectAsState(initial = emptyList())
-    /** Обычные разделы набора сообществ и отдельно «Общий» — как у книги. */
-    val communityShelves = communityRows.filterNot { it.common }
-    val communityCommon = communityRows.firstOrNull { it.common }
-    // ── «Вид» набора сообществ: каталог Социума (решение заказчика 2026-09-18) ──
-    // Свой вид под своим префиксом настроек: у набора сообществ свои разделы, и как их
-    // показывать — тоже своё. Читается тем же потоком настроек, что и вид книги.
-    // В памяти — сразу, в настройки — следом: `save` пишет шесть ключей по одному, и вид,
-    // выведенный из настроек на полпути, затирал бы второе нажатие первым (так и вышло на
-    // Redmi 2026-09-18: «Папки» не удержались после «Ярлычков»).
-    var communityView by remember { mutableStateOf(BookView()) }
-    LaunchedEffect(environment) {
-        environment.settings.all().collect { communityView = BookView.from(it, BookView.COMMUNITY) }
-    }
-    var communityViewSheet by remember { mutableStateOf(false) }
-    // ── Указатели (ПЛАН-(УК)): подборка устройства, свои разделы и свой «Вид» под префиксом `pointers` ──
-    val pointerList by remember(environment) { environment.picks.pointers() }.collectAsState(initial = emptyList())
-    val pointerShelfRows by remember(environment) { environment.pointerSections.sections() }.collectAsState(initial = emptyList())
-    val pointerShelves = pointerShelfRows.filterNot { it.common }
-    val pointerCommon = pointerShelfRows.firstOrNull { it.common }
-    var pointerView by remember { mutableStateOf(BookView()) }
-    LaunchedEffect(environment) {
-        environment.settings.all().collect { pointerView = BookView.from(it, BookView.POINTERS) }
-    }
-    var pointerViewSheet by remember { mutableStateOf(false) }
-    var pointerSectionsScreen by remember { mutableStateOf(false) }
-    var pointerSection by remember { mutableStateOf("") }
-    var pointerOpened by remember { mutableStateOf<String?>(null) }
-    // Найденные сообщения указателей: ключ — «переписка/номер».
-    val pointerFound = remember { androidx.compose.runtime.mutableStateMapOf<String, io.tima.domain.chat.FoundMessage>() }
-    // Последний переход по указателю — «назад» вкладки повторяет его (заказчик 2026-10-21); помнится один.
-    var pointerLast by remember { mutableStateOf<io.tima.domain.chat.Pointer?>(null) }
+    // Разделы каталога сообществ — держателем (ПЛАН-(РК) РК2): `CatalogDesk.kt`.
+    val catalogDesk = rememberCatalogDesk(core)
+    catalogDesk.Effects()
+    // Указатели — держателем (ПЛАН-(РК) РК2): `PointersDesk.kt`.
+    val pointersDesk = rememberPointersDesk(core)
+    pointersDesk.Effects()
     /** Вкладка Социума — здесь, чтобы пережить подокно «Вид» (оно перестраивает окно). */
     // «Социум» открывается на «Каталоге» — он первый (заказчик 2026-10-05).
     // Вкладки окон — правило состава журнала («открытие окна, вкладки»); до 2026-10-08 их не
@@ -1312,10 +1285,6 @@ private fun App(
     }
     core.PeopleJobs()
     val wordsNow = Tima.words
-    var communitySectionsScreen by remember { mutableStateOf(false) }
-    /** Выбранный раздел в каталоге и свёрнутые разделы гармошки. */
-    var catalogSection by remember { mutableStateOf("") }
-    var catalogCollapsed by remember { mutableStateOf(setOf<String>()) }
 
     // Обновление и отчёты — держателем (ПЛАН-(РК) РК2): `EventsDesk.kt`.
     val updateDesk = rememberUpdateDesk(core, build, installer, onLeaving, updateMemory, reportsStore)
@@ -2066,71 +2035,13 @@ private fun App(
 
     if (bookDesk.SectionsOverlay(commonName, place)) return
 
-    // Управление набором сообществ — тот же экран, что у книги, другой набор.
-    if (communitySectionsScreen) {
-        val shelves = environment.communitySections
-        SectionsScreen(
-            sections = communityShelves,
-            // «Общий» приходит своим ключом, а у групп он — ПУСТОЙ раздел: переводим.
-            countOf = { key ->
-                val id = if (key == COMMON_SECTION) "" else key
-                chatsDesk.listState.groups.count { it.sectionId == id }
-            },
-            onAdd = { name, icon -> scope.launch { shelves.add(name.trim(), icon) } },
-            onRename = { id, name, icon -> scope.launch { shelves.rename(id, name.trim(), icon) } },
-            onMove = { id, up ->
-                // Ровно как у книги (`BookStore.moveSection`): «Общий» стоит в общем
-                // порядке, места проставляются всему списку заново, а его строка заводится
-                // только если после перестановки он перестал быть последним.
-                val list = orderedSections(communityShelves, communityCommon, commonName)
-                val at = list.indexOfFirst { it.id == id }
-                val to = if (up) at - 1 else at + 1
-                if (at >= 0 && to in list.indices) {
-                    val moved = list.toMutableList().apply { add(to, removeAt(at)) }
-                    scope.launch {
-                        if (communityCommon == null && moved.last().id != COMMON_SECTION) {
-                            shelves.setCommon(commonName, 0)
-                        }
-                        moved.forEachIndexed { place, section -> shelves.place(section.id, place) }
-                    }
-                }
-            },
-            onRemove = { id ->
-                scope.launch { shelves.remove(id) }
-                if (catalogSection == id) catalogSection = ""
-            },
-            onBack = { communitySectionsScreen = false },
-            // Набор про сообщества: на полках группы, а не люди, и слова экрана — их.
-            forPeople = false,
-            common = communityCommon,
-            onRenameCommon = { name, icon -> scope.launch { shelves.setCommon(name.trim(), icon) } },
-        )
-        ScreenMarks(place, PopupCode.COMMUNITY_SECTIONS)
-        return
-    }
+    if (catalogDesk.SectionsOverlay(chatsDesk, commonName, place)) return
 
-    if (communityViewSheet) {
-        BookViewSheet(
-            view = communityView,
-            onChange = { changed ->
-                communityView = changed
-                scope.launch { changed.save(environment.settings, BookView.COMMUNITY) }
-            },
-            onClose = { communityViewSheet = false },
-            onSections = {
-                communityViewSheet = false
-                communitySectionsScreen = true
-            },
-            forPeople = false,
-            withList = true,
-        )
-        ScreenMarks(place, PopupCode.COMMUNITY_VIEW)
-        return
-    }
+    if (catalogDesk.ViewOverlay(place)) return
 
     // Сущности указателей (ПЛАН-(УК) УК3): сообщество, группа, личная переписка — имя и что это.
     val pointerWords = Tima.words.book
-    val pointerEntities: List<io.tima.feature.chat.PointerEntity> = pointerList.groupBy { it.level }.map { (level, list) ->
+    val pointerEntities: List<io.tima.feature.chat.PointerEntity> = pointersDesk.pointerList.groupBy { it.level }.map { (level, list) ->
         val id = level.substringAfter(':')
         when {
             level.startsWith("community:") -> io.tima.feature.chat.PointerEntity(
@@ -2164,32 +2075,32 @@ private fun App(
     }.sortedByDescending { e -> e.pointers.maxOf { it.atMs } }
     // Подпись над сообщением указателя: автор; у сообщества — ещё и группа (ПЛАН-(УК) УК3).
     val pointerAuthorOf: (ChatLine) -> String? = { line ->
-        val who = line.senderId?.let { core.peopleCards[it] }?.line(communityView.look(), PERSON_FIRST_LINE)
+        val who = line.senderId?.let { core.peopleCards[it] }?.line(catalogDesk.communityView.look(), PERSON_FIRST_LINE)
         val group = socialState.mine.firstOrNull { it.groupId == line.chatId }?.takeIf { it.communityId != null }?.title
         listOfNotNull(if (line.outgoing) null else who, group).joinToString(" · ").ifBlank { null }
     }
     val pointerLoading = pointerWords.pointerLoading
     val pointerUnavailable = pointerWords.pointerUnavailable
     val pointerLineOf: (io.tima.domain.chat.Pointer) -> ChatLine = { p ->
-        p.asLine(pointerFound["${p.chatId}/${p.serverId}"], pointerLoading, pointerUnavailable)
+        p.asLine(pointersDesk.pointerFound["${p.chatId}/${p.serverId}"], pointerLoading, pointerUnavailable)
     }
     // Найти сообщения указателей: база устройства, сохранённая копия, сервер (ПЛАН-(УК) УК1).
     val lookUpPointers: (List<io.tima.domain.chat.Pointer>) -> Unit = { wanted ->
         for (p in wanted) {
             val key = "${p.chatId}/${p.serverId}"
-            val known = pointerFound[key]
+            val known = pointersDesk.pointerFound[key]
             if (known != null && known !is io.tima.domain.chat.FoundMessage.Offline) continue
             scope.launch {
                 val kind = if (p.level.startsWith(io.tima.domain.chat.MessagePicks.PERSONAL)) "personal" else "group"
                 val found = runCatching { assembled.receiver.pointerFinder.find(kind, p.chatId, p.serverId) }
                     .getOrDefault(io.tima.domain.chat.FoundMessage.Offline)
-                pointerFound[key] = found
+                pointersDesk.pointerFound[key] = found
             }
         }
     }
     // Переход по указателю: в буфер сущности — «из Указателей» и «куда» (ПЛАН-(БП)), переписку — открыть.
     val openPointer: (io.tima.domain.chat.Pointer) -> Unit = { p ->
-        pointerLast = p
+        pointersDesk.pointerLast = p
         jumpBuffers?.let { buffers ->
             buffers.of(p.level).jumped(
                 io.tima.domain.chat.JumpPoint("", 0, io.tima.domain.chat.JumpKind.POINTERS),
@@ -2198,75 +2109,13 @@ private fun App(
             buffers.save(p.level)
         }
         Journal.note(LogCode.JUMP, "из указателей", "буфер" to p.level.substringBefore(':'))
-        pointerViewSheet = false
+        pointersDesk.pointerViewSheet = false
         navigator.open(Where.Chat(p.chatId, null, jumpTo = p.serverId), Via.Pointer)
     }
 
-    if (pointerViewSheet) {
-        BookViewSheet(
-            view = pointerView,
-            onChange = { changed ->
-                pointerView = changed
-                scope.launch { changed.save(environment.settings, BookView.POINTERS) }
-            },
-            onClose = { pointerViewSheet = false },
-            onSections = {
-                pointerViewSheet = false
-                pointerSectionsScreen = true
-            },
-            forPeople = false,
-            pointersLedger = { mod ->
-                LaunchedEffect(pointerList) { lookUpPointers(pointerList) }
-                io.tima.feature.chat.PointersLedgerPage(
-                    entities = pointerEntities,
-                    sections = pointerShelves,
-                    common = pointerCommon,
-                    lineOf = pointerLineOf,
-                    onMove = { list, to -> scope.launch { environment.picks.moveTo(list, to) } },
-                    onRemove = { list -> scope.launch { environment.picks.remove(list) } },
-                    onJump = openPointer,
-                    modifier = mod,
-                    authorOf = pointerAuthorOf,
-                )
-            },
-        )
-        ScreenMarks(place, PopupCode.POINTER_VIEW)
-        return
-    }
+    if (pointersDesk.ViewOverlay(pointerEntities, pointerLineOf, lookUpPointers, openPointer, pointerAuthorOf, place)) return
 
-    // Разделы указателей — тот же экран, третий набор (ПЛАН-(УК) УК2).
-    if (pointerSectionsScreen) {
-        val shelves = environment.pointerSections
-        SectionsScreen(
-            sections = pointerShelves,
-            countOf = { key -> pointerList.count { it.sectionId.ifEmpty { COMMON_SECTION } == key } },
-            onAdd = { name, icon -> scope.launch { shelves.add(name.trim(), icon) } },
-            onRename = { id, name, icon -> scope.launch { shelves.rename(id, name.trim(), icon) } },
-            onMove = { id, up ->
-                val list = orderedSections(pointerShelves, pointerCommon, commonName)
-                val at = list.indexOfFirst { it.id == id }
-                val to = if (up) at - 1 else at + 1
-                if (at >= 0 && to in list.indices) {
-                    val moved = list.toMutableList().apply { add(to, removeAt(at)) }
-                    scope.launch {
-                        if (pointerCommon == null && moved.last().id != COMMON_SECTION) shelves.setCommon(commonName, 0)
-                        moved.forEachIndexed { place, section -> shelves.place(section.id, place) }
-                    }
-                }
-            },
-            onRemove = { id ->
-                scope.launch { shelves.remove(id) }
-                if (pointerSection == id) pointerSection = ""
-            },
-            onBack = { pointerSectionsScreen = false },
-            forPeople = false,
-            forPointers = true,
-            common = pointerCommon,
-            onRenameCommon = { name, icon -> scope.launch { shelves.setCommon(name.trim(), icon) } },
-        )
-        ScreenMarks(place, PopupCode.POINTER_SECTIONS)
-        return
-    }
+    if (pointersDesk.SectionsOverlay(commonName, place)) return
 
     if (bookDesk.BookViewOverlay(phoneTab, place)) return
 
@@ -3198,7 +3047,7 @@ private fun App(
                         val everyone = key.isEmpty() || key == ALL_SECTION
                         chatsDesk.listState.groups.count { chatsDesk.noticeCounts.chat(it.chatId, null) > 0 && (everyone || it.sectionId == id) }
                     }
-                    val catalogTabs = sectionTabs(communityShelves, communityCommon, Tima.words.book)
+                    val catalogTabs = sectionTabs(catalogDesk.communityShelves, catalogDesk.communityCommon, Tima.words.book)
                     // Поиск сущностей (ПЛАН-(СЦ) §1.22; заказчик 2026-12-09: «П1 а, П2 а, П3 а, П4 а»): кнопка поиска шапки —
                     // поле над «Каталогом» с видом; свои — с устройства, остальное — с сервера после паузы в наборе.
                     // Вставили ссылку TIMA — открываем её сразу.
@@ -3234,18 +3083,18 @@ private fun App(
                         },
                         onSettings = toSettings,
                         onNeighbourWindow = switchWindow,
-                        onCatalogView = { communityViewSheet = true },
+                        onCatalogView = { catalogDesk.communityViewSheet = true },
                         tab = socialTab,
                         onTab = { socialTab = it },
                         countOf = { t -> if (t == io.tima.feature.shell.WindowTab.Friends) friendsState.newCount else 0 },
                         // Полоса разделов (В/Г) — только в виде «полоса» и когда есть что выбирать.
-                        catalogRow = if (!communityView.folders && communityShelves.isNotEmpty()) {
+                        catalogRow = if (!catalogDesk.communityView.folders && catalogDesk.communityShelves.isNotEmpty()) {
                             {
                                 SectionsRow(
                                     tabs = catalogTabs,
-                                    chosen = catalogSection,
-                                    icons = communityView.icons,
-                                    onPick = { catalogSection = it },
+                                    chosen = catalogDesk.catalogSection,
+                                    icons = catalogDesk.communityView.icons,
+                                    onPick = { catalogDesk.catalogSection = it },
                                     newIn = freshInCatalog,
                                 )
                             }
@@ -3282,8 +3131,8 @@ private fun App(
                             CatalogTab(
                                 state = socialState,
                                 lookOf = sociumLook,
-                                ownColor = communityView.ownColor?.let { androidx.compose.ui.graphics.Color(it.toULong() shl 32) },
-                                list = communityView.listLook(),
+                                ownColor = catalogDesk.communityView.ownColor?.let { androidx.compose.ui.graphics.Color(it.toULong() shl 32) },
+                                list = catalogDesk.communityView.listLook(),
                                 // Канал — пока окном «Описание» с его записями уровня 0; лента канала — К5.
                                 onOpenChannel = { ch -> where = Where.ChannelFeed(ch.channelId, ch.title) },
                                 // Число строки — по сообщениям, из вершины сервера (ПЛАН-(СЦ) §1.19, 3).
@@ -3297,8 +3146,8 @@ private fun App(
                                     CatalogSectioned(
                                         groups = groups,
                                         line = line,
-                                        view = communityView,
-                                        sections = communityShelves,
+                                        view = catalogDesk.communityView,
+                                        sections = catalogDesk.communityShelves,
                                         // Группа — её раздел в базе (`chats.section_id`); канал и сообщество — в настройках
                                         // устройства (ПЛАН-(ВС) 15): переписки у них нет.
                                         sectionOf = { entry ->
@@ -3307,15 +3156,15 @@ private fun App(
                                                 else -> entitySections[entry.key].orEmpty()
                                             }
                                         },
-                                        chosen = catalogSection,
-                                        onChoose = { catalogSection = it },
-                                        collapsed = catalogCollapsed,
+                                        chosen = catalogDesk.catalogSection,
+                                        onChoose = { catalogDesk.catalogSection = it },
+                                        collapsed = catalogDesk.catalogCollapsed,
                                         onToggle = { id ->
-                                            catalogCollapsed = if (id in catalogCollapsed) catalogCollapsed - id else catalogCollapsed + id
+                                            catalogDesk.catalogCollapsed = if (id in catalogDesk.catalogCollapsed) catalogDesk.catalogCollapsed - id else catalogDesk.catalogCollapsed + id
                                         },
                                         freshIn = freshInCatalog,
-                                        onSections = { communitySectionsScreen = true },
-                                        common = communityCommon,
+                                        onSections = { catalogDesk.communitySectionsScreen = true },
+                                        common = catalogDesk.communityCommon,
                                     )
                                 },
                             )
@@ -3433,32 +3282,32 @@ private fun App(
                     onSearch = {},
                     onSettings = toSettings,
                     onNeighbourWindow = switchWindow,
-                    onPointersView = { pointerViewSheet = true },
+                    onPointersView = { pointersDesk.pointerViewSheet = true },
                     pointersRow = {
                         SectionsRow(
-                            tabs = sectionTabs(pointerShelves, pointerCommon, Tima.words.book),
-                            chosen = pointerSection,
-                            icons = pointerView.icons,
-                            onPick = { pointerSection = it },
+                            tabs = sectionTabs(pointersDesk.pointerShelves, pointersDesk.pointerCommon, Tima.words.book),
+                            chosen = pointersDesk.pointerSection,
+                            icons = pointersDesk.pointerView.icons,
+                            onPick = { pointersDesk.pointerSection = it },
                         )
                     },
                     pointers = {
-                        val opened = pointerEntities.firstOrNull { it.level == pointerOpened }
+                        val opened = pointerEntities.firstOrNull { it.level == pointersDesk.pointerOpened }
                         LaunchedEffect(opened?.level, opened?.pointers?.size) { opened?.let { lookUpPointers(it.pointers) } }
                         io.tima.feature.chat.PointersTab(
                             entities = pointerEntities,
-                            sections = pointerShelves,
-                            common = pointerCommon,
-                            section = pointerSection,
-                            opened = pointerOpened,
-                            onOpenEntity = { pointerOpened = it },
+                            sections = pointersDesk.pointerShelves,
+                            common = pointersDesk.pointerCommon,
+                            section = pointersDesk.pointerSection,
+                            opened = pointersDesk.pointerOpened,
+                            onOpenEntity = { pointersDesk.pointerOpened = it },
                             lineOf = pointerLineOf,
                             authorOf = pointerAuthorOf,
                             onJump = openPointer,
                             onRemove = { list -> scope.launch { environment.picks.remove(list) } },
-                            onRemoveEntity = { level -> scope.launch { environment.picks.removeLevel(level) }; if (pointerOpened == level) pointerOpened = null },
+                            onRemoveEntity = { level -> scope.launch { environment.picks.removeLevel(level) }; if (pointersDesk.pointerOpened == level) pointersDesk.pointerOpened = null },
                             onMove = { list, to -> scope.launch { environment.picks.moveTo(list, to) } },
-                            onRepeat = pointerLast?.let { last -> { openPointer(last) } },
+                            onRepeat = pointersDesk.pointerLast?.let { last -> { openPointer(last) } },
                         )
                     },
                 )
@@ -4321,7 +4170,7 @@ private fun App(
                         if (channelMenu) {
                             val key = "channel:${current.channelId}"
                             io.tima.feature.chat.ChatMenuSheet(
-                                sections = communityShelves,
+                                sections = catalogDesk.communityShelves,
                                 currentSection = entitySections[key].orEmpty(),
                                 onMoveTo = { sectionId -> moveEntityTo(key, sectionId) },
                                 onClose = { channelMenu = false },
@@ -4627,7 +4476,7 @@ private fun App(
                     if (communityMenu) {
                         val key = "community:${current.communityId}"
                         io.tima.feature.chat.ChatMenuSheet(
-                            sections = communityShelves,
+                            sections = catalogDesk.communityShelves,
                             currentSection = entitySections[key].orEmpty(),
                             onMoveTo = { sectionId -> moveEntityTo(key, sectionId) },
                             onClose = { communityMenu = false },
@@ -5569,7 +5418,7 @@ private fun App(
                         myDeviceId = assembled.session.deviceId,
                         reregWarn = trustDesk.reregOld,
                         notices = assembled.notices,
-                        shelves = communityShelves,
+                        shelves = catalogDesk.communityShelves,
                         currentShelf = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.sectionId ?: "",
                         onMoveToShelf = { chatId, sectionId ->
                             scope.launch { environment.communitySections.moveTo(chatId, sectionId) }
@@ -5578,7 +5427,7 @@ private fun App(
                         environment = environment,
                         network = network,
                         people = people,
-                        authorLook = communityView.look(),
+                        authorLook = catalogDesk.communityView.look(),
                         // Владелец — из списка групп; список свежий: он сверяется при входе
                         // в Социум и при открытии группы ниже.
                         ownerId = socialState.mine.firstOrNull { it.groupId == current.chatId }?.ownerId?.ifBlank { null },
@@ -5606,7 +5455,7 @@ private fun App(
                                 // Ссылка в другую переписку — новое звено цепочки: «назад» вернёт сюда (ПЛАН-(МП) М7).
                                 elsewhere = { other, number -> navigator.open(Where.Chat(other, null, jumpTo = number), Via.Link) },
                                 pointers = {
-                                    pointerOpened = io.tima.domain.chat.JumpBuffer.keyOf(current.chatId, isGroup, home)
+                                    pointersDesk.pointerOpened = io.tima.domain.chat.JumpBuffer.keyOf(current.chatId, isGroup, home)
                                     windowTabs.choose(Window.Activity, WindowTab.Pointers)
                                     navigator.enter(Window.Activity, Via.Pointer)
                                 },
@@ -5648,7 +5497,7 @@ private fun App(
                         },
                         fromPhoneMay = platform.server !in io.tima.domain.account.PHONES,
                         // Вид группы — один на сообщества (2026-10-07); нажатие на аватар — страница.
-                        avatarLook = communityView.avatarLook,
+                        avatarLook = catalogDesk.communityView.avatarLook,
                         onAuthor = { id -> where = Where.Person(id) },
                         myName = accountsDesk.profileState.name.ifBlank { accountsDesk.profileState.nickname.ifBlank { session.userId.take(2) } },
                         // Список групп (владелец) и участники (цвета) — при открытии группы,
@@ -6471,7 +6320,7 @@ private fun App(
                         onAccess = { where = Where.Access(current.groupId, current.name) },
                         groupKind = chatsDesk.listState.chats.firstOrNull { it.chatId == current.groupId }?.groupKind,
                         people = people,
-                        look = communityView.look(),
+                        look = catalogDesk.communityView.look(),
                         contacts = bookDesk.bookStateForChats.all.filter { it.inTima }.map { entry ->
                             InviteCandidate(entry.userId!!, (core.peopleCards[entry.userId!!] ?: ChatPerson()).withBookName(entry.name, entry.phone))
                         },
