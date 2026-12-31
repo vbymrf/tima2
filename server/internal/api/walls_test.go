@@ -20,6 +20,7 @@ type wallItem struct {
 	EventMember   bool   `json:"event_viewer_member"`
 	WallOwner     string `json:"wall_owner"`
 	Via           string `json:"via"`
+	Closed        bool   `json:"comments_closed"`
 }
 
 type wallFeed struct {
@@ -394,6 +395,11 @@ func TestСобытияСтены(t *testing.T) {
 func TestОбсуждениеСтены(t *testing.T) {
 	ts, _ := setup(t)
 	анна := registerDevice(t, ts, "+79990000478")
+	// Выключено (по умолчанию) — запись закрыта для новых комментариев: так это видит и лента друзей.
+	положиНаСтраницу(t, ts, анна, "dddddddd-0000-0000-0000-000000000031", "dddddddd-0000-0000-0000-000000000032")
+	if items := стенаСвоя(t, ts, анна.token); len(items) == 0 || !items[0].Closed {
+		t.Fatalf("обсуждение выключено, а запись открыта: %+v", items)
+	}
 	var s wallSettings
 	if code := authedJSON(t, ts, "PATCH", "/api/v1/users/me/wall", анна.token, map[string]any{"comments_enabled": true}, &s); code != http.StatusOK || !s.CommentsEnabled {
 		t.Fatalf("включить обсуждение: %d %+v", code, s)
@@ -404,6 +410,9 @@ func TestОбсуждениеСтены(t *testing.T) {
 	authedJSON(t, ts, "GET", "/api/v1/users/me/feed", анна.token, nil, &feed)
 	if !feed.CommentsEnabled {
 		t.Fatalf("лента не знает, что обсуждение включено")
+	}
+	if items := стенаСвоя(t, ts, анна.token); len(items) == 0 || items[0].Closed {
+		t.Fatalf("обсуждение включено, а запись закрыта: %+v", items)
 	}
 	if code := authedJSON(t, ts, "PATCH", "/api/v1/users/me/wall", анна.token, map[string]any{"show_to": 5}, nil); code != http.StatusBadRequest {
 		t.Fatalf("показывать=5: %d", code)

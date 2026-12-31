@@ -293,7 +293,11 @@ const feedLive = `NOT p.deleted
 // owner и via — выражения владельца Стены и причины (в ленте друзей — из CTE walls).
 func feedSelect(viewer, owner, via string) string {
 	return `
-		SELECT p.post_id, p.level, p.created_at_unix_ms, p.comments_closed,
+		SELECT p.post_id, p.level, p.created_at_unix_ms,
+		       -- Обсуждение Стены выключено (ПЛАН-(ОЛ) ОЛ10) — запись закрыта для новых комментариев: в ленте
+		       -- друзей у записей разных Стен свой выключатель, и клиент узнаёт его только отсюда.
+		       (p.comments_closed OR NOT COALESCE((SELECT wc.comments_enabled FROM channels wc
+		                                            WHERE wc.channel_id = p.channel_id), TRUE)) AS comments_closed,
 		       COALESCE(src.text, p.text) AS text,
 		       COALESCE(src.nodes, p.nodes) AS nodes,
 		       COALESCE(src.markup, p.markup)::text AS markup,

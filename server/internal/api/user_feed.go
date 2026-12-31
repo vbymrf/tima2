@@ -466,7 +466,10 @@ func feedItemsJSON(items []store.FeedItem, counts map[uint64]int) []map[string]a
 			// Разговор один на запись: у принесённой ссылки своих комментариев нет,
 			// они лежат у оригинала (ADR-0024 §3). Здесь считаются комментарии этой
 			// строки — и у ссылки их всегда ноль.
-			"comments":           counts[it.PostID],
+			"comments": counts[it.PostID],
+			// Закрыта для новых комментариев: своя отметка записи или выключенное обсуждение Стены (ПЛАН-(ОЛ)) —
+			// в ленте друзей у разных Стен разный выключатель, клиент узнаёт его только отсюда.
+			"comments_closed":    it.CommentsClosed,
 			"post_id":            it.PostID,
 			"level":              it.Level,
 			"created_at_unix_ms": it.CreatedAtUnixMs,
