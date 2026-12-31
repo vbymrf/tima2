@@ -43,6 +43,7 @@ import io.tima.shared.ChannelHost
 import io.tima.shared.CallKeep
 import io.tima.shared.ReportsStore
 import io.tima.shared.rememberCrash
+import io.tima.shared.rememberNativeCrash
 import io.tima.shared.Entry
 import io.tima.shared.Platform
 import io.tima.shared.AppearanceStore
@@ -81,6 +82,8 @@ fun main(args: Array<String>) {
     // такой отчёт ценнее прочих — человек в этот момент видит только исчезнувшее окно
     // (ПЛАН-(Б)-ОТЛАДКИ.md, Б7).
     val store = reportsStore()
+    // Падения вне Java у прошлых запусков (2026-12-31, «2а»): процесс тогда умер целиком, отчёт кладёт этот.
+    reportNativeCrashes(store)
     // Наблюдатель сети — до первого канала: канал читает его при каждом подъёме. Без
     // него смена сети (включили VPN) на ПК не замечалась вовсе (ПЛАН-(ПК)-ЗВОНКОВ-ПК, 2026-09-26).
     // Следит за маршрутом именно до сервера — адрес тот же, что у входа ниже.
@@ -446,6 +449,7 @@ private const val DIARY_CATALOG = "logs"
 private const val DIARY_POLICY = "logs-policy.txt"
 private const val UPDATE_NAME = "update.txt"
 private const val WINDOW_NAME = "window.txt"
+private const val NATIVE_CRASHES_SEEN = "native-crashes-seen.txt"
 private const val WINDOW_SAVE_DELAY_MS = 500L
 private val WINDOW_DEFAULT = DpSize(1100.dp, 820.dp)
 
@@ -473,6 +477,31 @@ private fun recordCrash(store: ReportsStore, error: Throwable) {
         )
     }
     error.printStackTrace()
+}
+
+/**
+ * Файлы падения машины Java от прошлых запусков — одним отчётом в очередь (`NativeCrashes`). Любая ошибка здесь
+ * гасится: запуск дороже отчёта о прошлом.
+ */
+private fun reportNativeCrashes(store: ReportsStore) {
+    runCatching {
+        val found = NativeCrashes.find(NativeCrashes.places(), File(dataCatalog(), NATIVE_CRASHES_SEEN)) ?: return
+        Journal.trouble(
+            LogCode.CRASH, "прошлые запуски падали вне Java",
+            "раз" to found.count, "место" to found.newest.frame, "версия" to found.newest.version,
+        )
+        rememberNativeCrash(
+            store = store,
+            platform = "windows",
+            model = System.getProperty("os.name").orEmpty(),
+            os = System.getProperty("os.name").orEmpty() + " " + System.getProperty("os.version").orEmpty(),
+            build = BUILD_NAME,
+            stream = BUILD_STREAM,
+            text = found.text,
+            details = found.details,
+            log = Journal.diary.dump(),
+        )
+    }
 }
 
 /**

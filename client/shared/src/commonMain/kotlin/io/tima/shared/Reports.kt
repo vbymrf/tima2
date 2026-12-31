@@ -142,6 +142,40 @@ fun rememberCrash(
     )
 }
 
+/**
+ * Падение вне Java — в ту же очередь, что [rememberCrash] (ПК, заказчик 2026-12-31, «2а»).
+ *
+ * Такое падение убивает процесс целиком, и [rememberCrash] не успевает ничего: остаётся только файл падения машины
+ * Java. Поэтому в очередь его кладёт уже **следующий** запуск, прочитав этот файл: [text] — строка отчёта, [details] —
+ * выжимка из файла. Так беда 2026-12-31 (ПК падал при каждом запуске две недели) пришла бы на стенд сама.
+ */
+fun rememberNativeCrash(
+    store: ReportsStore,
+    platform: String,
+    model: String,
+    os: String,
+    build: String,
+    stream: String,
+    text: String,
+    details: String,
+    log: String,
+) {
+    ReportQueue(store).add(
+        ProblemPost(
+            kind = "crash",
+            text = scrub(text),
+            origin = "",
+            platform = platform,
+            model = model,
+            os = os,
+            build = build,
+            stream = stream,
+            nickname = "",
+            log = scrub(details).take(CRASH_LIMIT) + STACK_SPLIT + log,
+        ),
+    )
+}
+
 /** Предел стека: дальше идут кадры фреймворка, которые ничего не объясняют. */
 private const val CRASH_LIMIT = 8000
 
