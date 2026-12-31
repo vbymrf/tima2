@@ -249,7 +249,7 @@ class MethodSizeTest {
          * строка убирается.
          */
         val ALLOWED = mapOf(
-            "io/tima/shared/RootKt.App" to 64_398,
+            "io/tima/shared/RootKt.App" to 61_176,
         )
 
         /**

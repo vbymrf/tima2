@@ -1061,6 +1061,13 @@ private fun App(
     }
     var where by navigator::where
     var window by navigator::window
+    // Люди за идентификаторами — одно место на книгу, реплики и состав (2026-09-18).
+    val people = remember(assembled) { People(network.directory, environment.bookStorage, scope, network.media) }
+    // Общее ядро (ПЛАН-(РК) РК1): службы, платформа, область корутин, переходы и люди одним объектом. Его
+    // получают держатели тем и маршруты подокон — вместо десятка переменных `App` каждому.
+    val core = remember(assembled, platform, scope, navigator, people) {
+        AppCore(assembled, platform, scope, navigator, people)
+    }
     // Вид главного окна (ПЛАН-(ВО)): панель перехода — показана, пока настройка не сказала «0» (Р2).
     val layoutNav by remember { environment.settings.all().map { it[MainLayoutKeys.NAV] != "0" }.distinctUntilChanged() }.collectAsState(true)
     // Раскладка главного окна (ПЛАН-(ВО) ВО4): где вкладки, разделы и панель перехода относительно списка.
@@ -1272,8 +1279,6 @@ private fun App(
     }
     var socialTab by remember(windowTabs) { windowTabs.state(Window.Social, WindowTab.Catalogue) }
     LaunchedEffect(socialTab) { Journal.note(LogCode.SCREEN_OPEN, "tab", "окно" to Window.Social.name, "вкладка" to socialTab.name) }
-    // Люди за идентификаторами — одно место на книгу, реплики и состав (2026-09-18).
-    val people = remember(assembled) { People(network.directory, environment.bookStorage, scope, network.media) }
     // Загрузчику картинок — хранилище этой сессии: аватары по номеру файла (ПЛАН-(ЗК) ЗК3).
     val pictureSource = LocalPictureSource.current
     // Уборка папки медиа при запуске — по пределам из настроек (Решения §6).
@@ -2205,214 +2210,11 @@ private fun App(
     // Владелец — из сверки групп при запуске; окно «Социум» знает его тоже, но загружается
     // только при открытии, и до того строки «кто создал» не было (проверка 2026-10-02).
     val callOwners by assembled.callOwners.collectAsState()
-    // ДУ6: с номера начали заново (событие или проверка при запуске); заявки в группы.
-    // Аттестация ключа телефона (ДУ8, Р22): один раз на установку — сервер в режиме «записывать»
-    // видит, какие телефоны и прошивки проходят. Выключенный сервер ответит «пусто», и это не беда.
-    // Вторая дорога — требование сервера у этого телефона (ПЛАН-(ЗБ)-ЗАЩИТЫ-ОТ-БОТОВ ЗБ1): под ним
-    // сервер отказывает во всём, кроме аттестации, и отметка «уже аттестован» тогда не в счёт.
-    val attestKey = "trust.attested.v2"
-    suspend fun attestNow(at: DeviceAttester, why: String) {
-        val token = network.directory.identityChallenge() ?: return
-        val identity = deviceIdentityFrom(deviceSecret)
-        val signed = io.tima.core.encryption.DeviceTrustCheck.deviceCertBytes(identity.encryptionPublic, identity.signingPublic)
-        val proof = runCatching { at.attest(token, signed) }
-            .onFailure { Journal.trouble(LogCode.DEVICE_TRUST, "аттестация не сделалась", "причина" to (it.message ?: "?"), "зачем" to why) }
-            .getOrNull() ?: return
-        val state = network.keys.sendAttestation(token, proof.chain, proof.signature)
-        Journal.note(LogCode.DEVICE_TRUST, "аттестация отправлена", "итог" to (state ?: "не дошла"), "сертификатов" to proof.chain.size, "зачем" to why)
-        // Отметка — только когда сервер её принял: не дошла или не прошла — повторим при запуске.
-        if (state == "verified") runCatching { environment.settings.put(attestKey, "1") }
-    }
-    LaunchedEffect(assembled.session.userId, attester) {
-        val at = attester ?: return@LaunchedEffect
-        // v2: прежняя отметка ставилась и при неудаче — Honor тогда не прошёл из-за строгого
-        // разбора сертификата на сервере, и повторять было некому.
-        if (runCatching { environment.settings.all().first()[attestKey] }.getOrNull() != null) return@LaunchedEffect
-        attestNow(at, "установка")
-    }
-    LaunchedEffect(assembled.session.userId, attester) {
-        // Требований бывает очередь — на каждый отказанный запрос; проверка одна на пачку и не
-        // чаще раза в полминуты: сама она секунды, а повторять её на каждом отказе — петля.
-        var last = 0L
-        io.tima.core.network.AttestationDemand.raised.collect { count ->
-            if (count == 0L) return@collect
-            val at = attester
-            if (at == null) {
-                // ПК: аттестации нет вовсе — требование к нему означает остановку, сказать один раз.
-                if (last == 0L) Journal.trouble(LogCode.DEVICE_TRUST, "сервер требует аттестацию, а на этом устройстве её нет")
-                last = 1L
-                return@collect
-            }
-            val now = msNow()
-            if (now - last < ATTEST_AGAIN_MS) return@collect
-            last = now
-            Journal.note(LogCode.DEVICE_TRUST, "сервер требует аттестацию телефона — прохожу")
-            attestNow(at, "требование сервера")
-        }
-    }
-
-    // Двойники из-за округлённого номера сообщения (сервер до 2026-10-02) — убрать один раз.
-    LaunchedEffect(assembled.session.userId) {
-        val key = "repair.rounded.v1"
-        if (runCatching { environment.settings.all().first()[key] }.getOrNull() != null) return@LaunchedEffect
-        val dropped = runCatching { io.tima.core.database.SqlMessageRepair(environment.db).dropRoundedTwins() }.getOrNull() ?: return@LaunchedEffect
-        Journal.note(LogCode.DEVICE_TRUST, "двойники из-за округлённого номера убраны", "строк" to dropped)
-        runCatching { environment.settings.put(key, "1") }
-    }
-
-    // Свои сообщения второй строкой (беда 2026-10-21, открытая группа «зашли, забрали») — убрать один раз.
-    LaunchedEffect(assembled.session.userId) {
-        val key = "repair.echo.v1"
-        if (runCatching { environment.settings.all().first()[key] }.getOrNull() != null) return@LaunchedEffect
-        val dropped = runCatching { io.tima.core.database.SqlMessageRepair(environment.db).dropOwnEchoes() }.getOrNull() ?: return@LaunchedEffect
-        Journal.note(LogCode.DEVICE_TRUST, "свои двойники убраны", "строк" to dropped)
-        runCatching { environment.settings.put(key, "1") }
-    }
-
-    // Ключи уже прочитанного — на устройство, один раз после обновления (план КК, КК9): до него ключи
-    // сообщений не хранились, и стирание доставленных обёрток (КК10) унесло бы последний их источник.
-    LaunchedEffect(assembled.session.userId) {
-        val key = "keys.harvested.v1"
-        if (runCatching { environment.settings.all().first()[key] }.getOrNull() != null) return@LaunchedEffect
-        kotlinx.coroutines.delay(30_000L)
-        while (true) {
-            if (runCatching { assembled.receiver.harvestMessageKeys() }.getOrNull() != null) break
-            kotlinx.coroutines.delay(15 * 60_000L)
-        }
-        runCatching { environment.settings.put(key, "1") }
-    }
-
-    // Недоступное и непроверенное — разобрать заново при запуске (план КК, КК2, КК13). Поводы повтора — ключи
-    // группы и «недостающих нет» — у застрявшего до обновления не наступают: просьба о ключах раз в сутки на
-    // переписку, и нажатие на «Не расшифровано» в эти сутки ничего не будит (Redmi, «gruppa», 231).
-    LaunchedEffect(assembled.session.userId) {
-        kotlinx.coroutines.delay(20_000L)
-        runCatching { assembled.receiver.reopenUnreadable() }
-    }
-
-    // Секрет копии на телефоне стирается (план КК, КК11), когда ключ копии запомнен (КК8) и ключи прочитанного
-    // собраны (КК9): копия открывается только фразой, QR-передача — из своих ключей.
-    LaunchedEffect(assembled.session.userId) {
-        val copy = assembled.keyCopy ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(90_000L)
-        while (true) {
-            val harvested = runCatching { environment.settings.all().first()["keys.harvested.v1"] }.getOrNull() != null
-            if (runCatching { copy.dropStoredSecret(harvested) }.getOrDefault(false)) break
-            kotlinx.coroutines.delay(15 * 60_000L)
-        }
-    }
-
-    // Переписки «с собой», заведённые своим сообщением с другого устройства (отчёт X63M,
-    // 2026-10-23), — собеседника по списку сервера. Без отметки: нечего чинить — сеть не трогается.
-    LaunchedEffect(assembled.session.userId) {
-        runCatching { assembled.receiver.repairSelfPeers() }
-    }
-
-    // История личных переписок (ИУ1, ИУ3): своё устройство передало — забрать; при первом
-    // запуске — строки всех своих переписок и всё, что уже можно прочесть.
-    LaunchedEffect(assembled.session.userId) {
-        assembled.historyReady.collect { chat -> runCatching { assembled.receiver.pullHistory(chat, null) } }
-    }
-    LaunchedEffect(assembled.session.userId) {
-        val key = "history.swept.v1"
-        // История групп (ИУ3) — своей отметкой: устройства, прошедшие личную сверку до неё,
-        // свежими уже не считаются и групп не забирают.
-        val groupsKey = "history.groups.swept.v1"
-        // «Свежее» решается один раз, до первой забранной страницы, и запоминается: после
-        // личной истории переписки на устройстве уже есть, и второй раз решить было бы не по
-        // чему. Не удалось забрать группы — попытка повторится при следующем запуске.
-        val groupsPending = "history.groups.pending.v1"
-        // Фраза, введённая при входе или выданная новому аккаунту, — копии ключей: вывести пару,
-        // опубликовать открытый ключ, на телефоне сохранить секрет (модель Matrix, М1, Р46).
-        KeyCopyPhrase.take()?.let { words -> runCatching { assembled.keyCopy?.onPhrase(words) } }
-        // М6 (Р55): новая личность после перерегистрации — копию прежней в свою, прежнюю — в свои.
-        PriorCopyPhrase.take()?.let { oldWords ->
-            val prior = runCatching { network.directory.reregState() }.getOrNull()
-                ?.takeIf { it.active && it.role == "new" }?.oldUserId?.takeIf { it.isNotBlank() }
-            if (prior != null) {
-                environment.priorIdentities.add(prior)
-                val adopted = runCatching { assembled.keyCopy?.adoptPrior(oldWords, prior) }.getOrNull()
-                Journal.note(LogCode.DEVICE_TRUST, "перенос копии прежней личности", "исход" to (adopted?.name ?: "сбой"))
-            }
-        }
-        val marks = runCatching { environment.settings.all().first() }.getOrNull() ?: return@LaunchedEffect
-        if (marks[key] == null) {
-            // Только на свежем устройстве — без единой личной переписки. На работающем сверка
-            // вернула бы в переписку то, что человек у себя удалил: сервер этого не знает.
-            val fresh = runCatching { io.tima.core.database.SqlChatRehome(environment.db).personalPeers().isEmpty() }.getOrDefault(false)
-            if (!fresh) {
-                runCatching { environment.settings.put(key, "1") }
-                runCatching { environment.settings.put(groupsKey, "1") }
-                return@LaunchedEffect
-            }
-            runCatching { environment.settings.put(groupsPending, "1") }
-            // Сначала копия ключей (М3): она даёт всё за срок хранения и ключи групп; передача и
-            // обёртки за 90 дней — следом, на случай если копии нет.
-            assembled.keyCopy?.copyIdentity()?.let { copy ->
-                val fromCopy = runCatching { assembled.receiver.pullFromCopy(copy) }.getOrNull()
-                Journal.note(LogCode.DEVICE_TRUST, "история из копии при первом запуске", "новых" to (fromCopy ?: -1))
-            }
-            val added = runCatching { assembled.receiver.pullAllHistory() }.getOrNull() ?: return@LaunchedEffect
-            Journal.note(LogCode.DEVICE_TRUST, "история при первом запуске забрана", "новых" to added)
-            runCatching { environment.settings.put(key, "1") }
-        } else if (marks[groupsKey] == null && marks[groupsPending] == null) {
-            runCatching { environment.settings.put(groupsKey, "1") }
-            return@LaunchedEffect
-        }
-        if (marks[groupsKey] != null) return@LaunchedEffect
-        val groupsAdded = runCatching { assembled.receiver.pullAllGroupHistory() }.getOrNull() ?: return@LaunchedEffect
-        Journal.note(LogCode.DEVICE_TRUST, "история групп при первом запуске забрана", "новых" to groupsAdded)
-        runCatching { environment.settings.put(groupsKey, "1") }
-    }
-
-    // Копия ключей заведена (этим устройством раньше или другим) — дозалить в неё то, что здесь
-    // уже есть, один раз на эпоху (Р44). Позже сверки истории: свежее устройство сначала
-    // поднимает своё из копии. Не вышло — повтор через пятнадцать минут.
-    LaunchedEffect(assembled.session.userId) {
-        val copy = assembled.keyCopy ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(60_000L)
-        while (runCatching { copy.backfillOnce() }.getOrDefault(false).not()) kotlinx.coroutines.delay(15 * 60_000L)
-    }
-
-    // Один человек — одна переписка (ДУ6, Р26): при запуске и раз в пять минут — пока окно на
-    // экране. Свёрнутое приложение не сверяет: композиция живёт и в фоне, и цикл будил телефон
-    // каждые пять минут впустую (заказчик 2026-10-06, батарея). Вернулись позже — сверка сразу.
-    LaunchedEffect(assembled.session.userId) {
-        val chain = IdentityChain(environment, network.directory, assembled.session.userId, ::msNow)
-        while (true) {
-            assembled.notices.shown.first { it }
-            runCatching { chain.refresh() }
-            kotlinx.coroutines.delay(5 * 60_000L)
-        }
-    }
-    val identityReplaced by assembled.identityReplaced.collectAsState()
-    val deviceAdded by assembled.deviceAdded.collectAsState()
-    val reregEvent by assembled.rereg.collectAsState()
-    // Р54: идёт перерегистрация, а это прежняя личность (С) — собеседники пишут новому ключу,
-    // и в личной переписке С предупреждается, что ответ придёт не ей. Узнаём при запуске и на
-    // каждом событии перерегистрации.
-    var reregOld by remember { mutableStateOf(false) }
-    LaunchedEffect(assembled.session.userId, reregEvent) {
-        reregOld = runCatching { network.directory.reregState() }.getOrNull()?.let { it.active && it.role == "old" } == true
-    }
-    // Это устройство не заверено, а сервер в «требовать» (отчёт QMTG, заказчик 2026-10-06):
-    // собеседники его не видят, и человек узнаёт об этом событием с кнопкой, как о разрешениях.
-    // Узнаём при запуске и по выходе из настроек — там его и заверяют. Сеть не ответила —
-    // «не знаю», и событие не показывается.
-    var uncertified by remember { mutableStateOf<Boolean?>(null) }
-    val inSettings = where is Where.Settings
-    LaunchedEffect(assembled.session.userId, inSettings) {
-        if (inSettings) return@LaunchedEffect
-        val own = (assembled.identity ?: deviceIdentityFrom(deviceSecret)).signingPublic
-        val answer = runCatching { network.keys.devicesOf(assembled.session.userId) }.getOrNull()
-        if (answer is io.tima.core.network.DeviceKeysResult.Devices) uncertified = OwnDeviceTrust.needsCertify(answer, own)
-    }
-    val identityClaims by assembled.identityClaims.collectAsState()
-    LaunchedEffect(assembled.session.userId) {
-        val me = assembled.session.userId
-        val status = runCatching { network.directory.identities(listOf(me)) }.getOrNull()?.get(me)
-        if (status != null && !status.current && !status.cancelled) assembled.identityReplaced.value = true
-    }
+    // Доверие устройства и работа сеанса — своим файлом (ПЛАН-(РК) РК4): `SessionJobs.kt`.
+    val trustDesk = rememberTrustDesk(core, deviceSecret)
+    trustDesk.AttestJobs(attester)
+    core.SessionJobs()
+    trustDesk.IdentityJobs()
     val callOwnerOf: (String) -> String? = { groupId ->
         groupId.takeIf { it in callGroupsTtl }?.let { gid ->
             callOwners[gid] ?: socialState.mine.firstOrNull { it.groupId == gid }?.ownerId?.ifBlank { null }
@@ -2478,7 +2280,6 @@ private fun App(
         where = Where.Chat(chatId, newState.number)
         new.reset()
     }
-
 
     // Копия аккаунта между устройствами (Р2а, ЖУ9): книга и отметки «просмотрено до».
     // Один раз на сборку — `remember`, иначе каждая перерисовка заводила бы новый цикл.
@@ -3218,17 +3019,17 @@ private fun App(
         EventKind.Battery to bgPresence(bgFacts.awake, BackgroundTrouble.Battery),
         EventKind.Installed to if (news is UpdateNews.Installed) Presence.Yes else Presence.No,
         // ДУ6: с номера начали заново — важнее всего; заявки новых личностей в группы.
-        EventKind.IdentityReplaced to if (identityReplaced) Presence.Yes else Presence.No,
-        EventKind.IdentityClaim to if (identityClaims.isNotEmpty()) Presence.Yes else Presence.No,
+        EventKind.IdentityReplaced to if (trustDesk.identityReplaced) Presence.Yes else Presence.No,
+        EventKind.IdentityClaim to if (trustDesk.identityClaims.isNotEmpty()) Presence.Yes else Presence.No,
         // Р48: к аккаунту добавлено новое устройство.
-        EventKind.DeviceAdded to if (deviceAdded != null) Presence.Yes else Presence.No,
-        EventKind.Uncertified to when (uncertified) {
+        EventKind.DeviceAdded to if (trustDesk.deviceAdded != null) Presence.Yes else Presence.No,
+        EventKind.Uncertified to when (trustDesk.uncertified) {
             true -> Presence.Yes
             false -> Presence.No
             null -> Presence.Unknown
         },
         // ДУ9: перерегистрация — извещение стороне.
-        EventKind.Rereg to if (reregEvent != null) Presence.Yes else Presence.No,
+        EventKind.Rereg to if (trustDesk.reregEvent != null) Presence.Yes else Presence.No,
         // Копии ключей нет — один раз на телефоне (план КК, КК7 б).
         EventKind.NoCopy to when (noCopyAsk) {
             true -> Presence.Yes
@@ -3240,8 +3041,8 @@ private fun App(
     // Перерегистрация (ДУ9) идёт шагами — запуск, спор, окно, исход, — и каждое следующее событие
     // обязано показаться, даже если прежнее уже закрыли: очередь помнит закрытое до конца
     // запуска, и живьём 2026-10-05 «окно открылось» и «исход» на ПК не показались.
-    LaunchedEffect(reregEvent) {
-        if (reregEvent != null) eventMemory = eventMemory.copy(closed = eventMemory.closed - EventKind.Rereg)
+    LaunchedEffect(trustDesk.reregEvent) {
+        if (trustDesk.reregEvent != null) eventMemory = eventMemory.copy(closed = eventMemory.closed - EventKind.Rereg)
     }
     // Показывать — на главном экране и не во время звонка: окно поверх разговора его бы
     // закрыло, а поверх переписки — оторвало бы от неё. Нельзя — очередь просто ждёт.
@@ -3319,8 +3120,8 @@ private fun App(
             // ДУ9: перерегистрация — текст стороны по §2б, «Открыть» ведёт к панели.
             EventKind.Rereg -> NoticeEntry(
                 notice = io.tima.feature.shell.Notice(
-                    title = if (reregEvent?.kind?.startsWith("phone_") == true) Tima.words.auth.phoneChangeTitle else Tima.words.auth.reregTitle,
-                    text = reregNoticeText(reregEvent, assembled.session.userId, Tima.words.auth),
+                    title = if (trustDesk.reregEvent?.kind?.startsWith("phone_") == true) Tima.words.auth.phoneChangeTitle else Tima.words.auth.reregTitle,
+                    text = reregNoticeText(trustDesk.reregEvent, assembled.session.userId, Tima.words.auth),
                 ),
                 actions = listOf(
                     NoticeAction(Tima.words.auth.deviceAddedOpen) {
@@ -3338,7 +3139,7 @@ private fun App(
             EventKind.DeviceAdded -> NoticeEntry(
                 notice = io.tima.feature.shell.Notice(
                     title = Tima.words.auth.deviceAddedTitle,
-                    text = Tima.words.auth.deviceAddedText(deviceAdded.orEmpty()),
+                    text = Tima.words.auth.deviceAddedText(trustDesk.deviceAdded.orEmpty()),
                 ),
                 actions = listOf(
                     NoticeAction(Tima.words.auth.deviceAddedOpen) {
@@ -3389,7 +3190,7 @@ private fun App(
                 actions = listOf(
                     NoticeAction(Tima.words.social.identityClaimConfirm) {
                         close(EventKind.IdentityClaim, "Открыть")
-                        identityClaims.firstOrNull()?.let { g ->
+                        trustDesk.identityClaims.firstOrNull()?.let { g ->
                             assembled.identityClaims.value = assembled.identityClaims.value - g
                             where = Where.Members(g, null)
                         }
@@ -6789,7 +6590,7 @@ private fun App(
                         circlesInitial = levelsShown["group:${current.chatId}"] == true,
                         onPullGroupNew = { id -> assembled.receiver.pullGroupNew(id) },
                         myDeviceId = assembled.session.deviceId,
-                        reregWarn = reregOld,
+                        reregWarn = trustDesk.reregOld,
                         notices = assembled.notices,
                         shelves = communityShelves,
                         currentShelf = listState.chats.firstOrNull { it.chatId == current.chatId }?.sectionId ?: "",
@@ -7792,7 +7593,6 @@ private fun App(
     }
 }
 
-
 /**
  * Подтверждение привязки: экран и его Store.
  *
@@ -7909,9 +7709,6 @@ private enum class NoticesAsk {
 
 /** «Позже» — неделя (решение заказчика 2026-09-26). */
 private const val BG_LATER_MS = 7L * 24 * 60 * 60 * 1000
-
-/** Не чаще раза в полминуты — повторная аттестация по требованию сервера (ЗБ1). */
-private const val ATTEST_AGAIN_MS = 30_000L
 
 /** Разрешение на уведомления спрошено само — один раз на установку (ВЗ0б). */
 private const val NOTICES_AUTO_ASKED = "notices.autoAsked"

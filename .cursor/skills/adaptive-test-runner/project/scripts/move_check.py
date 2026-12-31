@@ -158,6 +158,8 @@ def measure(files):
     tags = Counter()
     counts = Counter()
     for text in files.values():
+        # Строки import — не код: новый файл со своими импортами числа вызовов менять не должен.
+        text = "\n".join(ln for ln in text.split("\n") if not ln.startswith("import "))
         code, lits = split(text)
         literals.update(lits)
         # обращения к словарю бывают и внутри шаблонов строк — берутся по полному тексту без комментариев
