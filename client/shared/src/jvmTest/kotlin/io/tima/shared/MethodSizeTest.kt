@@ -244,7 +244,7 @@ class MethodSizeTest {
          * строки она могла бы снова дорасти до общего потолка, и никто бы этого не заметил.
          */
         val OWN = mapOf(
-            "io/tima/shared/RootKt.App" to 12_643,
+            "io/tima/shared/RootKt.App" to 10_106,
         )
 
         /**
