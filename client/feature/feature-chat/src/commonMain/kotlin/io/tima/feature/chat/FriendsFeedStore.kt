@@ -56,10 +56,17 @@ class FriendsFeedStore(
         _state.update { it.copy(loading = true) }
         scope.launch {
             val newest = _state.value.entries.maxOfOrNull { it.postId } ?: 0L
-            val outcome = if (newest > 0) w.friendsFeed(after = newest, limit = 100) else w.friendsFeed(limit = 50)
+            // Последняя страница — всегда: у недавних записей доходят правки (Р21), числа эмоций и выключатель
+            // обсуждения. Новее сохранённого, если не уместилось в страницу, — отдельно «после»; старое не качается.
+            val outcome = w.friendsFeed(limit = 50)
             when (outcome) {
                 is WallStep.Ok -> {
-                    _state.update { s -> s.copy(entries = merge(s.entries, outcome.value), loaded = true, loading = false, trouble = null) }
+                    var fresh = outcome.value
+                    val oldestFresh = fresh.minOfOrNull { it.postId } ?: 0L
+                    if (newest > 0 && fresh.size >= 50 && oldestFresh > newest) {
+                        (w.friendsFeed(after = newest, limit = 100) as? WallStep.Ok)?.let { fresh = fresh + it.value }
+                    }
+                    _state.update { s -> s.copy(entries = merge(s.entries, fresh), loaded = true, loading = false, trouble = null) }
                     runCatching { keep?.invoke(_state.value.entries) }
                 }
                 is WallStep.Offline -> _state.update { it.copy(loaded = true, loading = false, trouble = words().trouble.offline) }
