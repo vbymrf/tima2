@@ -1,307 +1,64 @@
 package io.tima.shared
 
-import kotlinx.datetime.toLocalDateTime
-import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import io.tima.core.ui.Name
-import io.tima.core.ui.AvatarSize
-import io.tima.core.ui.Tertiary
-import io.tima.core.ui.Button
-import io.tima.core.ui.Secondary
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import io.tima.core.ui.LocalStripLook
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.height
-import io.tima.core.encryption.AccountIdentitiesOverKodium
-import io.tima.core.encryption.DeviceKeyFactoryOverKodium
-import io.tima.core.encryption.IdentitySignerOverKodium
-import io.tima.core.network.TransferQr
-import io.tima.core.encryption.TransferProverOverKodium
-import io.tima.core.encryption.PersonalChatIdsOverKodium
-import io.tima.core.encryption.deviceIdentityFrom
+import androidx.compose.runtime.setValue
+import io.tima.core.contacts.platformInvite
 import io.tima.core.database.SqlChatBook
 import io.tima.core.database.SqlGroupKeys
+import io.tima.core.diag.Journal
+import io.tima.core.diag.LogCode
+import io.tima.core.media.decodeImage
 import io.tima.core.network.GroupKeyRecoveryOverHttp
 import io.tima.core.network.GroupsOverHttp
-import io.tima.domain.chat.MessageCircle
-import io.tima.domain.chat.MessageDisplay
-import io.tima.domain.chat.NarrowMessageLevel
+import io.tima.core.ui.Tima
+import io.tima.core.ui.words
+import io.tima.domain.account.Session
 import io.tima.domain.chat.ChatKind
-import io.tima.domain.chat.Section
+import io.tima.domain.chat.ChatLine
+import io.tima.domain.chat.ChatPeople
+import io.tima.domain.chat.CommentEntry
+import io.tima.domain.chat.Contact
+import io.tima.domain.chat.CreateChannel
+import io.tima.domain.chat.CreateCommunity
+import io.tima.domain.chat.CreateGroupChat
+import io.tima.domain.chat.DeadMessages
 import io.tima.domain.chat.GroupKeyRotator
 import io.tima.domain.chat.GroupKind
 import io.tima.domain.chat.HealGroupKey
-import io.tima.domain.chat.RotateStep
-import io.tima.domain.chat.ChatSummary
-import io.tima.domain.chat.Contact
-import io.tima.domain.chat.ChatFaces
-import io.tima.feature.group.InviteCandidate
-import io.tima.domain.chat.PersonLook
-import io.tima.domain.chat.PersonField
-import io.tima.domain.chat.field
-import io.tima.domain.chat.line
-import io.tima.domain.chat.CallOutcome
-import io.tima.domain.chat.CallRecord
-import io.tima.domain.chat.ChatPerson
-import io.tima.domain.chat.ChatPeople
-import io.tima.domain.chat.CreateGroupChat
 import io.tima.domain.chat.ManageGroupMembers
+import io.tima.domain.chat.MessageCircle
+import io.tima.domain.chat.NarrowMessageLevel
+import io.tima.domain.chat.PersonLook
 import io.tima.domain.chat.RequestGroupKeys
-import io.tima.domain.chat.CommunityKinds
-import io.tima.feature.group.CommunityScreen
-import io.tima.feature.group.CommunityStore
-import io.tima.feature.group.SocialStore
-import io.tima.feature.group.CatalogTab
-import io.tima.feature.group.FriendsTab
-import io.tima.feature.group.NewGroupStore
-import io.tima.feature.group.Step
-import io.tima.feature.group.AccessScreen
-import io.tima.feature.group.AccessStore
+import io.tima.domain.chat.Section
+import io.tima.domain.chat.line
+import io.tima.feature.chat.ChatScreen
+import io.tima.feature.chat.ChatStore
+import io.tima.feature.group.InviteCandidate
+import io.tima.feature.group.MemberScreen
 import io.tima.feature.group.MembersStore
 import io.tima.feature.group.NewGroupScreen
-import io.tima.feature.group.MemberScreen
-import io.tima.core.database.TimaDatabase
-import io.tima.core.words.CurrentWords
-import io.tima.feature.shell.SettingsItem
-import io.tima.core.ui.Stage
-import io.tima.core.ui.StageSizes
-import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
-import io.tima.domain.account.Session
-import io.tima.domain.chat.StartPersonalChat
-import io.tima.feature.auth.AuthState
-import io.tima.feature.auth.AuthStore
-import io.tima.feature.auth.LinkStore
-import io.tima.feature.auth.LinkScreen
-import io.tima.feature.auth.DevicesState
-import io.tima.feature.auth.DevicesStore
-import io.tima.core.network.AppVersionResult
-import io.tima.feature.auth.DeviceScreen
-import io.tima.feature.auth.EntryScreen
-import io.tima.feature.chat.ChatStore
-import io.tima.feature.chat.FailedMessageSheet
-import io.tima.feature.chat.MessageMenuSheet
-import io.tima.domain.chat.DeadMessages
-import io.tima.feature.chat.ChatsState
-import io.tima.feature.chat.ChatsStore
-import io.tima.feature.chat.GroupsScreen
-import io.tima.feature.chat.ChatMenuSheet
-import io.tima.domain.chat.letter
-import io.tima.feature.chat.MyColorSheet
-import io.tima.core.network.MembersResult
-import io.tima.core.network.MemberResult
-import io.tima.feature.chat.SectionTab
-import io.tima.feature.chat.sectionTabs
-import io.tima.domain.chat.common
-import io.tima.feature.chat.ALL_SECTION
-import io.tima.feature.chat.COMMON_SECTION
-import io.tima.feature.chat.BookView
-import io.tima.feature.chat.SectionsRow
-import io.tima.feature.chat.SectionsScreen
-import io.tima.feature.chat.BookState
-import io.tima.core.contacts.ContactsAccessWay
-import io.tima.core.contacts.askContactsAccess
-import io.tima.core.contacts.contactsAccessWay
-import io.tima.core.contacts.platformInvite
-import io.tima.core.media.decodeImage
-import io.tima.core.secrets.Account
-import io.tima.core.contacts.platformPhoneBook
-import io.tima.core.notify.NotifyAccessWay
-import io.tima.core.notify.askAwake
-import io.tima.core.notify.askNotifyAccess
-import io.tima.feature.shell.PermissionsScreen
-import io.tima.feature.shell.LoginStart
-import io.tima.core.contacts.contactsAllowed
-import io.tima.core.call.openCallSettings
-import io.tima.core.call.askCallAccess
-import io.tima.core.call.callAccessState
-import io.tima.feature.shell.SoundRow
-import io.tima.core.media.systemSoundsAvailable
-import io.tima.core.media.systemDefaultSoundTitle
-import io.tima.core.media.rememberSoundFilePicker
-import io.tima.core.media.rememberSystemSoundPicker
-import io.tima.core.media.SoundUse
-import io.tima.core.media.SoundPick
-import io.tima.core.notify.wire
-import io.tima.core.notify.soundChoiceOf
-import io.tima.core.notify.SoundKeys
-import io.tima.core.notify.SoundChoice
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
+import io.tima.feature.group.NewGroupStore
+import io.tima.feature.group.Step
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.stateIn
-import io.tima.feature.shell.BackgroundTrouble
-import io.tima.core.notify.openCallsChannelSettings
-import io.tima.core.notify.openFullScreenSettings
-import io.tima.core.notify.backgroundFacts
-import io.tima.core.notify.BackgroundWatch
-import io.tima.core.notify.awakeAllowed
-import io.tima.core.notify.notifyAccessWay
-import io.tima.feature.shell.NotifyAccess
-import io.tima.feature.shell.NotificationsScreen
-import io.tima.core.ui.Tab
-import io.tima.core.ui.TabButton
-import io.tima.domain.chat.BookEntry
-import io.tima.domain.chat.PageStep
-import io.tima.domain.chat.AddContact
-import io.tima.domain.chat.RemoveContact
-import io.tima.domain.chat.SyncBook
-import io.tima.feature.chat.CallsScreen
-import io.tima.feature.chat.CallsState
-import io.tima.feature.chat.CallsStore
-import io.tima.feature.chat.BookStore
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Alignment
-import io.tima.core.ui.ControlRow
-import io.tima.core.ui.Field
-import io.tima.core.ui.IconButton
-import io.tima.core.ui.TimaSpacing
-import io.tima.feature.chat.GuestPageScreen
-import io.tima.feature.chat.PERSON_FIRST_LINE
-import io.tima.feature.chat.asLine
-import io.tima.core.call.CallEngine
-import io.tima.core.call.CallStage
-import io.tima.feature.call.BenchLine
-import io.tima.feature.call.BenchScreen
-import io.tima.feature.call.CallBenchSwitch
-import io.tima.core.ui.LayoutLocal
-import io.tima.feature.call.CallScreen
-import io.tima.feature.call.CallVideo
-import io.tima.feature.chat.BookViewSheet
-import io.tima.feature.chat.matches
-import io.tima.feature.chat.orderedSections
-import io.tima.feature.chat.InviteScreen
-import io.tima.feature.chat.NewContactScreen
-import io.tima.feature.chat.NewContactStore
-import io.tima.domain.account.CreateVirtual
-import io.tima.domain.account.TransferVirtual
-import io.tima.domain.account.TransferAcceptStep
-import io.tima.domain.account.VirtualStep
-import io.tima.feature.auth.NewVirtualScreen
-import io.tima.feature.auth.VirtualsState
-import io.tima.feature.auth.VirtualsStore
-import io.tima.feature.auth.VirtualsScreen
-import io.tima.feature.auth.TransferStore
-import io.tima.feature.auth.TransferScreen
-import io.tima.feature.auth.NewVirtualStep
-import io.tima.feature.auth.NewVirtualStore
-import io.tima.feature.chat.ProfileScreen
-import io.tima.feature.chat.SelfPageScreen
-import io.tima.feature.chat.ProfileState
-import io.tima.feature.chat.ProfileStore
-import io.tima.feature.chat.BookScreen
-import io.tima.feature.shell.beganLabel
-import io.tima.feature.shell.AccountLeavingSheet
-import io.tima.feature.shell.CloseQuestionSheet
-import io.tima.feature.shell.CALL_FILTERS
-import io.tima.feature.shell.Window
-import io.tima.feature.shell.MediaWindow
-import io.tima.feature.shell.ActivityWindow
-import io.tima.feature.shell.SocialWindow
-import io.tima.feature.shell.PageWindow
-import io.tima.feature.shell.InSide
-import io.tima.feature.shell.ActiveCall
-import io.tima.feature.shell.LocalActiveCall
-import io.tima.feature.shell.windowSwipe
-import io.tima.feature.shell.WindowHourglass
-import io.tima.feature.shell.WindowSwitchClock
-import io.tima.feature.shell.WindowFrame
-import io.tima.feature.shell.Rail
-import io.tima.feature.shell.TabStub
-import io.tima.feature.shell.FilterRow
-import io.tima.feature.shell.WindowSwitchingScreen
-import io.tima.core.ui.Appearance
-import io.tima.core.ui.merged
-import io.tima.core.ui.TimaTheme
-import androidx.compose.foundation.isSystemInDarkTheme
-import io.tima.feature.shell.AppearanceScreen
-import io.tima.core.words.Language
-import io.tima.core.ui.Tima
-import io.tima.feature.shell.WindowTab
-import io.tima.core.ui.words
-import io.tima.core.words.RussianWords
-import io.tima.feature.shell.LanguageScreen
-import io.tima.feature.shell.SettingsScreen
-import io.tima.feature.shell.TextLookScreen
-import io.tima.core.diag.Diary
-import io.tima.core.diag.DiaryPolicy
-import io.tima.core.diag.Journal
-import io.tima.core.diag.LogCode
-import io.tima.core.network.ProblemPost
-import io.tima.core.network.ProblemSendResult
-import io.tima.feature.shell.Origin
-import io.tima.feature.shell.ProblemFacts
-import io.tima.feature.shell.ProblemScreen
-import io.tima.feature.shell.ProblemStore
-import io.tima.feature.shell.Snapshot
-import io.tima.feature.shell.SendOutcome
-import io.tima.feature.shell.Began
-import io.tima.feature.shell.CallLogLimits
-import io.tima.feature.shell.DiaryLimits
-import io.tima.feature.shell.KeepFor
-import io.tima.feature.shell.KeepUnit
-import io.tima.feature.shell.StorageScreen
-import io.tima.feature.shell.UpdateGate
-import io.tima.feature.shell.UpdateMemory
-import io.tima.core.ui.ButtonKind
-import io.tima.feature.shell.Notice
-import io.tima.feature.shell.NoticeAction
-import io.tima.feature.shell.NoticeQueueScreen
-import io.tima.feature.shell.NoticeEntry
-import io.tima.feature.shell.NoticeLine
-import io.tima.feature.shell.UpdateNews
-import io.tima.feature.shell.notice
-import io.tima.feature.shell.UpdateInstaller
-import io.tima.feature.shell.UpdateState
-import io.tima.feature.shell.UpdateOffer
-import io.tima.feature.shell.UpdateSection
-import io.tima.feature.shell.UpdateStore
-import io.tima.feature.chat.NewChatStore
-import io.tima.domain.chat.CreateChannel
-import io.tima.domain.chat.CreateCommunity
-import io.tima.domain.chat.ChatLine
-import io.tima.domain.chat.CommentEntry
-import io.tima.domain.chat.WriteComment
-import io.tima.feature.chat.CommentsStore
-import io.tima.feature.chat.LocaleStore
-import io.tima.feature.chat.PageStore
-import io.tima.feature.chat.NewChatScreen
-import io.tima.feature.chat.CommentsScreen
-import io.tima.feature.chat.CommentsState
-import io.tima.feature.chat.PageScreen
-import io.tima.feature.chat.ChatScreen
-import io.tima.feature.chat.ChatsScreen
-import io.tima.core.ui.theme
-import io.tima.feature.shell.item
-import io.tima.feature.shell.label
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.datetime.toLocalDateTime
 
 /*
  * Переписка — сборка её store со всеми портами и экран; новая группа и состав группы; помощники фото и файлов.
@@ -444,11 +201,10 @@ internal fun Chat(
     /** Имя микрофона для голосовых (ПК: выбранный для звонков); `null` — по умолчанию. */
     voiceMic: () -> String? = { null },
 ) {
+    // Меню переписки и выбор закреплённого — держателем (ПЛАН-(РК) РК10): `ChatSheets.kt`. Создаётся выше ветки:
+    // это состояние открытую ветку переживало и переживает.
+    val chatMenus = remember { ChatMenus() }
     // Групповая ли переписка — решает столбец `kind`, а не догадка по идентификатору.
-    var chatMenu by remember { mutableStateOf(false) }
-    // Закреплённые группой (ПЛАН-(СЦ) СЦ12): окно выбора при уже закреплённом и подокно «Удалить часть».
-    var pinChoice by remember { mutableStateOf<io.tima.domain.chat.ChatLine?>(null) }
-    var pinsChoosing by remember { mutableStateOf(false) }
     // От этого зависит трое: показывать ли автора у реплик, спрашивать ли имена и есть ли
     // вход в состав.
     val group = remember(chatId) {
@@ -553,47 +309,13 @@ internal fun Chat(
             onSuperTaken()
         }
     }
-    // Ветка открыта — показываем её вместо переписки, тем же подокном, что и комментарии
-    // канала (ADR-0024: механизм один, на экране разные слова). «Назад» из ветки
-    // возвращает в переписку, а не закрывает её: человек не уходил из группы.
-    val someone = Tima.words.chat.someone
-    // ПЛАН-(КВ), решение 13: ветка группы — то же окно комментариев, что у канала и «Описания»; вложение одно — ответ
-    // на сообщение ветки (блок ответа в теле) ложится под комментарий верхнего уровня, ответ на ответ — туда же.
-    var threadOpen by remember(state.thread?.rootId) { mutableStateOf(emptySet<Long>()) }
-    state.thread?.let { open ->
-        val nested = threadNesting(open.replies, open.rootId)
-        CommentsScreen(
-            state = CommentsState(
-                entries = nested.top,
-                replies = nested.replies,
-                open = threadOpen,
-                total = open.replies.size,
-                replyTo = nested.byId[state.threadReply],
-                level = open.root.level,
-                loaded = true,
-                draft = state.threadDraft,
-            ),
-            nameOf = { userId -> state.names[userId]?.line(authorLook) ?: someone },
-            onBack = store::threadClosed,
-            onDraft = store::threadDraftChanged,
-            onSend = { store.threadSendPressed() },
-            onReply = { entry -> store.threadReplyChanged(entry.postId) },
-            onCancelReply = { store.threadReplyChanged(0) },
-            onToggle = { id -> threadOpen = if (id in threadOpen) threadOpen - id else threadOpen + id },
-            myId = myUserId,
-            title = Tima.words.comments.comments,
-            // Шапка — к сообщению, под которым ветка: ветка закрывается, переписка встаёт на корень.
-            onHeader = onThreadRoot?.let { go -> { store.threadClosed(); go(open.rootId) } },
-            // Сообщение ветки с фото, файлом, голосовым — оформленным, как в переписке.
-            richOf = { e -> open.replies.firstOrNull { it.serverId == e.postId }?.rich },
-        )
-        return
-    }
+    // Ветка открыта — показываем её вместо переписки (ADR-0024): `ChatSheets.kt`. «Назад» из ветки возвращает в переписку.
+    if (ChatThreadOverlay(state, store, authorLook, myUserId, onThreadRoot)) return
     LaunchedEffect(chatId, group) { if (group) onOpened(chatId) }
     if (group && onWatchGroupCall != null) LaunchedEffect(chatId) { onWatchGroupCall() }
-    var failed by remember { mutableStateOf<ChatLine?>(null) }
-    // Меню отправленного сообщения (Решения §11.1): на какое сообщение нажали.
-    var menuFor by remember { mutableStateOf<ChatLine?>(null) }
+    // Листы поверх ленты — держателем (ПЛАН-(РК) РК10): `ChatSheets.kt`. Создаётся ниже ветки, как создавалось это
+    // состояние: открытая ветка рисуется вместо переписки, и листы после неё начинаются заново.
+    val chatSheets = remember { ChatSheets(chatMenus) }
     // Забранные получателем файлы почтальона — галочки у своих (Решения §6).
     // Голосовые подряд (ПЛАН-(ВМ) Р40): следующее — новее в этой переписке; не голосовое — стоп.
     SideEffect { voiceHub?.next = { id -> io.tima.feature.chat.nextVoiceAfter(state.lines, id) } }
@@ -601,25 +323,9 @@ internal fun Chat(
     val goneFiles by (postman?.gone ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>()) }).collectAsState()
     val wifiFiles by (postman?.waitingWifi ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>()) }).collectAsState()
     val failedFiles by (postman?.failed ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyMap<String, String>()) }).collectAsState()
-    // Долгое нажатие — выделить часть и скопировать (Решения §11.1).
-    var selectFor by remember { mutableStateOf<ChatLine?>(null) }
-    // ── Вложения (Решения §2, §3, §6; ВЫБОР-РЕАЛИЗАЦИИ §11.2а) ─────────────────────
-    var photoOpen by remember { mutableStateOf<io.tima.domain.chat.RichMedia?>(null) }
-    // Просмотр фото: что сказать поверх фото, какое пересылается, «Поделиться» платформы.
-    var photoNotice by remember { mutableStateOf<String?>(null) }
-    var forwardOf by remember { mutableStateOf<Pair<io.tima.feature.chat.PhotoAt, androidx.compose.ui.graphics.ImageBitmap?>?>(null) }
-    // Правка фото уходит, когда просмотр закрыт, — и может пережить сам экран переписки (ADR-0052).
-    val photoEditScope = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default) }
     val shareImage = io.tima.core.media.rememberShareImage()
-    // Меню файла (заказчик 2026-10-20): на какой файл нажали; какой пересылается.
-    var fileFor by remember { mutableStateOf<io.tima.domain.chat.RichMedia?>(null) }
-    var fileForward by remember { mutableStateOf<io.tima.domain.chat.RichMedia?>(null) }
     val shareFile = io.tima.core.media.rememberShareFile()
     val openFile = io.tima.core.media.rememberOpenFile()
-    val photoWords = Tima.words.chat
-    // Одно фото — сначала в редактор фото, его «Отправить» и шлёт; «Отмена» — не отправлять (заказчик
-    // 2026-10-22). Несколько — уходят сразу, как прежде. Не раскодировалось — уходит как есть: решает отправка.
-    var sendDraft by remember { mutableStateOf<SendDraft?>(null) }
     // Надписи редактора при сведении — тем же набором текста, что и на экране.
     val photoMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
     fun sendOne(bytes: ByteArray, mime: String) {
@@ -627,7 +333,7 @@ internal fun Chat(
             val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 io.tima.core.media.decodeImage(bytes, atLeast = io.tima.core.media.PhotoPrep.FULL_SIDE)
             }
-            if (bmp != null) sendDraft = SendDraft(bytes, mime, bmp) else store.sendPhotos(listOf(bytes to mime))
+            if (bmp != null) chatSheets.sendDraft = SendDraft(bytes, mime, bmp) else store.sendPhotos(listOf(bytes to mime))
         }
     }
     // Скрепка и галерея — общей частью панели (ПЛАН-(СЦ) СЦ24): переписка — первая на ней; одно фото — в редактор фото.
@@ -640,39 +346,15 @@ internal fun Chat(
         Journal.note(LogCode.FILE_STORE, "сохранено как", "вышло" to ok)
         if (!ok) store.said(saved.fileRefused(""))
     }
-    // Файл открытым: из своей папки, иначе у почтальона; срок прошёл — попросили прислать снова
-    // (Решения §6). Не вышло — сказать почему и вернуть `null`.
-    // [again] — что повторить, если не вышло из-за связи: тогда полоса даёт кнопку (заказчик 2026-12-18).
-    suspend fun plainOf(file: io.tima.domain.chat.RichMedia, say: (String) -> Unit, again: (() -> Unit)? = null): ByteArray? {
-        val got = postman?.obtain(file)
-            ?: network.media.download(file.mediaId)?.let { PostmanFiles.Obtained.Got(it) }
-            ?: PostmanFiles.Obtained.Failed
-        return when (got) {
-            is PostmanFiles.Obtained.Got -> io.tima.core.encryption.MediaFiles.open(file.key, got.sealed).also { if (it == null) say(saved.fileGone) }
-            PostmanFiles.Obtained.Asked -> null.also { say(saved.fileAsked) }
-            PostmanFiles.Obtained.Failed -> null.also { if (again != null) store.offerAgain(saved.loadFailed, again) else say(saved.loadFailed) }
-        }
-    }
-    fun saveFromChat(file: io.tima.domain.chat.RichMedia) {
-        scope.launch {
-            plainOf(file, store::said, again = { saveFromChat(file) })?.let { plain -> saver(savedName(file, 0), file.mime, plain) }
-        }
-    }
     // «Сохранить как» группой — в выбранную папку (заказчик 2026-10-22).
     val folderSaver = io.tima.core.media.rememberFolderSaver { count ->
         Journal.note(LogCode.FILE_STORE, "сохранено группой", "файлов" to count)
         store.said(saved.savedFiles(count))
     }
-    /** Файлы и фото сообщений: один — «Сохранить как», несколько — группой в папку. */
-    val saveFiles: (List<io.tima.domain.chat.RichMedia>) -> Unit = { files ->
-        if (files.size == 1) {
-            saveFromChat(files.single())
-        } else if (files.isNotEmpty()) {
-            scope.launch {
-                val items = files.mapIndexedNotNull { i, m -> plainOf(m, store::said)?.let { io.tima.core.media.SavedFile(savedName(m, i + 1), m.mime, it) } }
-                if (items.isNotEmpty()) folderSaver(items)
-            }
-        }
+    // Вложение открытым и «Сохранить как» — объектом (ПЛАН-(РК) РК10): `ChatFiles` в `ChatMediaSheets.kt`. Прежде это были
+    // местные функции, замкнутые на те же значения; сменится любое из них — объект создаётся заново.
+    val chatFiles = remember(postman, network, saved, store, scope, saver, folderSaver) {
+        ChatFiles(postman, network, saved, store, scope, saver, folderSaver)
     }
     // Пересланное сюда фото — уходит, как только переписка готова (у группы — известен её вид:
     // от него круг быстрой отправки).
@@ -683,12 +365,8 @@ internal fun Chat(
         onIncomingTaken()
         Journal.note(LogCode.FILE_SEND, "переслано сюда", "сколько" to items.size)
     }
-    // Выбор нескольких сообщений (заказчик 2026-10-19): что выбрано — строки переписки.
-    var chosenLines by remember(chatId) { mutableStateOf<List<ChatLine>>(emptyList()) }
-    val chooseToggle: (ChatLine) -> Unit = { line ->
-        chosenLines = if (chosenLines.any { it.dedupKey == line.dedupKey }) chosenLines.filterNot { it.dedupKey == line.dedupKey } else chosenLines + line
-    }
-    var chosenDelete by remember { mutableStateOf(false) }
+    // Выбор нескольких сообщений (заказчик 2026-10-19) — свой у каждой переписки: `ChatPicked` в `ChatSheets.kt`.
+    val chatPicked = remember(chatId) { ChatPicked() }
     // Копия целиком (заказчик 2026-10-22): вставленное и подкладка — по этой переписке, как на экране.
     val copyWords = Tima.words.chat
     val copyYou = Tima.words.socium.you
@@ -696,10 +374,7 @@ internal fun Chat(
         val quoteLook = io.tima.feature.chat.chatLooks(state, name ?: copyWords.someone, authorLook, copyWords.someone, copyYou).second
         io.tima.feature.chat.copyText(line, quoteLook, copyWords.copyUnavailable, copyWords.deleted)
     }
-    var chosenForward by remember { mutableStateOf(false) }
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val shareOut = remember { io.tima.core.contacts.platformInvite() }
-    val copiedWord = Tima.words.chat.copied
     // Выбран круг, которого у группы этого вида нет (остался с прежней сборки или от
     // другой группы) — сбросить на первый допустимый, иначе отправка получит 400.
     LaunchedEffect(kind, state.level) {
@@ -709,14 +384,12 @@ internal fun Chat(
     // Быстрая отправка из строки ввода (Решения §9): личная группа — −1, публичная — 2. Выбора
     // над строкой нет; другой уровень ставит редактор.
     LaunchedEffect(kind) { kind?.let { store.circleChosen(it.quickLevel) } }
-    var myColor by remember { mutableStateOf(false) }
     // Листы переписки — подокна в паре меток для сценариев (ПЛАН-(МО)).
-    InnerPopup(PopupCode.CHAT_MENU, chatMenu)
-    InnerPopup(PopupCode.CHAT_FAILED, failed != null)
-    InnerPopup(PopupCode.CHAT_COLOR, myColor)
-    InnerPopup(PopupCode.CHAT_MESSAGE, menuFor != null)
+    InnerPopup(PopupCode.CHAT_MENU, chatSheets.chatMenu)
+    InnerPopup(PopupCode.CHAT_FAILED, chatSheets.failed != null)
+    InnerPopup(PopupCode.CHAT_COLOR, chatSheets.myColor)
+    InnerPopup(PopupCode.CHAT_MESSAGE, chatSheets.menuFor != null)
     InnerPopup(PopupCode.CHAT_EDITOR, state.editorOpen)
-    var myColorTrouble by remember { mutableStateOf<String?>(null) }
     // Отправители, чья личность отменена владельцем (ДУ6, Р30) — из настроек аккаунта.
     // Поток запомнен: `settings.all()` каждый раз новый, и подписка без remember снималась и
     // ставилась заново на каждую перерисовку — раз в секунду, пока открыта переписка
@@ -768,7 +441,7 @@ internal fun Chat(
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(
-        io.tima.feature.chat.LocalChatSelection provides io.tima.feature.chat.ChatSelection(chosenLines.map { it.dedupKey }.toSet(), chooseToggle),
+        io.tima.feature.chat.LocalChatSelection provides io.tima.feature.chat.ChatSelection(chatPicked.chosenLines.map { it.dedupKey }.toSet(), chatPicked.chooseToggle),
     ) {
         ChatScreen(
             onPeek = if (finder != null) store::peek else null,
@@ -818,7 +491,7 @@ internal fun Chat(
             onAuthor = onAuthor,
             onPhrase = store::changedPhrase,
             onMembers = if (group) onMembers else null,
-            onMore = if ((group && onMoveToShelf != null) || (!group && onMoveToBookSection != null)) { { chatMenu = true } } else null,
+            onMore = if ((group && onMoveToShelf != null) || (!group && onMoveToBookSection != null)) { { chatSheets.chatMenu = true } } else null,
             // Круг предлагается только в группе: в личной переписке всё зашифровано и
             // адресовано одному человеку — выбирать нечего.
             circle = if (group) MessageCircle.of(state.level) else null,
@@ -855,12 +528,12 @@ internal fun Chat(
                 // Идёт выбор — нажатие на фото отмечает его сообщение, а не открывает (2026-10-19).
             openPhoto = { photo ->
                 val owner = state.lines.firstOrNull { l -> l.rich?.media?.any { it.mediaId == photo.mediaId } == true }
-                if (chosenLines.isNotEmpty() && owner != null) chooseToggle(owner) else photoOpen = photo
+                if (chatPicked.chosenLines.isNotEmpty() && owner != null) chatPicked.chooseToggle(owner) else chatSheets.photoOpen = photo
             },
             selectPhoto = { photo ->
-                state.lines.firstOrNull { l -> l.rich?.media?.any { it.mediaId == photo.mediaId } == true }?.let(chooseToggle)
+                state.lines.firstOrNull { l -> l.rich?.media?.any { it.mediaId == photo.mediaId } == true }?.let(chatPicked.chooseToggle)
             },
-                saveFile = { file -> saveFromChat(file) },
+                saveFile = { file -> chatFiles.saveFromChat(file) },
                 fetched = { id -> id in fetchedFiles },
                 gone = { id -> id in goneFiles },
                 waitsWifi = { id -> id in wifiFiles },
@@ -870,17 +543,17 @@ internal fun Chat(
                 fileMenu = { file ->
                     // Идёт выбор — нажатие отмечает сообщение с файлом, как у фото.
                     val owner = state.lines.firstOrNull { l -> l.rich?.media?.any { it.mediaId == file.mediaId } == true }
-                    if (chosenLines.isNotEmpty() && owner != null) chooseToggle(owner) else fileFor = file
+                    if (chatPicked.chosenLines.isNotEmpty() && owner != null) chatPicked.chooseToggle(owner) else chatSheets.fileFor = file
                 },
             ),
-            onMenu = { line -> menuFor = line },
-            onSelect = { line -> selectFor = line },
+            onMenu = { line -> chatSheets.menuFor = line },
+            onSelect = { line -> chatSheets.selectFor = line },
             // Показ доступности — только в группе: в личной переписке круга нет.
             onCircles = if (group) store::circlesShown else null,
             // Ветка — только в группе: в личной переписке отвечать некому, кроме одного
             // собеседника, и разговор о реплике совпадает с самой перепиской.
             onThread = if (group) store::threadOpened else null,
-            onFailed = { line -> failed = line },
+            onFailed = { line -> chatSheets.failed = line },
             // Временная группа звонка: «удалится через N ч» под названием (решение 11).
             caption = ttlUntilMs?.let { Tima.words.groupCall.ttl(((it - msNow()) / 3_600_000L).toInt().coerceAtLeast(0)) } ?: peerLine,
             // Полоса «Идёт звонок · Присоединиться» над лентой группы (решение 3а). В личной
@@ -910,655 +583,83 @@ internal fun Chat(
             onInvite = onInvite,
         )
     }
-    if (chosenLines.isNotEmpty()) {
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            io.tima.feature.chat.SelectionBar(
-                count = chosenLines.size,
-                onPick = if (chosenLines.any { it.serverId > 0 }) ({
-                    store.pickedMany(chosenLines)
-                    Journal.note(LogCode.PICKS, "добавить выбранные", "сколько" to chosenLines.size)
-                    chosenLines = emptyList()
-                }) else null,
-                // Копируем сообщения с текстом, сохраняем только файлы и фото (заказчик 2026-10-22).
-                onCopy = chosenLines.filter { filesOf(it).isEmpty() && !it.text.isNullOrBlank() }.takeIf { it.isNotEmpty() }?.let { texts ->
-                    {
-                        val text = texts.sortedBy { it.atMs }.map(fullText).filter(String::isNotBlank).joinToString("\n\n")
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
-                        store.said(copiedWord)
-                        chosenLines = emptyList()
-                    }
-                },
-                onSave = chosenLines.sortedBy { it.atMs }.flatMap(::filesOf).takeIf { it.isNotEmpty() }?.let { files ->
-                    {
-                        saveFiles(files)
-                        chosenLines = emptyList()
-                    }
-                },
-                onForward = if (onForward != null && forwardTargets.isNotEmpty()) ({ chosenForward = true }) else null,
-                onDelete = { chosenDelete = true },
-                onClose = { chosenLines = emptyList() },
-                // «На Стену» — каждое выбранное отдельной записью; чужое личное и неотправленное — мимо.
-                onToWall = wallSave?.let { ws ->
-                    chosenLines.filter { ws.allowed(it) }.takeIf { it.isNotEmpty() }?.let { lines ->
-                        {
-                            scope.launch { ws.save(lines)?.let(store::said) }
-                            chosenLines = emptyList()
-                        }
-                    }
-                },
-            )
-        }
-    }
-    if (chosenDelete) {
-        val cw = Tima.words.chat
-        val own = chosenLines.all { it.outgoing && it.serverId > 0 }
-        io.tima.feature.chat.ChoiceSheet(
-            title = cw.deleteManyTitle(chosenLines.size),
-            items = listOf(io.tima.feature.chat.Choice(cw.menuDeleteForMe)) +
-                if (own) listOf(io.tima.feature.chat.Choice(cw.menuDeleteForAll)) else emptyList(),
-            empty = cw.deleteManyTitle(chosenLines.size),
-            onCancel = { chosenDelete = false },
-            onPick = { i ->
-                chosenDelete = false
-                if (i == 0) store.deleteForMeMany(chosenLines) else store.deleteForAllManyAsked(chosenLines)
-                chosenLines = emptyList()
-            },
-        )
-    }
-    if (chosenForward) {
-        val cw = Tima.words.chat
-        io.tima.feature.chat.ChoiceSheet(
-            title = cw.photoForwardTitle,
-            items = forwardTargets.map { io.tima.feature.chat.Choice(title = it.second) },
-            empty = cw.photoForwardTitle,
-            onCancel = { chosenForward = false },
-            onPick = { i ->
-                val (target, title) = forwardTargets[i]
-                chosenForward = false
-                val lines = chosenLines.sortedBy { it.atMs }
-                chosenLines = emptyList()
-                scope.launch {
-                    // Фото — файлом от почтальона, остальное — знаками или документом редактора.
-                    val items = lines.flatMap { line ->
-                        val rich = line.rich
-                        val photos = rich?.blocks?.filterIsInstance<io.tima.domain.chat.RichBlock.Album>()
-                            ?.flatMap { a -> a.media.mapNotNull { rich.media.getOrNull(it) } }.orEmpty()
-                        if (photos.isNotEmpty()) {
-                            photos.mapNotNull { m -> plainOf(m, store::said)?.let { io.tima.feature.chat.Forwarded.Photo(it, m.mime) } }
-                        } else {
-                            listOfNotNull(store.forwardOf(line))
-                        }
-                    }
-                    if (items.isEmpty()) {
-                        store.said(cw.forwardNothing)
-                    } else {
-                        Journal.note(LogCode.FILE_SEND, "переслать", "сколько" to items.size)
-                        onForward?.invoke(target, title, items)
-                    }
-                }
-            },
-        )
-    }
+    chatPicked.SelectionOverlays(chatSheets, store, chatFiles, fullText, scope, wallSave, forwardTargets, onForward)
 
-    // Подокно неотправленного — ПОСЛЕ экрана переписки: что позже в композиции, то сверху.
-    failed?.let { line ->
-        val waiting = line.display == MessageDisplay.PENDING
-        FailedMessageSheet(
-            text = line.text,
-            reason = line.failReason,
-            onDelete = { store.deleteUnsent(line.dedupKey); failed = null },
-            onReport = onReportFailed?.let { report -> { report(line.failReason, waiting); failed = null } },
-            onClose = { failed = null },
-            waiting = waiting,
-            attempts = line.attempts,
-            // Сколько осталось до следующей попытки; срока нет — очередь возьмётся ближайшим
-            // проходом, и это честнее выдуманных секунд.
-            secondsLeft = if (line.nextAttemptAtMs > 0) {
-                ((line.nextAttemptAtMs - msNow()) / 1000).coerceAtLeast(0).toInt()
-            } else {
-                0
-            },
-            // Повтор — только у отказанного: ждущее очередь повторяет сама.
-            onRetry = if (waiting) null else ({ store.retryDead(line.dedupKey); failed = null }),
-        )
-    }
-    // Меню сообщения — после экрана, как и лист неотправленного: что позже, то сверху.
-    sendDraft?.let { draft ->
-        io.tima.feature.chat.PhotoEditor(
-            source = draft.preview,
-            saveLabel = photoWords.photoSend,
-            onSave = { marks ->
-                sendDraft = null
-                if (marks.isEmpty) {
-                    // Ничего не меняли — уходит исходник обычным путём.
-                    Journal.note(LogCode.FILE_SEND, "одно фото через редактор — без изменений")
-                    store.sendPhotos(listOf(draft.bytes to draft.mime))
-                } else {
-                    store.sendPhotoMade { side -> madePhoto(draft, marks, side, photoMeasurer) }
-                }
-            },
-            onCancel = {
-                sendDraft = null
-                Journal.note(LogCode.FILE_SEND, "одно фото — отправка отменена в редакторе")
-            },
-        )
-    }
-    photoOpen?.let { opened ->
-        // Все фото переписки от старых к новым: «‹», «›» и смахивание вбок листают их (2026-10-18).
-        val photos = remember(state.lines, state.names) {
-            state.lines.asReversed().flatMap { line ->
-                val rich = line.rich ?: return@flatMap emptyList()
-                val from = if (line.outgoing) myName else line.senderId?.let { state.names[it]?.name } ?: name
-                rich.blocks.filterIsInstance<io.tima.domain.chat.RichBlock.Album>()
-                    .flatMap { album -> album.media.mapNotNull { rich.media.getOrNull(it) } }
-                    .map { io.tima.feature.chat.PhotoAt(it, line, from) }
-            }
-        }
-        val start = photos.indexOfFirst { it.media.mediaId == opened.mediaId }.coerceAtLeast(0)
-        val say: (String) -> Unit = { photoNotice = it }
-        io.tima.feature.chat.PhotoViewer(
-            photos = photos.ifEmpty { listOf(io.tima.feature.chat.PhotoAt(opened, ChatLine(dedupKey = "", chatId = chatId, display = MessageDisplay.SENT, text = null, outgoing = false, atMs = 0, localId = 0), null)) },
-            start = start,
-            notice = photoNotice,
-            onClose = { photoOpen = null; photoNotice = null },
-            actions = io.tima.feature.chat.PhotoActions(
-                save = { p, changed ->
-                    scope.launch {
-                        val plain = changed?.let { jpegOf(it) } ?: plainOf(p.media, say)
-                        plain?.let { saver(p.media.name.ifBlank { "photo.jpg" }, if (changed != null) "image/jpeg" else p.media.mime, it) }
-                    }
-                },
-                // Удалить — сообщение, в котором фото пришло; у всех — своё и отправленное.
-                deleteForMe = { p -> photoOpen = null; store.deleteForMe(p.line) },
-                deleteForAll = { p -> photoOpen = null; store.deleteForAllAsked(p.line) },
-                forward = if (onForward != null && forwardTargets.isNotEmpty()) { p, changed -> forwardOf = p to changed } else null,
-                share = { p, changed ->
-                    if (shareImage == null) {
-                        say(photoWords.photoShareNone)
-                    } else {
-                        scope.launch {
-                            val plain = changed?.let { jpegOf(it) } ?: plainOf(p.media, say)
-                            plain?.let { if (!shareImage(it, if (changed != null) "image/jpeg" else p.media.mime)) say(photoWords.photoShareNone) }
-                        }
-                    }
-                },
-                // Поворот и редактор (заказчик 2026-10-22, ПЛАН-(ИФ) ИФ5–ИФ7).
-                load = { p -> plainOf(p.media, say)?.let { io.tima.core.media.decodeImage(it) } },
-                // Листание пропускает фото, которого нет и не будет, и ждущее Wi-Fi (заказчик 2026-10-23).
-                skip = { p -> p.media.mediaId in goneFiles || p.media.mediaId in wifiFiles },
-                refusal = { p ->
-                    when (val no = if (group) PhotoRefusal.Group else photoRefusal(p.line, environment.edit, chatId)) {
-                        null -> null
-                        PhotoRefusal.Group -> photoWords.photoEditGroup
-                        PhotoRefusal.NotMine -> photoWords.photoEditNotMine
-                        PhotoRefusal.NotSent -> photoWords.photoEditNotSent
-                        PhotoRefusal.Limit -> photoWords.photoEditLimit
-                        PhotoRefusal.KeyChanged -> photoWords.photoEditKeyChanged
-                    }
-                },
-                commit = { changed ->
-                    val peer = peerUser ?: myUserId.takeIf { it.isNotEmpty() }
-                    val uploads = SealedUploads({ network.media }) { id, sealed, mime -> postman?.keepSent(id, sealed, photo = mime.startsWith("image/"), voice = mime == io.tima.domain.chat.SendAttachments.VOICE_MIME) }
-                    val rules = io.tima.domain.chat.CachedMediaRules(environment.settings, { network.media.rules() }, ::msNow)
-                    photoEditScope.launch {
-                        for ((p, bmp) in changed) {
-                            val index = p.line.rich?.media?.indexOfFirst { it.mediaId == p.media.mediaId } ?: -1
-                            if (index < 0) continue
-                            val ready = io.tima.core.media.PhotoPrep.fit(bmp, rules.rules().photoSide)
-                            val up = uploads.upload(ready.full, "image/jpeg", chatId, peer)
-                            if (up == null) {
-                                Journal.trouble(LogCode.FILE_SEND, "изменённое фото не загрузилось", "файл" to p.media.mediaId.take(8))
-                                store.said(photoWords.sendFailed)
-                                continue
-                            }
-                            val media = io.tima.domain.chat.OutMedia(up.first, up.second, "image/jpeg", ready.width, ready.height, ready.full.size.toLong())
-                            val result = environment.edit.replaceMedia(chatId, p.line.serverId, index, media)
-                            Journal.note(LogCode.FILE_SEND, "фото изменено — правка", "итог" to result::class.simpleName, "место" to index)
-                            if (result is io.tima.domain.chat.EditResult.Queued) {
-                                // Прежний файл у почтальона больше не нужен (ПЛАН-(ИФ) ИФ-В2).
-                                network.media.drop(p.media.mediaId)
-                                store.said(photoWords.photoEditSent)
-                            } else {
-                                network.media.drop(up.first)
-                                store.said(photoWords.photoEditRefused)
-                            }
-                        }
-                    }
-                },
-            ),
-        )
-    }
-    forwardOf?.let { (p, changed) ->
-        io.tima.feature.chat.ChoiceSheet(
-            title = photoWords.photoForwardTitle,
-            items = forwardTargets.map { io.tima.feature.chat.Choice(title = it.second) },
-            empty = photoWords.photoForwardTitle,
-            onCancel = { forwardOf = null },
-            onPick = { i ->
-                val (target, title) = forwardTargets[i]
-                forwardOf = null
-                scope.launch {
-                    val plain = changed?.let { jpegOf(it) } ?: plainOf(p.media, { photoNotice = it }) ?: return@launch
-                    photoOpen = null
-                    Journal.note(LogCode.FILE_SEND, "переслать", "вид" to "фото", "изменено" to (changed != null))
-                    onForward?.invoke(target, title, listOf(io.tima.feature.chat.Forwarded.Photo(plain, if (changed != null) "image/jpeg" else p.media.mime)))
-                }
-            },
-        )
-    }
-    fileFor?.let { file ->
-        // Меню файла (заказчик 2026-10-20): «Открыть», «Сохранить как», «Поделиться», «Переслать»,
-        // «Удалить у себя» — сообщение, в котором файл. Чего платформа не умеет — пункта нет.
-        val owner = state.lines.firstOrNull { l -> l.rich?.media?.any { it.mediaId == file.mediaId } == true }
-        val named = file.name.ifBlank { "file" }
-        // Программа (apk и подобные) — «Открыть» нет (заказчик 2026-10-24, 2а#): установщик Android считал бы,
-        // что ставит TIMA, а у неё есть разрешение ставить приложения — для своего обновления. «Сохранить
-        // как» и установка из «Файлов» — тогда Android спросит разрешение у «Файлов».
-        val program = io.tima.domain.chat.FileKinds.ofName(named).danger == io.tima.domain.chat.FileKinds.Danger.PROGRAM ||
-            file.mime == "application/vnd.android.package-archive"
-        val items = buildList<Pair<String, () -> Unit>> {
-            fun open() {
-                scope.launch {
-                    val plain = plainOf(file, store::said, ::open) ?: return@launch
-                    val opened = openFile?.invoke(plain, file.mime, named) ?: return@launch
-                    Journal.note(LogCode.FILE_STORE, "открыть", "вышло" to opened)
-                    if (!opened) store.said(photoWords.fileOpenNone)
-                }
-            }
-            if (openFile != null && !program) add(photoWords.fileOpen to { open() })
-            add(photoWords.fileSaveAs to { saveFromChat(file) })
-            fun share() {
-                scope.launch {
-                    val plain = plainOf(file, store::said, ::share) ?: return@launch
-                    if (shareFile?.invoke(plain, file.mime, named) == false) store.said(photoWords.fileOpenNone)
-                }
-            }
-            if (shareFile != null) add(photoWords.menuShare to { share() })
-            if (onForward != null && forwardTargets.isNotEmpty()) add(photoWords.photoForward to { fileForward = file })
-            if (owner != null) add(photoWords.menuDeleteForMe to { store.deleteForMe(owner) })
-        }
-        io.tima.feature.chat.ChoiceSheet(
-            title = file.name.ifBlank { file.mime },
-            items = items.map { (title, _) ->
-                io.tima.feature.chat.Choice(title = title, about = if (program && title == photoWords.fileSaveAs) photoWords.fileProgramOwn else "")
-            },
-            empty = file.name,
-            onCancel = { fileFor = null },
-            onPick = { i ->
-                fileFor = null
-                items[i].second()
-            },
-        )
-    }
-    fileForward?.let { file ->
-        io.tima.feature.chat.ChoiceSheet(
-            title = photoWords.photoForwardTitle,
-            items = forwardTargets.map { io.tima.feature.chat.Choice(title = it.second) },
-            empty = photoWords.photoForwardTitle,
-            onCancel = { fileForward = null },
-            onPick = { i ->
-                val (target, title) = forwardTargets[i]
-                fileForward = null
-                scope.launch {
-                    val plain = plainOf(file, store::said, again = { fileForward = file }) ?: return@launch
-                    Journal.note(LogCode.FILE_SEND, "переслать", "вид" to "файл")
-                    onForward?.invoke(target, title, listOf(io.tima.feature.chat.Forwarded.File(plain, file.mime, file.name.ifBlank { "file" })))
-                }
-            },
-        )
-    }
-    selectFor?.let { line ->
-        // Целиком — со ссылками, вставленным и подкладкой (заказчик 2026-10-22).
-        val text = fullText(line)
-        io.tima.feature.chat.SelectSheet(
-            text = text,
-            onCopyAll = {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
-                store.said(copiedWord)
-                selectFor = null
-            },
-            onClose = { selectFor = null },
-        )
-    }
-    // Редактор поверх переписки (Решения §10). Модель живёт, пока окно открыто: закрыли — документ
-    // ушёл черновиком в store, следующее открытие начнёт историю заново.
-    if (state.editorOpen) {
-        // Правка своего сообщения (ряд, виджет) — документ исходного; иначе собранный черновик.
-        val editingDoc = remember { state.editDoc != null }
-        val cw = Tima.words.chat
-        val editorModel = remember { io.tima.feature.chat.EditorModel(state.editDoc ?: state.composed ?: io.tima.domain.chat.ComposedDoc(), io.tima.core.encryption.TypedOverQuickMarkdown) }
-        val ew = Tima.words.editor
-        // Заголовок пункта, которым подборка или подкладка встаёт в список (2026-10-21).
-        val refItemWord = Tima.words.chat.refItem
-        var editorNotice by remember { mutableStateOf<String?>(null) }
-        var editorChoice by remember { mutableStateOf<String?>(null) }
-        fun put(widget: io.tima.domain.chat.ComposedWidget) = editorModel.insert(io.tima.domain.chat.ComposedItem.Widget(widget))
-        // «Вставка» — общей частью с комментариями (EditorInsert.kt, заказчик 2026-11-30); своё у переписки — ответ,
-        // подборка, подкладка, правка и уровни.
-        val editorUploads = remember { SealedUploads({ network.media }) }
-        val insert = rememberEditorInsert(editorModel, scope, editorUploads) { editorNotice = it }
-        val replyLines = remember(state.lines) { state.lines.filter { !it.outgoing && it.serverId > 0 }.take(30) }
-        val pickList = remember(editorChoice) {
-            if (editorChoice == "picks" || editorChoice == "underlay") environment.picks.list(io.tima.domain.chat.MessagePicks.levelOf(chatId, group, community)) else emptyList()
-        }
-        // Ответ и вставленное в просмотре — как в ленте (заказчик 2026-10-20).
-        io.tima.feature.chat.ChatLooks(state, name ?: "Без имени", authorLook) {
-        io.tima.feature.chat.EditorScreen(
-            model = editorModel,
-            // Правка уходит уровнем исходного — уровень не выбирается.
-            levels = if (editingDoc) emptyList() else kind?.circles?.filter { setSuper != null || it != io.tima.domain.chat.MessageCircle.Everyone } ?: listOf(io.tima.domain.chat.MessageCircle.Secret),
-            title = if (editingDoc) Tima.words.chat.editing else null,
-            defaultLevel = state.level,
-            preview = io.tima.core.encryption.ComposedBodiesOverKodium::preview,
-            problems = io.tima.core.encryption.ComposedBodiesOverKodium::problems,
-            onBack = { doc ->
-                if (editingDoc) {
-                    store.editorEditCancelled()
-                    Journal.note(LogCode.EDITOR, "правка отменена")
-                } else {
-                    store.editorBack(doc)
-                    Journal.note(LogCode.EDITOR, "закрыт", "рядов" to doc.rows)
-                }
-            },
-            onDraft = store::editorDraft,
-            onSend = send@{ doc ->
-                if (editingDoc) {
-                    when (val r = store.editorEditSend(doc)) {
-                        io.tima.domain.chat.EditResult.Structure -> editorNotice = cw.editStructure
-                        io.tima.domain.chat.EditResult.Empty -> editorNotice = cw.editImpossible
-                        is io.tima.domain.chat.EditResult.TooLarge -> editorNotice = cw.editImpossible
-                        is io.tima.domain.chat.EditResult.Queued -> Journal.note(LogCode.EDITOR, "правка отправлена", "рядов" to doc.rows)
-                        null -> Unit
-                        else -> Journal.note(LogCode.EDITOR, "правка", "исход" to r::class.simpleName.orEmpty())
-                    }
-                    return@send
-                }
-                scope.launch {
-                    // Метки без своего видео не уходят, картинки в ячейках — под ширину ячейки (EditorInsert.fit).
-                    val fitted = insert.fit(doc)
-                    when (val result = store.sendComposed(fitted)) {
-                        is io.tima.domain.chat.ComposedResult.Queued, is io.tima.domain.chat.ComposedResult.ContinuationFirst ->
-                            Journal.note(LogCode.EDITOR, "отправлено", *composedFacts(fitted), "продолжение" to (result is io.tima.domain.chat.ComposedResult.ContinuationFirst))
-                        is io.tima.domain.chat.ComposedResult.Invalid ->
-                            Journal.trouble(LogCode.EDITOR_REFUSED, "не отправлено", "правила" to result.problems.size, *composedFacts(fitted))
-                        is io.tima.domain.chat.ComposedResult.TableTooWide ->
-                            Journal.trouble(LogCode.EDITOR_REFUSED, "не отправлено", "таблица" to "больше ${result.maxColumns} столбцов")
-                        else -> Unit
-                    }
-                }
-            },
-            notice = editorNotice,
-            desktop = desktop,
-            // Перетащили файлы (ПК): картинка — в сообщение; прочее — отдельным сообщением вне пузыря (Решения §2).
-            onFiles = { files ->
-                for (f in files) {
-                    when {
-                        f.mime.startsWith("image/") -> insert.insertPicture(io.tima.core.media.PickedImage(f.bytes, f.mime))
-                        group -> editorNotice = ew.filesByLink
-                        else -> { store.sendFile(f.bytes, f.mime, f.name); editorNotice = ew.fileSentApart(f.name) }
-                    }
-                }
-            },
-            // Раздел «Вставка» (Решения §10.4): виджет встаёт после куска, где курсор.
-            onButton = { key ->
-                editorNotice = null
-                when (key) {
-                    "reply", "picks", "underlay" -> { editorChoice = key; true }
-                    else -> insert.onButton(key)
-                }
-            },
-        )
-        }
-        EditorInsertSheets(insert, editorModel, environment, scope) { editorNotice = it }
-        when (editorChoice) {
-            "reply" -> io.tima.feature.chat.ChoiceSheet(
-                place = io.tima.core.ui.TextPlace.MESSAGES,
-                title = ew.replyTitle,
-                items = replyLines.map { line ->
-                    io.tima.feature.chat.Choice(
-                        title = line.senderId?.let { state.names[it]?.name } ?: name.orEmpty(),
-                        about = line.text.orEmpty(),
-                    )
-                },
-                empty = ew.replyEmpty,
-                onCancel = { editorChoice = null },
-                onPick = { i ->
-                    val line = replyLines[i]
-                    editorChoice = null
-                    put(
-                        io.tima.domain.chat.ComposedWidget.Reply(
-                            io.tima.domain.chat.ReplyTarget(if (group) "group" else "personal", chatId, line.serverId, line.senderId ?: peerUser.orEmpty()),
-                        ),
-                    )
-                },
-            )
-            // Подкладка (Решения §11.3): из подборки — ссылкой; в группе — ещё и новое продолжение своего уровня.
-            // Подкладка (ADR-0050 §1): несколько сообщений целиком в конец, вне пузыря; «Списком» — список
-            // подборок по строке; в группе — ещё и новое продолжение своего уровня.
-            "underlay" -> io.tima.feature.chat.ManyChoiceSheet(
-                place = io.tima.core.ui.TextPlace.MESSAGES,
-                title = ew.button("underlay"),
-                items = pickList.map { pick ->
-                    val here = if (pick.chatId == chatId) state.lines.firstOrNull { it.serverId == pick.serverId } else null
-                    io.tima.feature.chat.Choice(title = here?.text ?: ew.pickElsewhere(pick.serverId))
-                },
-                empty = ew.picksEmpty,
-                max = io.tima.domain.chat.MessagePicks.UNDERLAY_MAX,
-                maxList = io.tima.domain.chat.MessagePicks.MAX,
-                asList = ew.asList,
-                insert = ew.insertPicked,
-                picked = ew::pickedOf,
-                head = if (group) io.tima.feature.chat.Choice(ew.underlayNew, ew.underlayNewAbout) else null,
-                onHead = {
-                    editorChoice = null
-                    // Закрытая часть — уровнем выше открытого: по умолчанию «по разрешению» (3).
-                    val levels = kind?.circles?.filter { setSuper != null || it != io.tima.domain.chat.MessageCircle.Everyone }?.map { it.level }.orEmpty()
-                    editorModel.addContinuation(if (3 in levels) 3 else levels.maxOrNull() ?: 2)
-                },
-                onCancel = { editorChoice = null },
-                onPick = { indices, asList ->
-                    editorChoice = null
-                    val picked = indices.map { pickList[it] }
-                    fun refKind(pick: io.tima.domain.chat.Pick) = if (pick.chatId == chatId && !group) "personal" else "group"
-                    // Несколько сообщений — по одной строке у каждого; одно — целиком (заказчик 2026-10-20).
-                    val lines = if (picked.size > 1) 1 else 0
-                    if (asList) {
-                        // «Списком» (заказчик 2026-10-20): пункт на сообщение без заголовка — получатель
-                        // покажет имя владельца или «Сообщение»; под ним сообщение. Подкладку в пункт
-                        // разметка не кладёт (MarkupRules, ADR-0050) — пока в пункте подборка.
-                        val items = picked.map { pick ->
-                            io.tima.domain.chat.ComposedListItem(
-                                1, refItemWord,
-                                widgets = listOf(io.tima.domain.chat.ComposedWidget.Quoted(refKind(pick), pick.chatId, pick.serverId, author = false, lines = maxOf(lines, 1))),
-                            )
-                        }
-                        editorModel.insert(io.tima.domain.chat.ComposedItem.ItemList(items))
-                    } else {
-                        // На строку курсора, как любой виджет (заказчик 2026-10-21); несколько — друг под другом.
-                        for (pick in picked) {
-                            editorModel.insert(
-                                io.tima.domain.chat.ComposedItem.Widget(io.tima.domain.chat.ComposedWidget.Underlay(refKind(pick), pick.chatId, pick.serverId, lines = lines)),
-                            )
-                        }
-                    }
-                    Journal.note(LogCode.PICKS, "подкладка", "сообщений" to picked.size, "списком" to asList)
-                },
-            )
-            // Подборка — одно или несколько сообщений (заказчик 2026-10-21: «вернуть возможность вставлять
-            // несколько Подборок»); несколько встают списком — пункт «Сообщение», под ним подборка.
-            "picks" -> io.tima.feature.chat.ManyChoiceSheet(
-                place = io.tima.core.ui.TextPlace.MESSAGES,
-                title = ew.picksTitle,
-                items = pickList.map { pick ->
-                    val here = if (pick.chatId == chatId) state.lines.firstOrNull { it.serverId == pick.serverId } else null
-                    io.tima.feature.chat.Choice(title = here?.text ?: ew.pickElsewhere(pick.serverId))
-                },
-                empty = ew.picksEmpty,
-                max = io.tima.domain.chat.MessagePicks.MAX,
-                maxList = io.tima.domain.chat.MessagePicks.MAX,
-                asList = "",
-                insert = ew.insertPicked,
-                picked = ew::pickedOf,
-                onCancel = { editorChoice = null },
-                onPick = { indices, _ ->
-                    editorChoice = null
-                    // Вид ссылки — по переписке, где сообщение лежит: своя группа — `group`, иначе личная.
-                    fun quotedOf(pick: io.tima.domain.chat.Pick): io.tima.domain.chat.ComposedWidget.Quoted {
-                        val kind = if (pick.chatId == chatId && group) "group" else if (pick.chatId == chatId) "personal" else "group"
-                        return io.tima.domain.chat.ComposedWidget.Quoted(kind, pick.chatId, pick.serverId)
-                    }
-                    val picked = indices.map { pickList[it] }
-                    if (picked.size == 1) {
-                        put(quotedOf(picked.single()))
-                    } else {
-                        val items = picked.map { pick ->
-                            io.tima.domain.chat.ComposedListItem(1, refItemWord, widgets = listOf(quotedOf(pick).copy(author = false, lines = 1)))
-                        }
-                        editorModel.insert(io.tima.domain.chat.ComposedItem.ItemList(items))
-                    }
-                    Journal.note(LogCode.PICKS, "вставлено", "сообщений" to picked.size, "уровень" to io.tima.domain.chat.MessagePicks.levelOf(chatId, group, community).substringBefore(':'), "в подборке" to pickList.size)
-                },
-            )
-        }
-    }
+    chatSheets.FailedOverlay(store, onReportFailed)
+    chatSheets.SendDraftOverlay(store, photoMeasurer)
+    chatSheets.PhotoOverlays(
+        state,
+        store,
+        chatFiles,
+        environment,
+        network,
+        postman,
+        chatId,
+        name,
+        scope,
+        myUserId,
+        myName,
+        forwardTargets,
+        onForward,
+        group,
+        peerUser,
+        goneFiles,
+        wifiFiles,
+        shareImage,
+        saver,
+    )
+    chatSheets.FileOverlays(state, store, chatFiles, scope, forwardTargets, onForward, shareFile, openFile)
+    chatSheets.SelectOverlay(store, fullText)
+    ChatEditorOverlay(
+        state,
+        store,
+        environment,
+        network,
+        desktop,
+        chatId,
+        name,
+        scope,
+        authorLook,
+        kind,
+        community,
+        setSuper,
+        group,
+        peerUser,
+    )
     PanelAttachDialogs(panelAttach, store, environment, remember { SealedUploads({ network.media }) }, scope)
-    state.peek?.let { found ->
-        val other = (found as? io.tima.domain.chat.FoundMessage.Found)?.line?.chatId?.takeIf { it != chatId }
-        io.tima.feature.chat.PeekSheet(
-            found = found,
-            onClose = store::peekClosed,
-            onOpenChat = if (other != null && onOpenChat != null) { { store.peekClosed(); onOpenChat(other) } } else null,
-            author = (found as? io.tima.domain.chat.FoundMessage.Found)?.line?.senderId?.let { state.names[it]?.line(authorLook) },
-        )
-    }
-    menuFor?.let { line ->
-        val text = line.text
-        val close = { menuFor = null }
-        MessageMenuSheet(
-            text = text?.take(160),
-            own = line.outgoing,
-            onClose = close,
-            // Ответ — блок первым в разметке тела: ссылка зашифрована вместе с текстом.
-            onReply = { store.replyStarted(line); close() },
-            onEdit = if (line.edits < io.tima.domain.chat.EditMessage.MAX_EDITS) {
-                { store.editStarted(line); close() }
-            } else {
-                null
-            },
-            onDeleteForMe = { store.deleteForMe(line); close() },
-            onDeleteForAll = { store.deleteForAllAsked(line); close() },
-            // Наружу — текст без знаков (Решения §11.5). Нечем поделиться (ПК) — копия в буфер.
-            onShare = text?.let { t ->
-                {
-                    if (!shareOut.share(t)) {
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(t))
-                        store.said(copiedWord)
-                    }
-                    close()
-                }
-            },
-            // «Скопировать текст» — окно: выделить часть или скопировать всё (заказчик 2026-10-19:
-            // прежнее долгое нажатие переехало сюда).
-            // У файлов и фото — «Сохранить как» вместо «Скопировать текст» (заказчик 2026-10-22).
-            onCopy = text?.takeIf { filesOf(line).isEmpty() }?.let { { selectFor = line; close() } },
-            onSave = filesOf(line).takeIf { it.isNotEmpty() }?.let { files -> { saveFiles(files); close() } },
-            onPick = {
-                store.picked(line)
-                Journal.note(LogCode.PICKS, "добавить", "уровень" to io.tima.domain.chat.MessagePicks.levelOf(chatId, group, community).substringBefore(':'))
-                close()
-            },
-            onSaveToWall = wallSave?.takeIf { it.allowed(line) }?.let { ws -> { scope.launch { ws.save(listOf(line))?.let(store::said) }; close() } },
-            saveToWallNote = wallSave?.note,
-            saveToWallDanger = wallSave?.copy == true,
-            // Закрепить и открепить (ПЛАН-(ЗО) ЗО3): у кого право и у отправленного.
-            // Закреплённые группой (ПЛАН-(СЦ) СЦ12): «Открепить» убирает только это сообщение; «Закрепить», когда уже
-            // закреплено, — окно выбора «Добавить · Заменить · Удалить все · Удалить часть · Отмена».
-            onPin = if (pins != null && state.pinMay && line.serverId > 0) {
-                {
-                    val already = line.serverId in state.pinnedIds || state.pinned == line.serverId
-                    when {
-                        already -> store.pinRemove(listOf(line.serverId))
-                        state.pinnedIds.isEmpty() && state.pinned == 0L -> store.pin(line)
-                        else -> pinChoice = line
-                    }
-                    close()
-                }
-            } else {
-                null
-            },
-            pinned = state.pinned == line.serverId || line.serverId in state.pinnedIds,
-        )
-    }
-    pinChoice?.let { line ->
-        io.tima.feature.chat.PinChoice(
-            full = state.pinnedIds.size >= io.tima.domain.chat.PinBoard.MAX,
-            onAdd = { store.pinAdd(line, replace = false); pinChoice = null },
-            onReplace = { store.pinAdd(line, replace = true); pinChoice = null },
-            onClear = { store.unpin(); pinChoice = null },
-            onSome = { pinChoice = null; pinsChoosing = true },
-            onCancel = { pinChoice = null },
-        )
-    }
-    if (pinsChoosing && state.pinnedIds.isNotEmpty()) {
-        io.tima.feature.chat.PinsSheet(
-            title = state.pinTitle,
-            items = state.pinnedIds.map { id -> id to state.lines.firstOrNull { it.serverId == id }?.takeUnless { it.deleted }?.text },
-            may = state.pinMay,
-            onOpen = { pinsChoosing = false },
-            onRemove = { ids -> store.pinRemove(ids); pinsChoosing = false },
-            onClear = { store.unpin(); pinsChoosing = false },
-            onRename = store::pinRename,
-            onClose = { pinsChoosing = false },
-            startChoosing = true,
-        )
-    }
-    if (chatMenu && group && onMoveToShelf != null) {
-        ChatMenuSheet(
-            sections = shelves,
-            currentSection = currentShelf,
-            onMoveTo = { sectionId -> onMoveToShelf(chatId, sectionId) },
-            onClose = { chatMenu = false },
-            // «Доступность» и «Участники» переехали на страницу сущности (ПЛАН-(СЦ) §1.6, 4; §1.7, 2).
-            circlesShown = null,
-            onCircles = null,
-            onMembers = null,
-            group = true,
-            onMyColor = if (onMyColor != null) { { myColor = true } } else null,
-            onGroupCall = onGroupCall,
-            notifyOff = liveStates?.let { "group:$chatId" in mutedNow },
-            onNotifyOff = liveStates?.let { l -> { off: Boolean -> l.mute("group", chatId, off) } },
-        )
-    }
-    if (myColor && group && onMyColor != null) {
-        // Занятые — буквой того, кто взял; свой номер в занятые не идёт.
-        MyColorSheet(
-            mine = hues[myUserId],
-            taken = hues.filterKeys { it != myUserId }.entries.associate { (who, hue) ->
-                hue to (state.names[who]?.letter() ?: "•")
-            },
-            members = maxOf(state.names.size + 1, hues.size),
-            author = myName,
-            letter = myName.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "+",
-            onPick = { hue -> onMyColor(chatId, hue) { myColorTrouble = it } },
-            onReset = { onMyColor(chatId, null) { myColorTrouble = it } },
-            onClose = { myColor = false; myColorTrouble = null },
-            trouble = myColorTrouble,
-        )
-    }
-    // Личная переписка: тот же лист, набор — разделы книги, без доступности и участников.
-    if (chatMenu && !group && onMoveToBookSection != null) {
-        ChatMenuSheet(
-            sections = bookSections,
-            currentSection = currentBookSection,
-            onMoveTo = { sectionId -> onMoveToBookSection(chatId, sectionId) },
-            onClose = { chatMenu = false },
-            onVideoCall = onVideoCall,
-            onGroupCall = onGroupCall,
-            group = false,
-            notifyOff = liveStates?.let { "chat:$chatId" in mutedNow },
-            onNotifyOff = liveStates?.let { l -> { off: Boolean -> l.mute("chat", chatId, off) } },
-        )
-    }
+    ChatPeekOverlay(state, store, chatId, authorLook, onOpenChat)
+    chatSheets.MessageMenuOverlay(
+        state,
+        store,
+        chatFiles,
+        chatId,
+        scope,
+        community,
+        wallSave,
+        pins,
+        group,
+        shareOut,
+    )
+    chatSheets.PinOverlays(state, store)
+    chatSheets.ChatMenuOverlays(
+        state,
+        liveStates,
+        chatId,
+        shelves,
+        onMoveToShelf,
+        currentShelf,
+        hues,
+        myUserId,
+        myName,
+        onMyColor,
+        onVideoCall,
+        bookSections,
+        currentBookSection,
+        onMoveToBookSection,
+        onGroupCall,
+        group,
+        mutedNow,
+    )
 }
 
 /**
