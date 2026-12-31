@@ -1191,15 +1191,8 @@ private fun App(
     // вид от языка приложения.
     // Номер — тот, которым окна зовёт заказчик: окно 0 — звонок, окно 6 — стенд.
     LaunchedEffect(window) { Journal.note(LogCode.WINDOW_OPEN, window.name, "номер" to window.ordinal) }
-    var windowSwitcher by remember { mutableStateOf(false) }
-    // Панель «Переключение окон» — подокно без своего `Where`, и без этой строки её в
-    // журнале не было вовсе.
-    LaunchedEffect(windowSwitcher) { if (windowSwitcher) Journal.note(LogCode.SCREEN_OPEN, "switcher") }
-    // Куда уходим, если очередь непуста. null — вопрос не задан: отдельного флага
-    // «спрашиваем» не заводим, чтобы «спрашиваем, но некуда» не стало возможным.
-    var leavingTo by remember { mutableStateOf<String?>(null) }
-    // «Закрыть приложение» сначала спрашивает: закрыть или выйти (заказчик 2026-09-30, 3а).
-    var closeAsked by remember { mutableStateOf(false) }
+    // Аккаунты — держателем (ПЛАН-(РК) РК2): `AccountsDesk.kt`.
+    val accountsDesk = rememberAccountsDesk(core)
     // Подокно «Вид» вкладки «Контакты»: настроек три группы и они независимы, перебор
     // по кругу не дал бы угадать следующее состояние.
     var bookView by remember { mutableStateOf(false) }
@@ -1263,8 +1256,8 @@ private fun App(
             val top = navigator.where
             when {
                 SystemBack.inner?.invoke() == true -> true
-                windowSwitcher -> {
-                    windowSwitcher = false
+                accountsDesk.windowSwitcher -> {
+                    accountsDesk.windowSwitcher = false
                     true
                 }
                 // Пункт настроек — назад в их список, как кнопкой в шапке пункта: настройки — одно звено цепочки.
@@ -1366,61 +1359,7 @@ private fun App(
     }
     val contactsState by contacts.state.collectAsState()
     val invite = remember { platformInvite() }
-    val profile = remember {
-        // Номер сюда не приходит: в сессии его нет (userId, deviceId, токен), а
-        // сервер отдаёт телефон только собеседникам по переписке. Строка номера в
-        // профиле поэтому пуста — до тех пор, пока номер не начнёт храниться рядом
-        // с сессией. Числится в ПЛАН-(Д)-КОНТАКТОВ.md, Д8.
-        ProfileStore(profile = network.profile, phone = "", scope = scope, media = network.media)
-    }
-    val profileState by profile.state.collectAsState()
-    // Карточка аккаунта — свежая, когда профиль пришёл или изменился (2026-10-07): по ней подписан
-    // аккаунт на замке, на входе и в панели переходов, и устаревшее имя там видно сразу. Пустой
-    // профиль (ещё не загружен) карточку не затирает.
-    LaunchedEffect(profileState.loadedName, profileState.savedNickname, profileState.phone) {
-        if (profileState.loadedName.isNotBlank() || profileState.savedNickname.isNotBlank() || profileState.phone.isNotBlank()) {
-            onCard(profileState.loadedName, profileState.phone, profileState.savedNickname)
-        }
-    }
-    // Кто я — с сервера, один раз на сборку корня. Телефон отсюда уходит и в шапку
-    // переключения окон: сессия его не хранит (0050).
-    LaunchedEffect(profile) { profile.refresh() }
-
-    // Виртуальный аккаунт: ник проверяется тем же профилем, что и свой, а создание
-    // заверяется фразой владельца — кода из SMS у аккаунта без телефона не будет.
-    val newVirtual = remember {
-        NewVirtualStore(
-            create = CreateVirtual(
-                api = network.virtuals,
-                keys = DeviceKeyFactoryOverKodium,
-                identities = AccountIdentitiesOverKodium,
-                signer = IdentitySignerOverKodium,
-                platform = platform.server,
-            ),
-            profile = network.profile,
-            scope = scope,
-        )
-    }
-    val newVirtualState by newVirtual.state.collectAsState()
-
-    // Свои виртуальные аккаунты и передача: оба про распоряжение аккаунтом, оба живут
-    // столько же, сколько окно.
-    val virtuals = remember { VirtualsStore(network.virtuals, scope) }
-    val virtualsState by virtuals.state.collectAsState()
-    val transfer = remember {
-        TransferStore(
-            transfer = TransferVirtual(
-                api = network.transfers,
-                keys = DeviceKeyFactoryOverKodium,
-                prover = TransferProverOverKodium,
-                platform = platform.server,
-            ),
-            payloadOf = TransferQr::payload,
-            parse = TransferQr::parse,
-            scope = scope,
-        )
-    }
-    val transferState by transfer.state.collectAsState()
+    accountsDesk.Effects(onCard)
 
     // Контакты: своя книга — прочитанное с телефона плюс заведённое руками (Д2…Д5).
     // Поток из базы: прочитанное и итог сверки появляются сами, без опроса.
@@ -2790,154 +2729,22 @@ private fun App(
         return
     }
 
-    if (closeAsked && onExit != null) {
-        CloseQuestionSheet(
-            onClose = {
-                closeAsked = false
-                onExit()
-            },
-            onLeave = onLeave?.let { leave ->
-                {
-                    closeAsked = false
-                    windowSwitcher = false
-                    leave()
-                }
-            },
-            onCancel = { closeAsked = false },
-        )
-        ScreenMarks(place, PopupCode.CLOSE_QUESTION)
-        return
-    }
+    if (accountsDesk.CloseQuestionScreen(onExit, onLeave, place)) return
 
-    // Уход из аккаунта с непустой очередью — вопрос, а не сообщение (Д11). Оба ответа
-    // законны: молча уйти значит соврать про «отправляется», молча ждать — задержать
-    // того, кто спешит.
-    val leaving = leavingTo
-    if (leaving != null) {
-        AccountLeavingSheet(
-            howMany = unsent[session.userId] ?: 0,
-            // «Подождать» ничего не запускает: отправка и так идёт, пока мы в аккаунте.
-            // Обещать здесь «сейчас дошлём» значило бы обещать сеть.
-            onWait = { leavingTo = null },
-            onLeaveNow = {
-                leavingTo = null
-                windowSwitcher = false
-                onSwitchAccount(leaving)
-            },
-            onClose = { leavingTo = null },
-        )
-        ScreenMarks(place, PopupCode.ACCOUNT_LEAVING)
-        return
-    }
+    if (accountsDesk.LeavingScreen(unsent, onSwitchAccount, place)) return
 
     // Порог совместимости: сервер с этой сборкой больше не работает — дальше не рисуем.
     if (updateDesk.UpdateGateScreen(place)) return
 
     // Очередь событий: её состояние создаётся здесь, ниже порога обновления, — как и раньше.
     val eventsDesk = rememberEventsDesk(updateDesk, trustDesk)
-    if (eventsDesk.EventsScreen(callHost, windowSwitcher, place)) return
+    if (eventsDesk.EventsScreen(callHost, accountsDesk.windowSwitcher, place)) return
 
-    // Полученное у других аккаунтов — спрашивается при открытии панели (заказчик 2026-10-07): у
-    // каждого свой вход, и сообщения им сейчас не приходят — число знает только сервер.
-    var accountNews by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    LaunchedEffect(windowSwitcher) {
-        if (!windowSwitcher) return@LaunchedEffect
-        accounts.filter { it.userId != session.userId }.forEach { other ->
-            launch {
-                val n = runCatching { newsOf(other.userId) }.getOrNull() ?: return@launch
-                accountNews = accountNews + (other.userId to n)
-            }
-        }
-    }
-
-    if (windowSwitcher) {
-        // Подпись аккаунта — одна на всё приложение (2026-10-07): имя, @ник, служебное имя. У
-        // текущего — из профиля: он свежее карточки.
-        val accountTitles = accounts.map { account ->
-            val card = cardOf(account.userId)
-            account.userId to if (account.userId == session.userId) {
-                io.tima.domain.account.AccountTitle.of(profileState.loadedName, profileState.savedNickname, account.userId)
-            } else {
-                io.tima.domain.account.AccountTitle.of(card?.name.orEmpty(), card?.nickname?.ifBlank { null } ?: account.nickname, account.userId)
-            }
-        }
-        WindowSwitchingScreen(
-            current = window,
-            inCall = callHost.active,
-            // Звонок первой строкой панели: окно 0 её не замещает, и без этой строки
-            // входящий, пришедший при открытой панели, было нечем принять.
-            onCall = if (callHost.active) {
-                {
-                    navigator.toCall()
-                    windowSwitcher = false
-                }
-            } else {
-                null
-            },
-            callRinging = callHost.incoming && callHost.state.stage != CallStage.Connected &&
-                callHost.state.stage != CallStage.Ended,
-            callPeer = callHost.peer,
-            bench = benchState.on,
-            // Имя, ник и телефон — из профиля (0050). До этого здесь стояли заглушки:
-            // userId вместо имени и «@» с восемью знаками id вместо ника.
-            name = profileState.name.ifBlank { Tima.words.chat.nameless },
-            alias = profileState.savedNickname.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "",
-            phone = profileState.phone,
-            avatar = remember(profileState.avatarBytes) { profileState.avatarBytes?.let(::decodeImage) },
-            counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
-            onSelect = { selected ->
-                goToWindow(selected, Via.Switcher)
-                windowSwitcher = false
-            },
-            onSettings = {
-                where = Where.Settings()
-                windowSwitcher = false
-            },
-            // Значок и своё имя в шапке — на свою страницу «Я»; правка профиля — с неё.
-            onProfile = {
-                where = Where.SelfPage
-                windowSwitcher = false
-            },
-            // Аккаунты — здесь же: это единственное место, где человек видит, от чьего
-            // лица он в приложении, и менять это надо там же, где смотрят.
-            accounts = accountTitles,
-            // Потерянный вход (2026-11-20) — бледно и «вход потерян»; такие не опрашиваются.
-            lost = remember(windowSwitcher, accountNews) { accounts.map { it.userId }.filter { lostOf(it) }.toSet() },
-            currentAccount = session.userId,
-            unsent = unsent,
-            // У текущего — непрочитанное окон: оно уже посчитано для чисел на окнах выше.
-            news = accountNews + (session.userId to windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount).values.sum()),
-            onAccount = { userId ->
-                if ((unsent[session.userId] ?: 0) > 0) {
-                    leavingTo = userId
-                } else {
-                    windowSwitcher = false
-                    onSwitchAccount(userId)
-                }
-            },
-            // Виртуальный не заводит виртуальных — сервер это отвергает (Д10), и
-            // предлагать здесь то, что не сработает, нельзя.
-            // «Выйти» — сразу, «Закрыть приложение» — через вопрос (заказчик 2026-09-30).
-            onLeave = onLeave?.let { leave ->
-                {
-                    windowSwitcher = false
-                    leave()
-                }
-            },
-            onExit = onExit?.let { { closeAsked = true } },
-            onNewAccount = if (accounts.none { it.userId == session.userId && it.virtual }) {
-                {
-                    windowSwitcher = false
-                    where = Where.NewVirtual
-                }
-            } else {
-                null
-            },
-            onClose = { windowSwitcher = false },
+    if (accountsDesk.SwitcherScreen(
+            accounts, newsOf, cardOf, lostOf, unsent, onSwitchAccount, onLeave, onExit,
+            callHost, benchState, noticeCounts, pageNow, friendsState, goToWindow, place,
         )
-        ScreenMarks(place, PopupCode.SWITCHER)
-        return
-    }
+    ) return
 
     // Ширины полос, выставленные мышью (заказчик 2026-09-27), — в настройках устройства:
     // у другого ПК свой экран, синхронизировать тут нечего.
@@ -3422,7 +3229,7 @@ private fun App(
                 onSettings = toSettings,
                 inCall = callHost.active,
                 bench = benchState.on,
-                onExit = onExit?.let { { closeAsked = true } },
+                onExit = onExit?.let { { accountsDesk.closeAsked = true } },
             )
         },
         column = {
@@ -3704,7 +3511,7 @@ private fun App(
                         newContact = true
                     },
                     onSettings = toSettings,
-                    onSwitchWindows = { windowSwitcher = true },
+                    onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onNeighbourWindow = switchWindow,
                     onView = { bookView = true },
                     onToggleSection = book::openedSection,
@@ -3826,7 +3633,7 @@ private fun App(
                         searchFound = hits
                     }
                     SocialWindow(
-                        onSwitchWindows = { windowSwitcher = true },
+                        onSwitchWindows = { accountsDesk.windowSwitcher = true },
                         onSearch = {
                             socialSearching = !socialSearching
                             if (socialSearching) socialTab = io.tima.feature.shell.WindowTab.Catalogue else searchQuery = ""
@@ -3969,7 +3776,7 @@ private fun App(
                 }
 
                 Window.Media -> MediaWindow(
-                    onSwitchWindows = { windowSwitcher = true },
+                    onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onSearch = {},
                     onSettings = toSettings,
                     onNeighbourWindow = switchWindow,
@@ -4029,7 +3836,7 @@ private fun App(
                             },
                         )
                     },
-                    onSwitchWindows = { windowSwitcher = true },
+                    onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onSearch = {},
                     onSettings = toSettings,
                     onNeighbourWindow = switchWindow,
@@ -4113,7 +3920,7 @@ private fun App(
                 }
 
                 Window.Page -> PageWindow(
-                    onSwitchWindows = { windowSwitcher = true },
+                    onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onSearch = {},
                     onSettings = toSettings,
                     onNeighbourWindow = switchWindow,
@@ -4336,21 +4143,21 @@ private fun App(
                         // экране: «передаю» и «принимаю» — разные намерения, и путать их
                         // здесь дороже всего.
                         val virtualId = current.virtualUserId
-                        if (virtualId != null) transfer.giveCode(virtualId) else transfer.takingSide(current.brought)
+                        if (virtualId != null) accountsDesk.transfer.giveCode(virtualId) else accountsDesk.transfer.takingSide(current.brought)
                     }
                     TransferScreen(
-                        state = transferState,
-                        onGiveCode = { current.virtualUserId?.let(transfer::giveCode) },
-                        onCancel = { transfer.cancel() },
-                        onCode = transfer::changedCode,
-                        onPhrase = transfer::changedPhrase,
-                        onTake = transfer::take,
+                        state = accountsDesk.transferState,
+                        onGiveCode = { current.virtualUserId?.let(accountsDesk.transfer::giveCode) },
+                        onCancel = { accountsDesk.transfer.cancel() },
+                        onCode = accountsDesk.transfer::changedCode,
+                        onPhrase = accountsDesk.transfer::changedPhrase,
+                        onTake = accountsDesk.transfer::take,
                         // «Назад» — закрыть звено, а не открыть родителя по имени (беда 2026-11-18: из подокна,
                         // открытого не из родителя, такой «назад» уводил вперёд и замыкал круг).
                         onBack = { where = Where.Nothing },
                         onDone = {
                             where = Where.Nothing
-                            transferState.taken?.let(onTransferTaken)
+                            accountsDesk.transferState.taken?.let(onTransferTaken)
                         },
                     )
                 }
@@ -5914,26 +5721,26 @@ private fun App(
             Where.NewVirtual -> {
                 {
                     NewVirtualScreen(
-                        state = newVirtualState,
-                        onNickname = newVirtual::changedNickname,
-                        onNext = newVirtual::toPhrase,
-                        onPhrase = newVirtual::changedPhrase,
-                        onConfirm = newVirtual::confirm,
+                        state = accountsDesk.newVirtualState,
+                        onNickname = accountsDesk.newVirtual::changedNickname,
+                        onNext = accountsDesk.newVirtual::toPhrase,
+                        onPhrase = accountsDesk.newVirtual::changedPhrase,
+                        onConfirm = accountsDesk.newVirtual::confirm,
                         onBack = {
                             // «Назад» с первого шага закрывает экран, со второго —
                             // возвращает к нику. Решает это магазин: он знает, какой
                             // шаг открыт, а навигация — нет.
-                            if (newVirtualState.step == NewVirtualStep.Nickname) {
+                            if (accountsDesk.newVirtualState.step == NewVirtualStep.Nickname) {
                                 where = Where.Nothing
                             } else {
-                                newVirtual.back()
+                                accountsDesk.newVirtual.back()
                             }
                         },
                         onDone = {
                             // Слова записаны. Дальше вход в заведённый аккаунт: список и
                             // секреты — уровнем выше, здесь только сказать, что готово.
                             where = Where.Nothing
-                            newVirtualState.created?.let(onVirtualCreated)
+                            accountsDesk.newVirtualState.created?.let(onVirtualCreated)
                         },
                     )
                 }
@@ -5942,10 +5749,10 @@ private fun App(
             Where.SelfPage -> {
                 {
                     SelfPageScreen(
-                        state = profileState,
+                        state = accountsDesk.profileState,
                         onBack = { where = Where.Nothing },
                         onEdit = { where = Where.Profile },
-                        face = remember(profileState.avatarBytes) { profileState.avatarBytes?.let(::decodeImage) },
+                        face = remember(accountsDesk.profileState.avatarBytes) { accountsDesk.profileState.avatarBytes?.let(::decodeImage) },
                     )
                 }
             }
@@ -5953,13 +5760,13 @@ private fun App(
             Where.Profile -> {
                 {
                     ProfileScreen(
-                        state = profileState,
-                        onName = profile::changedName,
-                        onNickname = profile::changedNickname,
-                        onSave = profile::save,
+                        state = accountsDesk.profileState,
+                        onName = accountsDesk.profile::changedName,
+                        onNickname = accountsDesk.profile::changedNickname,
+                        onSave = accountsDesk.profile::save,
                         onBack = { where = Where.Nothing },
-                        onAvatar = profile::croppedAvatar,
-                        onAvatarRemove = profile::removeAvatar,
+                        onAvatar = accountsDesk.profile::croppedAvatar,
+                        onAvatarRemove = accountsDesk.profile::removeAvatar,
                     )
                 }
             }
@@ -6027,12 +5834,12 @@ private fun App(
                         locale = locale,
                         onIdentityRestored = { assembled.identityReplaced.value = false },
                         onBack = { where = Where.Nothing },
-                        profile = profile,
-                        profileState = profileState,
-                        virtuals = virtuals,
-                        virtualsState = virtualsState,
+                        profile = accountsDesk.profile,
+                        profileState = accountsDesk.profileState,
+                        virtuals = accountsDesk.virtuals,
+                        virtualsState = accountsDesk.virtualsState,
                         onNewVirtual = { where = Where.NewVirtual },
-                        accountRows = accountRows(accounts, session.userId, profileState, cardOf, virtualsState),
+                        accountRows = accountRows(accounts, session.userId, accountsDesk.profileState, cardOf, accountsDesk.virtualsState),
                         onTransfer = { userId -> where = Where.Transfer(userId) },
                         update = updateDesk.update,
                         updateState = updateDesk.updateState,
@@ -6041,7 +5848,7 @@ private fun App(
                         problemFacts = facts.copy(
                             build = build.name,
                             stream = build.stream,
-                            nickname = profileState.nickname,
+                            nickname = accountsDesk.profileState.nickname,
                             userId = session.userId,
                             deviceId = session.deviceId,
                             signedIn = session.accessToken.isNotBlank(),
@@ -6250,7 +6057,7 @@ private fun App(
                         // Вид группы — один на сообщества (2026-10-07); нажатие на аватар — страница.
                         avatarLook = communityView.avatarLook,
                         onAuthor = { id -> where = Where.Person(id) },
-                        myName = profileState.name.ifBlank { profileState.nickname.ifBlank { session.userId.take(2) } },
+                        myName = accountsDesk.profileState.name.ifBlank { accountsDesk.profileState.nickname.ifBlank { session.userId.take(2) } },
                         // Список групп (владелец) и участники (цвета) — при открытии группы,
                         // чтобы полосы стояли верно с первого кадра, а не после чьего-то сообщения.
                         onOpened = { chatId ->
