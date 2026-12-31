@@ -1,0 +1,36 @@
+package io.tima.core.words
+
+/** Испанские надписи группы [TabWords] — `SpanishWords.tabs`. */
+internal object SpanishTabWords : TabWords {
+    override val chats = "Chats"
+    override val contacts = "Contactos"
+    override val calls = "Llamadas"
+    override val view = "Vista"
+    override val all = "Todas"
+    override val fromBook = "De contactos"
+    override val unknown = "Desconocidas"
+    override val missed = "Perdidas"
+    override val common = "Mundo"
+    override val friends = "Amigos"
+    override val catalogue = "Catálogo"
+    override val feed = "Novedades"
+    override val slides = "Diapositivas"
+    override val answers = "Respuestas"
+    override val reactions = "Reacciones"
+    override val collections = "Colecciones"
+    override val pointers = "Marcadores"
+    override val comments = "Comentarios"
+    override val marks = "Valoraciones"
+    override val subscribed = "Suscrito"
+    override val groups = "Grupos"
+    override val media = "Media"
+    override val messages = "Mensajes"
+    override val open = "Abierto"
+    override val personal = "Privado"
+
+    override val wall = "Muro"
+    override val subscriptions = "Suscripciones"
+    override val channels = "Canales"
+    override val communities = "Comunidades"
+    override val people = "Personas"
+}

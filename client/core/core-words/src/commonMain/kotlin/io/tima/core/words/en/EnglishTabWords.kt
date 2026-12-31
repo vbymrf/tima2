@@ -1,0 +1,36 @@
+package io.tima.core.words
+
+/** Английские надписи группы [TabWords] — `EnglishWords.tabs`. */
+internal object EnglishTabWords : TabWords {
+    override val chats = "Chats"
+    override val contacts = "Contacts"
+    override val calls = "Calls"
+    override val view = "View"
+    override val all = "All"
+    override val fromBook = "In contacts"
+    override val unknown = "Strangers"
+    override val missed = "Missed"
+    override val common = "World"
+    override val friends = "Friends"
+    override val catalogue = "Catalogue"
+    override val feed = "Feed"
+    override val slides = "Slides"
+    override val answers = "Answers"
+    override val reactions = "Reactions"
+    override val collections = "Collections"
+    override val pointers = "Pointers"
+    override val comments = "Comments"
+    override val marks = "Marks"
+    override val subscribed = "Subscribed"
+    override val groups = "Groups"
+    override val media = "Media"
+    override val messages = "Messages"
+    override val open = "Open"
+    override val personal = "Private"
+
+    override val wall = "Wall"
+    override val subscriptions = "Subscriptions"
+    override val channels = "Channels"
+    override val communities = "Communities"
+    override val people = "People"
+}
