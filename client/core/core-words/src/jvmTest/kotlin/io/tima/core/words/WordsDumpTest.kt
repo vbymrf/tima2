@@ -86,6 +86,40 @@ class WordsDumpTest {
         }
     }
 
+    /**
+     * Счёт надписей по тексту и обход словаря дают одно число (ПЛАН-(РК) РК23).
+     *
+     * По тексту словарь считает отчёт о хабах (`WordsCounters` в `architecture-tests`): члены интерфейсов
+     * групп и два собственных свойства корня. Здесь тот же счёт сверяется с тем, что видит рефлексия.
+     * Разошлись — интерфейс написан так, что счёт по тексту его не видит (член не на своём отступе,
+     * объявление в две строки), и число в отчёте перестало быть числом надписей.
+     */
+    @Test
+    fun число_надписей_по_тексту_совпадает_с_обходом() {
+        val words = File("src/commonMain/kotlin/io/tima/core/words")
+        val groups = File(words, "groups").listFiles { file -> file.extension == "kt" }.orEmpty()
+        assertTrue(groups.size >= 32, "интерфейсы групп не найдены в ${words.absolutePath}/groups")
+        val own = membersOf(File(words, "Words.kt").readLines()).count { OWN_LABEL.matches(it) }
+        val byText = own + groups.sumOf { membersOf(it.readLines()).size }
+
+        val byWalk = Dump().also { it.walk(RussianWords, Words::class.java, "", 0) }.labels
+        assertEquals(byWalk, byText, "надписей по тексту интерфейсов $byText, обход словаря видит $byWalk")
+    }
+
+    /** Члены интерфейсов файла: строки `val` и `fun` на отступе члена, от `interface X {` до закрывающей скобки. */
+    private fun membersOf(lines: List<String>): List<String> {
+        val out = ArrayList<String>()
+        var inside = false
+        for (line in lines) {
+            when {
+                INTERFACE.matches(line) -> inside = true
+                inside && line == "}" -> inside = false
+                inside && MEMBER.containsMatchIn(line) -> out += line
+            }
+        }
+        return out
+    }
+
     private fun keyOf(line: String): String = line.substringBefore(" = ")
 
     private fun sha256(text: String): String =
@@ -189,6 +223,12 @@ class WordsDumpTest {
 
     private companion object {
         const val PACKAGE = "io.tima.core.words."
+
+        val INTERFACE = Regex("""^interface \w+ \{$""")
+        val MEMBER = Regex("""^    (val|fun) """)
+
+        /** Собственная надпись корневого интерфейса: строка, а не ссылка на группу. */
+        val OWN_LABEL = Regex("""^    val \w+: String$""")
 
         /** Строка выгрузки свойства (не функции) с пустым или пробельным значением. */
         val EMPTY = Regex("""^[\w.]+ = "\s*"$""")

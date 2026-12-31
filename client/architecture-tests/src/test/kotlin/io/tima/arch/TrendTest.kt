@@ -18,6 +18,9 @@ import kotlin.test.Test
  * С ПЛАН-(РК) РК0 счётчики меряют сами размеры. Жёсткие пределы сторожит уже не этот
  * отчёт, а `MethodSizeTest` в `shared` — он падает.
  *
+ * Словарь с РК23 считает `WordsCounters`: ровно надписи — члены интерфейсов групп и тег с
+ * именем языка, — а по каждому языку поверх английского — сколько из них переведено.
+ *
  * Словарь попал сюда с опозданием (Я-D): он вырос до самого свежего хаба проекта — новый
  * экран правит четыре файла в `core-words`, которых не касается ничья другая работа, — и
  * всё это время был невидим отчёту, заведённому считать ровно такое. Программа архитектурных изменений ставит целью «функция = файл»:
@@ -39,6 +42,11 @@ class TrendTest {
     @Test
     fun отчёт_о_хабах() {
         val server = File(clientRoot.parentFile, "server")
+
+        // Словарь считается по тексту своей раскладки — `WordsCounters` (ПЛАН-(РК) РК23).
+        val words = WordsCounters.wordsDir(clientRoot)
+        val labels = WordsCounters.labels(words)
+        val overEnglish = WordsCounters.languages(words).filterNot { it.base }
 
         val lines = listOf(
             Counter(
@@ -88,12 +96,9 @@ class TrendTest {
             ),
             Counter(
                 "Надписей в словаре",
-                "объявления val и fun в интерфейсах — по всем файлам core-words, а не по одному Words.kt",
-                countInCatalog(
-                    File(clientRoot, "core/core-words/src/commonMain"), "kt",
-                    // Члены интерфейса стоят ровно на одном отступе; реализации — `override`, и сюда не попадают.
-                    Regex("""^    (val|fun) """),
-                ),
+                "члены интерфейсов групп (core-words, `groups/`) и тег с именем языка; то же число даёт " +
+                    "обход словаря в `WordsDumpTest`",
+                labels,
             ),
             Counter(
                 "Групп в словаре",
@@ -110,7 +115,18 @@ class TrendTest {
                     Regex("""^(internal )?class [A-Za-z0-9_]+Api\("""),
                 ),
             ),
-        )
+            Counter(
+                "Языков поверх английского",
+                "записи `Language` без `base = true`: перекрывают переведённое, остальное отвечает по-английски",
+                overEnglish.size,
+            ),
+        ) + overEnglish.map {
+            Counter(
+                "Переведено на `${it.tag}`",
+                "строки `override` в объектах групп каталога языка — из $labels надписей",
+                it.translated,
+            )
+        }
 
         val report = buildString {
             appendLine("# Хабы: сколько мест правит новая функция")
