@@ -77,3 +77,4 @@
 | PH-72 | diagnostic | фокус у окна ошибки чужого приложения, меток TIMA нет | knowledge/phone.md | нет — `android:id/aerr_close`, потом `am start` |
 | PH-73 | preventive | метка «есть», нажатие — в пустоту: дерево экрана осталось от прошлого запуска | knowledge/phone.md | нет — `rm -f /sdcard/ui.xml` перед каждым `uiautomator dump` |
 | PH-74 | preventive | нужен мёртвый канал при живом Wi-Fi | knowledge/phone.md | нет — Android 16: `cmd connectivity set-package-networking-enabled`, возврат — ловушкой `trap … EXIT` |
+| PH-75 | preventive | холодный запуск сразу после переустановки дольше на секунды — `run-from-apk` | knowledge/phone.md | нет — перед замером `cmd package compile -m verify -f io.tima.app.v2`, состояние писать рядом с числом |
