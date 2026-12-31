@@ -176,6 +176,21 @@ object ArchitectureRules {
                 "«ключ → надпись» делает тот, чей ключ. Разрешены kotlin.* и свой пакет.",
         ),
         Rule(
+            name = "базовый язык словаря написан целиком",
+            appliesToPathContaining = listOf(
+                "/core/core-words/src/commonMain/kotlin/io/tima/core/words/ru/",
+                "/core/core-words/src/commonMain/kotlin/io/tima/core/words/en/",
+                "/core/core-words/src/commonMain/kotlin/io/tima/core/words/es/",
+            ),
+            forbiddenContent = listOf("Words by "),
+            why = "Русский, английский и испанский — базовые (решение заказчика 2026-12-31): у них " +
+                "пропущенная надпись не собирается. Объект, объявленный делегированием " +
+                "(`: ChatWords by EnglishChatWords`), собирается и с пропуском. Так устроены только " +
+                "языки поверх английского; в каталоге базового языка это молча пустило бы на экран " +
+                "английскую надпись вместо своей. Базовых языков стало больше — каталог нового " +
+                "добавляется сюда тем же коммитом, что и `base = true` у `Language`.",
+        ),
+        Rule(
             name = "core-model без зависимостей",
             appliesToPathContaining = listOf("/core/core-model/"),
             forbiddenImportPrefixes = listOf("io.", "kotlinx.", "com.", "app.", "org.", "java.", "javax."),

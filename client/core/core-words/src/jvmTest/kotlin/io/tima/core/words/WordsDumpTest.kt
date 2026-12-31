@@ -70,6 +70,22 @@ class WordsDumpTest {
         }
     }
 
+    /**
+     * Пустая надпись — пропущенный перевод, который прошёл компилятор: имя есть, значения нет.
+     *
+     * `WordsTest` ловит это по срезу из сотни имён — весь словарь там руками не выписать. Здесь обход
+     * видит все свойства до одного. Надписи-функции не проверяются: пустой ответ на незнакомый ключ законен.
+     */
+    @Test
+    fun ни_одна_надпись_не_пуста() {
+        for (language in Language.entries) {
+            val words = language.words ?: continue
+            val dump = Dump().also { it.walk(words, Words::class.java, "", 0) }
+            val empty = dump.lines.filter { EMPTY.matches(it) }.map(::keyOf)
+            assertTrue(empty.isEmpty(), "в словаре `${language.tag}` пустые надписи: $empty")
+        }
+    }
+
     private fun keyOf(line: String): String = line.substringBefore(" = ")
 
     private fun sha256(text: String): String =
@@ -173,6 +189,9 @@ class WordsDumpTest {
 
     private companion object {
         const val PACKAGE = "io.tima.core.words."
+
+        /** Строка выгрузки свойства (не функции) с пустым или пробельным значением. */
+        val EMPTY = Regex("""^[\w.]+ = "\s*"$""")
 
         /** Строки одному параметру: пустая, имена, число словами и все коды отказа сервера — их переводит `trouble`. */
         val STRINGS_ALONE: List<String> =

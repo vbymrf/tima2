@@ -99,10 +99,20 @@ enum class Language(
      * выбранный.
      */
     private val dictionary: (() -> Words)?,
+    /**
+     * Базовый язык: его словарь написан целиком, и пропущенная надпись не собирается.
+     *
+     * Базовых три — русский, английский, испанский (решение заказчика 2026-12-31, «2б»). Любой
+     * следующий язык ложится **поверх английского**: его объекты объявляются делегированием —
+     * `object XxWords : Words by EnglishWords`, `object XxChatWords : ChatWords by EnglishChatWords`, —
+     * перекрывают только переведённое, а непереведённое отвечает по-английски. Так новая надпись
+     * остаётся в четыре правки при любом числе языков, а переводы догоняют партиями.
+     */
+    val base: Boolean,
 ) {
-    Russian("ru", "Русский", { RussianWords }),
-    English("en", "English", { EnglishWords }),
-    Spanish("es", "Español", { SpanishWords });
+    Russian("ru", "Русский", { RussianWords }, base = true),
+    English("en", "English", { EnglishWords }, base = true),
+    Spanish("es", "Español", { SpanishWords }, base = true);
 
     /** Словарь языка. `null` — словаря ещё нет. */
     val words: Words? get() = dictionary?.invoke()
