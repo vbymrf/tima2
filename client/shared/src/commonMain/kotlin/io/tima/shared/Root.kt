@@ -1252,30 +1252,11 @@ private fun App(
             if (removed > 0) Journal.note(LogCode.FILE_STORE, "уборка", "раздел" to kind, "убрано" to removed)
         }
     }
-    // Голосовые — один проигрыватель на всё приложение (ПЛАН-(ВМ) §2.4): новое ставит прежнее на
-    // паузу. Файл — из своей папки, иначе у сервера; открывается в памяти, на диск не ложится.
-    val voiceHub = remember(assembled) {
-        io.tima.feature.chat.VoiceHub(scope) { m ->
-            when (val got = assembled.receiver.postman.obtain(m)) {
-                is PostmanFiles.Obtained.Got -> io.tima.core.encryption.MediaFiles.open(m.key, got.sealed)
-                else -> null
-            }
-        }.also { hub ->
-            hub.onEvent = { what, id, seconds -> Journal.note(LogCode.VOICE, voiceWord(what), "файл" to id.take(8), "секунд" to seconds) }
-        }
-    }
-    DisposableEffect(voiceHub) { onDispose { voiceHub.stop() } }
+    // Голосовые сообщения и звуковой чат — держателем (ПЛАН-(РК) РК3): `VoiceDesk.kt`.
+    val voiceDesk = rememberVoiceDesk(core, voiceEngine)
+    voiceDesk.HubJobs()
     // Играет что-то одно (ПЛАН-(ВМ) §3.7): голосовое ставит «Аудио» на паузу и наоборот.
     val audioHubHere = io.tima.feature.chat.LocalMediaActions.current.audio
-    SideEffect {
-        voiceHub.onStart = { audioHubHere?.stop() }
-        audioHubHere?.onStart = { voiceHub.stop() }
-        // Нажали полосу «сейчас играет» — переписка, где запущено, и к сообщению (заказчик 2026-10-24).
-        audioHubHere?.onOpenPlace = { place ->
-            Journal.note(LogCode.JUMP, "из «сейчас играет»")
-            where = Where.Chat(place.chatId, null, jumpTo = place.messageId)
-        }
-    }
     core.PeopleJobs()
     val wordsNow = Tima.words
 
@@ -1488,9 +1469,8 @@ private fun App(
         // пропущенных обязан быть верным до того, как во вкладку заглянут, а не после.
         if (!callHost.active) callsLog.callEnded()
     }
-    // Страна, язык письма и два переключателя отбора. Один магазин на приложение: настройка
-    // одна, и второй показывал бы то же самое со своим отставанием.
-    val locale = remember { LocaleStore(network.locales, environment.settings, scope) }
+    // Язык и страна, черновик отчёта о проблеме — держателем (ПЛАН-(РК) РК3): `SettingsDesk.kt`.
+    val settingsDesk = rememberSettingsDesk(core)
     var phoneTab by remember(windowTabs) { windowTabs.state(Window.Phone, WindowTab.Chats) }
     LaunchedEffect(phoneTab) { Journal.note(LogCode.SCREEN_OPEN, "tab", "окно" to Window.Phone.name, "вкладка" to phoneTab.name) }
 
@@ -1499,17 +1479,7 @@ private fun App(
     // бесполезным. Вкладка есть только у окна «Телефон» — у остальных её пока нет, и
     // выдумывать нечего.
     var cameFrom by remember { mutableStateOf<Origin?>(null) }
-    /** Черновик отчёта о проблеме — подставляется из подокна неотправленного сообщения. */
-    var problemDraft by remember { mutableStateOf("") }
-    // Отчёт из окна 0: о звонках и с кадром собеседника (ПЛАН-(В)-ВИДЕО.md В7, В8).
-    var problemPhotos by remember { mutableStateOf(emptyList<io.tima.feature.shell.ProblemPhoto>()) }
-    var problemKind by remember { mutableStateOf(io.tima.feature.shell.ProblemKind.Other) }
 
-    // Когда начался этот запуск. В снимке отчёта из него получается строка «сеанс идёт
-    // 6 мин» — она говорит, сколько журнала мы вообще застали: журнал живёт в памяти
-    // процесса, и после убийства приложения в нём только новое.
-    val startedAt = remember { nowMillis() }
-    val startedWords = { howLongSince(startedAt) }
     val toSettings: () -> Unit = {
         cameFrom = Origin(
             window,
@@ -1592,36 +1562,7 @@ private fun App(
 
     bookDesk.Effects()
 
-    // Звуковой чат строкой окон папки (2026-12-10): сколько сейчас, сколько может, наш ли.
-    val voiceRoomLine: (io.tima.core.network.VoiceChatInfo, String?) -> io.tima.feature.group.VoiceRoomLine = { c, mine ->
-        io.tima.feature.group.VoiceRoomLine(
-            roomId = c.roomId, title = c.title, now = c.present.size, max = c.maxParticipants, mine = c.roomId == mine,
-            allowMute = c.allowMute, hostAllowed = c.hostAllowed, hostCanKick = c.hostCanKick,
-        )
-    }
-    // Звуковой чат (ПЛАН-(СЦ) СЦ7): своя сессия на своём движке; звонок ставит её на паузу (§1.5, 4).
-    val voice = remember(voiceEngine) { voiceEngine?.let { VoiceSession(network.voiceChats, it, scope) } }
-    val voiceState = voice?.state?.collectAsState()?.value
-    LaunchedEffect(voice) {
-        if (voice != null) androidx.compose.runtime.snapshotFlow { callHost.active }.collect { voice.onCall(it) }
-    }
-    SideEffect {
-        val vst = voiceState
-        VoiceStripSlot.current = if (voice != null && vst?.inside == true && where !is Where.Voice) {
-            {
-                // Сколько в чате: собеседники движка и я (ПЛАН-(ВС) ВС5).
-                val others by voice.peers.collectAsState()
-                io.tima.feature.group.VoiceStrip(
-                    title = vst.title, allowMute = vst.chat?.allowMute ?: true, mic = vst.mic,
-                    onOpen = { vst.chat?.let { c -> where = Where.Voice(c.roomId, vst.title, c.communityId) } },
-                    onMic = voice::mic, onLeave = voice::leave,
-                    count = others.size + 1,
-                )
-            }
-        } else {
-            null
-        }
-    }
+    voiceDesk.RoomJobs(callHost)
     sociumDesk.Effects(wallDesk)
 
     // Короткое слово во вкладке «Звонки»: «Чат удалён», «Звонок сейчас не идёт» — и гаснет.
@@ -2526,9 +2467,9 @@ private fun App(
                         if (action == io.tima.core.call.CallAction.Report) {
                             scope.launch {
                                 val frame = callHost.remoteFrame()?.let { io.tima.core.media.reportJpeg(it) }
-                                problemPhotos = listOfNotNull(frame?.let { io.tima.feature.shell.ProblemPhoto("image/jpeg", it, fromCall = true) })
-                                problemKind = io.tima.feature.shell.ProblemKind.Calls
-                                problemDraft = ""
+                                settingsDesk.problemPhotos = listOfNotNull(frame?.let { io.tima.feature.shell.ProblemPhoto("image/jpeg", it, fromCall = true) })
+                                settingsDesk.problemKind = io.tima.feature.shell.ProblemKind.Calls
+                                settingsDesk.problemDraft = ""
                                 cameFrom = Origin(Window.Call)
                                 where = Where.Settings(SettingsItem.PROBLEM)
                             }
@@ -3443,7 +3384,7 @@ private fun App(
 
             is Where.Voice -> {
                 {
-                    val vs = voice
+                    val vs = voiceDesk.voice
                     if (vs == null) {
                         LaunchedEffect(current) { where = Where.Nothing }
                     } else {
@@ -4196,21 +4137,21 @@ private fun App(
                     // Закрепление «Звуковые чаты» (2026-12-10): чаты сообщества — при входе, при входе и выходе из чата и
                     // раз в 10 с; прежний список грузился раз при открытии, и вышедший оставался «внутри» (беда 2026-12-10).
                     var folderRooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>?>(null) }
-                    if (voice != null) {
-                        LaunchedEffect(current, voiceState?.inside, voiceState?.chat?.roomId) {
+                    if (voiceDesk.voice != null) {
+                        LaunchedEffect(current, voiceDesk.voiceState?.inside, voiceDesk.voiceState?.chat?.roomId) {
                             while (true) {
                                 network.voiceChats.list(current.communityId)?.let { folderRooms = it }
                                 kotlinx.coroutines.delay(10_000)
                             }
                         }
                     }
-                    val myRoomHere = voiceState?.takeIf { it.inside }?.chat?.takeIf { it.communityId == current.communityId }
+                    val myRoomHere = voiceDesk.voiceState?.takeIf { it.inside }?.chat?.takeIf { it.communityId == current.communityId }
                     val pin = folderRooms?.takeIf { it.isNotEmpty() }?.let { list ->
                         val mine = myRoomHere?.let { m -> list.firstOrNull { it.roomId == m.roomId } ?: m }
                         io.tima.feature.group.VoicePin(
                             rooms = list.size,
                             talking = list.sumOf { it.present.size },
-                            mine = mine?.title?.ifBlank { voiceState?.title.orEmpty() },
+                            mine = mine?.title?.ifBlank { voiceDesk.voiceState?.title.orEmpty() },
                             mineNow = mine?.present?.size ?: 0,
                             mineMax = mine?.maxParticipants ?: 0,
                         )
@@ -4269,7 +4210,7 @@ private fun App(
                     // Список звуковых чатов (2026-12-10, 3а): при входе, при входе и выходе из чата и раз в 5 с.
                     var rooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>?>(null) }
                     var loaded by remember(current) { mutableStateOf(false) }
-                    LaunchedEffect(current, voiceState?.inside, voiceState?.chat?.roomId) {
+                    LaunchedEffect(current, voiceDesk.voiceState?.inside, voiceDesk.voiceState?.chat?.roomId) {
                         while (true) {
                             val got = network.voiceChats.list(current.communityId)
                             if (got != null || !loaded) rooms = got
@@ -4277,10 +4218,10 @@ private fun App(
                             kotlinx.coroutines.delay(5_000)
                         }
                     }
-                    val mine = voiceState?.takeIf { it.inside }?.chat?.roomId
+                    val mine = voiceDesk.voiceState?.takeIf { it.inside }?.chat?.roomId
                     io.tima.feature.group.VoiceRoomsScreen(
                         title = current.title,
-                        rooms = if (loaded) rooms?.map { voiceRoomLine(it, mine) } else emptyList(),
+                        rooms = if (loaded) rooms?.map { voiceDesk.voiceRoomLine(it, mine) } else emptyList(),
                         loaded = loaded,
                         onEnter = { r ->
                             Journal.note(LogCode.NAV, "звуковые чаты: в чат", "наш" to r.mine.toString())
@@ -4300,10 +4241,10 @@ private fun App(
                         rooms = network.voiceChats.list(current.id)
                         loaded = true
                     }
-                    val mine = voiceState?.takeIf { it.inside }?.chat?.roomId
+                    val mine = voiceDesk.voiceState?.takeIf { it.inside }?.chat?.roomId
                     io.tima.feature.group.ManageVoiceScreen(
                         title = current.title,
-                        rooms = if (loaded) rooms?.map { voiceRoomLine(it, mine) } else emptyList(),
+                        rooms = if (loaded) rooms?.map { voiceDesk.voiceRoomLine(it, mine) } else emptyList(),
                         loaded = loaded,
                         onCreate = { name ->
                             scope.launch {
@@ -4316,7 +4257,7 @@ private fun App(
                             scope.launch {
                                 network.voiceChats.settings(r.roomId, m, h, k, max)
                                 tick++
-                                voice?.refresh()
+                                voiceDesk.voice?.refresh()
                             }
                         },
                         onBack = { where = Where.Nothing },
@@ -5047,7 +4988,7 @@ private fun App(
                         },
                         language = language,
                         onLanguage = onLanguage,
-                        locale = locale,
+                        locale = settingsDesk.locale,
                         onIdentityRestored = { assembled.identityReplaced.value = false },
                         onBack = { where = Where.Nothing },
                         profile = accountsDesk.profile,
@@ -5070,9 +5011,9 @@ private fun App(
                             signedIn = session.accessToken.isNotBlank(),
                         ),
                         origin = cameFrom,
-                        problemDraft = problemDraft,
-                        problemPhotos = problemPhotos,
-                        problemKind = problemKind,
+                        problemDraft = settingsDesk.problemDraft,
+                        problemPhotos = settingsDesk.problemPhotos,
+                        problemKind = settingsDesk.problemKind,
                         draftSteps = {
                             io.tima.domain.chat.DraftSteps.report(LoggedDrafts(environment.drafts).withSuffix(io.tima.domain.chat.DraftSteps.SUFFIX))
                         },
@@ -5099,7 +5040,7 @@ private fun App(
                                 // экономия батареи, сколько живёт служба канала.
                                 permissions = io.tima.core.notify.BackgroundWatch.describe(),
                                 links = ChannelHost.linksHeard().orEmpty(),
-                                sessionFor = startedWords(),
+                                sessionFor = settingsDesk.startedWords(),
                                 events = EventQueue.describe(
                                     presence = eventsDesk.eventPresence,
                                     memory = eventsDesk.eventMemory,
@@ -5179,7 +5120,7 @@ private fun App(
                     Chat(
                         desktop = platform == Platform.DESKTOP,
                         postman = assembled.receiver.postman,
-                        voiceHub = voiceHub,
+                        voiceHub = voiceDesk.voiceHub,
                         // Микрофон голосовых на ПК — выбранный для звонков (ПЛАН-(ВМ) Р42); имя — для Java Sound.
                         voiceMic = {
                             (callEngine as? io.tima.core.call.CallDevices)?.let { d ->
@@ -5444,7 +5385,7 @@ private fun App(
                         // причины уже в тексте — человеку не надо ничего пересказывать.
                         onReportFailed = { reason, waiting ->
                             val what = if (waiting) "Сообщение висит в очереди" else "Сообщение не отправилось"
-                            problemDraft = "$what. Причина: ${reason ?: "не сохранена"}. Переписка ${current.chatId.take(8)}."
+                            settingsDesk.problemDraft = "$what. Причина: ${reason ?: "не сохранена"}. Переписка ${current.chatId.take(8)}."
                             cameFrom = Origin(window, (if (waiting) "ждёт: " else "не отправилось: ") + (reason ?: "без причины"))
                             where = Where.Settings(SettingsItem.PROBLEM)
                         },
