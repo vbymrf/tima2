@@ -1086,21 +1086,7 @@ private fun App(
     val pointersDesk = rememberPointersDesk(core)
     pointersDesk.Effects()
     navDesk.TapJobs(locked, accountsDesk)
-    // Уборка папки медиа при запуске — по пределам из настроек (Решения §6).
-    LaunchedEffect(assembled) {
-        val saved = environment.settings.all().first()
-        for (kind in listOf(io.tima.core.media.MediaFolder.PHOTO, io.tima.core.media.MediaFolder.FILE, io.tima.core.media.MediaFolder.VOICE)) {
-            val d = io.tima.core.media.MediaLimits.defaultsOf(kind)
-            val limits = io.tima.core.media.MediaLimits(
-                keepDays = saved["media.$kind.days"]?.toIntOrNull() ?: d.keepDays,
-                maxMegabytes = saved["media.$kind.mb"]?.toIntOrNull() ?: d.maxMegabytes,
-            )
-            val removed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                io.tima.core.media.MediaSweep.sweep(environment.media, kind, limits, msNow())
-            }
-            if (removed > 0) Journal.note(LogCode.FILE_STORE, "уборка", "раздел" to kind, "убрано" to removed)
-        }
-    }
+    core.StartJobs()
     // Голосовые сообщения и звуковой чат — держателем (ПЛАН-(РК) РК3): `VoiceDesk.kt`.
     val voiceDesk = rememberVoiceDesk(core, voiceEngine)
     voiceDesk.HubJobs()
@@ -1117,24 +1103,6 @@ private fun App(
     val callDesk = rememberCallDesk(core, chatsDesk, bookDesk, sociumDesk, callEngine)
     callDesk.LookJobs()
 
-    // Числа вкладок, окон и строк — из журнала уведомлений (ПЛАН-(ЖУ)-ЖУРНАЛА-УВЕДОМЛЕНИЙ.md,
-    // ЖУ2): по сущностям, а не по сообщениям, и из одного места.
-    // Сверка журнала с базой при запуске (ЖУ1): после обновления журнал пуст, а
-    // непрочитанное есть; прочитанное могли отметить мимо журнала.
-    LaunchedEffect(assembled) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            runCatching {
-                assembled.notices.reconcile(
-                    unread = environment.readState.unreadChats(),
-                    missed = environment.readState.missedUnseen(session.userId),
-                    // Группы и каналы — по вершинам сервера, а не по базе (ПЛАН-(СЦ) §1.19, 5).
-                    tops = assembled.liveStates?.activeTops(),
-                    unreadGroups = assembled.liveStates?.unreadGroups().orEmpty(),
-                )
-            }.onFailure { Journal.trouble(LogCode.NOTICE, "журнал уведомлений не сверен", "почему" to it.message.orEmpty()) }
-        }
-    }
-
     // Стена и «Друзья» — держателем (ПЛАН-(РК) РК3): `WallKit.kt`.
     val wallDesk = rememberWallDesk(core)
     wallDesk.ShelfJobs()
@@ -1145,19 +1113,7 @@ private fun App(
     // Язык и страна, черновик отчёта о проблеме — держателем (ПЛАН-(РК) РК3): `SettingsDesk.kt`.
     val settingsDesk = rememberSettingsDesk(core)
 
-    // Код снаружи открывает подтверждение поверх всего: человек только что навёл камеру и
-    // ждёт ответа именно на это.
-    LaunchedEffect(linkCode) {
-        // Код заверения уже подключённого устройства (Р32) приходит тем же сканером.
-        linkCode?.let { where = if (io.tima.core.network.CertifyQr.isCertify(it)) Where.Certify(it) else Where.Link(it) }
-    }
-
-    // Код передачи приходит тем же путём и ведёт на приём: человек навёл камеру на чужой
-    // QR, и единственное, чего он ждёт, — поле для фразы. Сторона задаётся здесь, а не
-    // переключателем на экране: принёсший код — принимающий, других вариантов нет.
-    LaunchedEffect(transferCode) {
-        transferCode?.let { where = Where.Transfer(virtualUserId = null, brought = it) }
-    }
+    core.CodeJobs(linkCode, transferCode)
 
     wallDesk.FeedJobs()
     chatsDesk.Effects(callDesk.groupTitles)
@@ -1187,30 +1143,7 @@ private fun App(
 
     // Копия аккаунта между устройствами (Р2а, ЖУ9): книга и отметки «просмотрено до».
     // Один раз на сборку — `remember`, иначе каждая перерисовка заводила бы новый цикл.
-    val accountCopy = remember(assembled) {
-        BookCopySync(
-            environment = environment,
-            store = network.accountStore,
-            keys = assembled.keyOrchestrator,
-            deviceId = session.deviceId,
-            scope = scope,
-            // Копия аккаунта — одна отправка за сессию, забор по событию (ЖУ9).
-            shown = assembled.notices.shown,
-            changes = assembled.storeChanges,
-            readState = environment.readState,
-            onReadElsewhere = { chatId -> assembled.notices.viewed(chatId, "прочитано на другом устройстве") },
-            readsStore = network.readsStore,
-            // Вошли по фразе — попросить ключ служебной группы, подписав словами (2а).
-            keyRequest = io.tima.core.network.GroupKeyRecoveryOverHttp(network.keyRecovery) { gid, words ->
-                io.tima.core.encryption.RecoverySignature.sign(words, gid, session.deviceId)
-            },
-            // Ключ копии из своего источника — запись в книге аккаунта (план КК, КК8).
-            anchorStore = network.keyCopyStore,
-        ).also {
-            it.start()
-            assembled.keyCopy?.book = it
-        }
-    }
+    val accountCopy = core.rememberAccountCopy()
 
     chatsDesk.Loops(readOnly, accountCopy, onPending)
 
@@ -1235,81 +1168,10 @@ private fun App(
 
     if (catalogDesk.ViewOverlay(place)) return
 
-    // Сущности указателей (ПЛАН-(УК) УК3): сообщество, группа, личная переписка — имя и что это.
-    val pointerWords = Tima.words.book
-    val pointerEntities: List<io.tima.feature.chat.PointerEntity> = pointersDesk.pointerList.groupBy { it.level }.map { (level, list) ->
-        val id = level.substringAfter(':')
-        when {
-            level.startsWith("community:") -> io.tima.feature.chat.PointerEntity(
-                level,
-                sociumDesk.socialState.communities.firstOrNull { it.communityId == id }?.title ?: pointerWords.pointerKindCommunity,
-                pointerWords.pointerKindCommunity,
-                null,
-                list,
-            )
-            level.startsWith("group:") -> {
-                val g = sociumDesk.socialState.mine.firstOrNull { it.groupId == id }
-                io.tima.feature.chat.PointerEntity(
-                    level,
-                    g?.title ?: chatsDesk.listState.chats.firstOrNull { it.chatId == id }?.title ?: id.take(8),
-                    if (g?.kind == io.tima.domain.chat.GroupKind.Public) pointerWords.pointerKindGroupOpen else pointerWords.pointerKindGroupClosed,
-                    null,
-                    list,
-                )
-            }
-            else -> {
-                val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == id }
-                io.tima.feature.chat.PointerEntity(
-                    level,
-                    chat?.let { bookDesk.personOfChat(it)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE) ?: it.title } ?: id.take(8),
-                    pointerWords.pointerKindChat,
-                    chat?.let(bookDesk.faceOfChat),
-                    list,
-                )
-            }
-        }
-    }.sortedByDescending { e -> e.pointers.maxOf { it.atMs } }
-    // Подпись над сообщением указателя: автор; у сообщества — ещё и группа (ПЛАН-(УК) УК3).
-    val pointerAuthorOf: (ChatLine) -> String? = { line ->
-        val who = line.senderId?.let { core.peopleCards[it] }?.line(catalogDesk.communityView.look(), PERSON_FIRST_LINE)
-        val group = sociumDesk.socialState.mine.firstOrNull { it.groupId == line.chatId }?.takeIf { it.communityId != null }?.title
-        listOfNotNull(if (line.outgoing) null else who, group).joinToString(" · ").ifBlank { null }
-    }
-    val pointerLoading = pointerWords.pointerLoading
-    val pointerUnavailable = pointerWords.pointerUnavailable
-    val pointerLineOf: (io.tima.domain.chat.Pointer) -> ChatLine = { p ->
-        p.asLine(pointersDesk.pointerFound["${p.chatId}/${p.serverId}"], pointerLoading, pointerUnavailable)
-    }
-    // Найти сообщения указателей: база устройства, сохранённая копия, сервер (ПЛАН-(УК) УК1).
-    val lookUpPointers: (List<io.tima.domain.chat.Pointer>) -> Unit = { wanted ->
-        for (p in wanted) {
-            val key = "${p.chatId}/${p.serverId}"
-            val known = pointersDesk.pointerFound[key]
-            if (known != null && known !is io.tima.domain.chat.FoundMessage.Offline) continue
-            scope.launch {
-                val kind = if (p.level.startsWith(io.tima.domain.chat.MessagePicks.PERSONAL)) "personal" else "group"
-                val found = runCatching { assembled.receiver.pointerFinder.find(kind, p.chatId, p.serverId) }
-                    .getOrDefault(io.tima.domain.chat.FoundMessage.Offline)
-                pointersDesk.pointerFound[key] = found
-            }
-        }
-    }
-    // Переход по указателю: в буфер сущности — «из Указателей» и «куда» (ПЛАН-(БП)), переписку — открыть.
-    val openPointer: (io.tima.domain.chat.Pointer) -> Unit = { p ->
-        pointersDesk.pointerLast = p
-        navDesk.jumpBuffers?.let { buffers ->
-            buffers.of(p.level).jumped(
-                io.tima.domain.chat.JumpPoint("", 0, io.tima.domain.chat.JumpKind.POINTERS),
-                io.tima.domain.chat.JumpPoint(p.chatId, p.serverId, io.tima.domain.chat.JumpKind.TO),
-            )
-            buffers.save(p.level)
-        }
-        Journal.note(LogCode.JUMP, "из указателей", "буфер" to p.level.substringBefore(':'))
-        pointersDesk.pointerViewSheet = false
-        navigator.open(Where.Chat(p.chatId, null, jumpTo = p.serverId), Via.Pointer)
-    }
+    // Сущности указателей и переход по указателю — `PointersDesk.kt`.
+    val pointerLooks = pointersDesk.rememberPointerLooks(bookDesk, catalogDesk, chatsDesk, navDesk, sociumDesk)
 
-    if (pointersDesk.ViewOverlay(pointerEntities, pointerLineOf, lookUpPointers, openPointer, pointerAuthorOf, place)) return
+    if (pointersDesk.ViewOverlay(pointerLooks.pointerEntities, pointerLooks.pointerLineOf, pointerLooks.lookUpPointers, pointerLooks.openPointer, pointerLooks.pointerAuthorOf, place)) return
 
     if (pointersDesk.SectionsOverlay(commonName, place)) return
 
@@ -1382,12 +1244,12 @@ private fun App(
         chatSections,
         groupView,
         innerPopups,
-        lookUpPointers,
-        openPointer,
+        pointerLooks.lookUpPointers,
+        pointerLooks.openPointer,
         place,
-        pointerAuthorOf,
-        pointerEntities,
-        pointerLineOf,
+        pointerLooks.pointerAuthorOf,
+        pointerLooks.pointerEntities,
+        pointerLooks.pointerLineOf,
         switchWindow,
     )
 }

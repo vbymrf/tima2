@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import io.tima.core.network.GroupKeyRecoveryOverHttp
 import io.tima.core.words.CurrentWords
 import io.tima.core.words.Words
 import io.tima.domain.chat.ChatKind
@@ -98,4 +99,38 @@ internal fun ChatsDesk.Loops(readOnly: Boolean, accountCopy: BookCopySync, onPen
         pendingBefore = howMany
         onPending(howMany)
     })
+}
+
+/**
+ * Копия аккаунта между устройствами (Р2а, ЖУ9): книга и отметки «просмотрено до».
+ *
+ * Запускается при создании, поэтому стоит в `App` там же, где стояла: поднять её выше значило бы сдвинуть запуск.
+ */
+@Composable
+internal fun AppCore.rememberAccountCopy(): BookCopySync {
+    val accountCopy = remember(assembled) {
+        BookCopySync(
+            environment = environment,
+            store = network.accountStore,
+            keys = assembled.keyOrchestrator,
+            deviceId = session.deviceId,
+            scope = scope,
+            // Копия аккаунта — одна отправка за сессию, забор по событию (ЖУ9).
+            shown = assembled.notices.shown,
+            changes = assembled.storeChanges,
+            readState = environment.readState,
+            onReadElsewhere = { chatId -> assembled.notices.viewed(chatId, "прочитано на другом устройстве") },
+            readsStore = network.readsStore,
+            // Вошли по фразе — попросить ключ служебной группы, подписав словами (2а).
+            keyRequest = io.tima.core.network.GroupKeyRecoveryOverHttp(network.keyRecovery) { gid, words ->
+                io.tima.core.encryption.RecoverySignature.sign(words, gid, session.deviceId)
+            },
+            // Ключ копии из своего источника — запись в книге аккаунта (план КК, КК8).
+            anchorStore = network.keyCopyStore,
+        ).also {
+            it.start()
+            assembled.keyCopy?.book = it
+        }
+    }
+    return accountCopy
 }

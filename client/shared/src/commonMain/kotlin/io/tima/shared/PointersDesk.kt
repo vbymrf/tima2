@@ -7,13 +7,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import io.tima.core.diag.Journal
+import io.tima.core.diag.LogCode
+import io.tima.core.ui.Tima
+import io.tima.core.ui.words
 import io.tima.domain.chat.ChatLine
+import io.tima.domain.chat.GroupKind
 import io.tima.domain.chat.common
+import io.tima.domain.chat.line
 import io.tima.feature.chat.BookView
 import io.tima.feature.chat.BookViewSheet
 import io.tima.feature.chat.COMMON_SECTION
+import io.tima.feature.chat.PERSON_FIRST_LINE
 import io.tima.feature.chat.SectionsScreen
+import io.tima.feature.chat.asLine
 import io.tima.feature.chat.orderedSections
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -155,4 +164,101 @@ internal fun PointersDesk.SectionsOverlay(commonName: String, place: String): Bo
         return true
     }
     return false
+}
+
+/** То, что окна показывают про указатели: сущности, строка сообщения, поиск сообщений и переход по указателю. */
+internal class PointerLooks(
+    val pointerEntities: List<io.tima.feature.chat.PointerEntity>,
+    val pointerLineOf: (io.tima.domain.chat.Pointer) -> ChatLine,
+    val lookUpPointers: (List<io.tima.domain.chat.Pointer>) -> Unit,
+    val openPointer: (io.tima.domain.chat.Pointer) -> Unit,
+    val pointerAuthorOf: (ChatLine) -> String?,
+)
+
+/**
+ * Сущности указателей (ПЛАН-(УК) УК3) — сообщество, группа, личная переписка: имя и что это, — и действия над
+ * указателем. Считается в композиции: названия видов берутся из словаря, а имена — из книги и Социума.
+ */
+@Composable
+internal fun PointersDesk.rememberPointerLooks(
+    bookDesk: BookDesk,
+    catalogDesk: CatalogDesk,
+    chatsDesk: ChatsDesk,
+    navDesk: NavDesk,
+    sociumDesk: SociumDesk,
+): PointerLooks {
+    // Сущности указателей (ПЛАН-(УК) УК3): сообщество, группа, личная переписка — имя и что это.
+    val pointerWords = Tima.words.book
+    val pointerEntities: List<io.tima.feature.chat.PointerEntity> = pointerList.groupBy { it.level }.map { (level, list) ->
+        val id = level.substringAfter(':')
+        when {
+            level.startsWith("community:") -> io.tima.feature.chat.PointerEntity(
+                level,
+                sociumDesk.socialState.communities.firstOrNull { it.communityId == id }?.title ?: pointerWords.pointerKindCommunity,
+                pointerWords.pointerKindCommunity,
+                null,
+                list,
+            )
+            level.startsWith("group:") -> {
+                val g = sociumDesk.socialState.mine.firstOrNull { it.groupId == id }
+                io.tima.feature.chat.PointerEntity(
+                    level,
+                    g?.title ?: chatsDesk.listState.chats.firstOrNull { it.chatId == id }?.title ?: id.take(8),
+                    if (g?.kind == io.tima.domain.chat.GroupKind.Public) pointerWords.pointerKindGroupOpen else pointerWords.pointerKindGroupClosed,
+                    null,
+                    list,
+                )
+            }
+            else -> {
+                val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == id }
+                io.tima.feature.chat.PointerEntity(
+                    level,
+                    chat?.let { bookDesk.personOfChat(it)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE) ?: it.title } ?: id.take(8),
+                    pointerWords.pointerKindChat,
+                    chat?.let(bookDesk.faceOfChat),
+                    list,
+                )
+            }
+        }
+    }.sortedByDescending { e -> e.pointers.maxOf { it.atMs } }
+    // Подпись над сообщением указателя: автор; у сообщества — ещё и группа (ПЛАН-(УК) УК3).
+    val pointerAuthorOf: (ChatLine) -> String? = { line ->
+        val who = line.senderId?.let { peopleCards[it] }?.line(catalogDesk.communityView.look(), PERSON_FIRST_LINE)
+        val group = sociumDesk.socialState.mine.firstOrNull { it.groupId == line.chatId }?.takeIf { it.communityId != null }?.title
+        listOfNotNull(if (line.outgoing) null else who, group).joinToString(" · ").ifBlank { null }
+    }
+    val pointerLoading = pointerWords.pointerLoading
+    val pointerUnavailable = pointerWords.pointerUnavailable
+    val pointerLineOf: (io.tima.domain.chat.Pointer) -> ChatLine = { p ->
+        p.asLine(pointerFound["${p.chatId}/${p.serverId}"], pointerLoading, pointerUnavailable)
+    }
+    // Найти сообщения указателей: база устройства, сохранённая копия, сервер (ПЛАН-(УК) УК1).
+    val lookUpPointers: (List<io.tima.domain.chat.Pointer>) -> Unit = { wanted ->
+        for (p in wanted) {
+            val key = "${p.chatId}/${p.serverId}"
+            val known = pointerFound[key]
+            if (known != null && known !is io.tima.domain.chat.FoundMessage.Offline) continue
+            scope.launch {
+                val kind = if (p.level.startsWith(io.tima.domain.chat.MessagePicks.PERSONAL)) "personal" else "group"
+                val found = runCatching { assembled.receiver.pointerFinder.find(kind, p.chatId, p.serverId) }
+                    .getOrDefault(io.tima.domain.chat.FoundMessage.Offline)
+                pointerFound[key] = found
+            }
+        }
+    }
+    // Переход по указателю: в буфер сущности — «из Указателей» и «куда» (ПЛАН-(БП)), переписку — открыть.
+    val openPointer: (io.tima.domain.chat.Pointer) -> Unit = { p ->
+        pointerLast = p
+        navDesk.jumpBuffers?.let { buffers ->
+            buffers.of(p.level).jumped(
+                io.tima.domain.chat.JumpPoint("", 0, io.tima.domain.chat.JumpKind.POINTERS),
+                io.tima.domain.chat.JumpPoint(p.chatId, p.serverId, io.tima.domain.chat.JumpKind.TO),
+            )
+            buffers.save(p.level)
+        }
+        Journal.note(LogCode.JUMP, "из указателей", "буфер" to p.level.substringBefore(':'))
+        pointerViewSheet = false
+        navigator.open(Where.Chat(p.chatId, null, jumpTo = p.serverId), Via.Pointer)
+    }
+    return PointerLooks(pointerEntities, pointerLineOf, lookUpPointers, openPointer, pointerAuthorOf)
 }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
 import io.tima.core.encryption.deviceIdentityFrom
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -267,3 +268,57 @@ internal fun TrustDesk.IdentityJobs() {
 
 /** Не чаще раза в полминуты — повторная аттестация по требованию сервера (ЗБ1). */
 private const val ATTEST_AGAIN_MS = 30_000L
+
+/** При запуске: уборка папки медиа по пределам из настроек и сверка журнала уведомлений с базой. */
+@Composable
+internal fun AppCore.StartJobs() {
+    // Уборка папки медиа при запуске — по пределам из настроек (Решения §6).
+    LaunchedEffect(assembled) {
+        val saved = environment.settings.all().first()
+        for (kind in listOf(io.tima.core.media.MediaFolder.PHOTO, io.tima.core.media.MediaFolder.FILE, io.tima.core.media.MediaFolder.VOICE)) {
+            val d = io.tima.core.media.MediaLimits.defaultsOf(kind)
+            val limits = io.tima.core.media.MediaLimits(
+                keepDays = saved["media.$kind.days"]?.toIntOrNull() ?: d.keepDays,
+                maxMegabytes = saved["media.$kind.mb"]?.toIntOrNull() ?: d.maxMegabytes,
+            )
+            val removed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                io.tima.core.media.MediaSweep.sweep(environment.media, kind, limits, msNow())
+            }
+            if (removed > 0) Journal.note(LogCode.FILE_STORE, "уборка", "раздел" to kind, "убрано" to removed)
+        }
+    }
+    // Числа вкладок, окон и строк — из журнала уведомлений (ПЛАН-(ЖУ)-ЖУРНАЛА-УВЕДОМЛЕНИЙ.md,
+    // ЖУ2): по сущностям, а не по сообщениям, и из одного места.
+    // Сверка журнала с базой при запуске (ЖУ1): после обновления журнал пуст, а
+    // непрочитанное есть; прочитанное могли отметить мимо журнала.
+    LaunchedEffect(assembled) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                assembled.notices.reconcile(
+                    unread = environment.readState.unreadChats(),
+                    missed = environment.readState.missedUnseen(session.userId),
+                    // Группы и каналы — по вершинам сервера, а не по базе (ПЛАН-(СЦ) §1.19, 5).
+                    tops = assembled.liveStates?.activeTops(),
+                    unreadGroups = assembled.liveStates?.unreadGroups().orEmpty(),
+                )
+            }.onFailure { Journal.trouble(LogCode.NOTICE, "журнал уведомлений не сверен", "почему" to it.message.orEmpty()) }
+        }
+    }
+}
+
+/** Код, принесённый камерой: привязка или заверение устройства, передача аккаунта. */
+@Composable
+internal fun AppCore.CodeJobs(linkCode: String?, transferCode: String?) {
+    // Код снаружи открывает подтверждение поверх всего: человек только что навёл камеру и
+    // ждёт ответа именно на это.
+    LaunchedEffect(linkCode) {
+        // Код заверения уже подключённого устройства (Р32) приходит тем же сканером.
+        linkCode?.let { where = if (io.tima.core.network.CertifyQr.isCertify(it)) Where.Certify(it) else Where.Link(it) }
+    }
+    // Код передачи приходит тем же путём и ведёт на приём: человек навёл камеру на чужой
+    // QR, и единственное, чего он ждёт, — поле для фразы. Сторона задаётся здесь, а не
+    // переключателем на экране: принёсший код — принимающий, других вариантов нет.
+    LaunchedEffect(transferCode) {
+        transferCode?.let { where = Where.Transfer(virtualUserId = null, brought = it) }
+    }
+}
