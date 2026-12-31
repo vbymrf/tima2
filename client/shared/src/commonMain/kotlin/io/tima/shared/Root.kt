@@ -1068,65 +1068,13 @@ private fun App(
     core.hold()
     // Список чатов — держателем (ПЛАН-(РК) РК3): `ChatsDesk.kt`.
     val chatsDesk = rememberChatsDesk(core)
-    // Вид главного окна (ПЛАН-(ВО)): панель перехода — показана, пока настройка не сказала «0» (Р2).
-    val layoutNav by remember { environment.settings.all().map { it[MainLayoutKeys.NAV] != "0" }.distinctUntilChanged() }.collectAsState(true)
-    // Раскладка главного окна (ПЛАН-(ВО) ВО4): где вкладки, разделы и панель перехода относительно списка.
-    val layoutOrder by remember { environment.settings.all().map { io.tima.feature.shell.layoutOf(it[MainLayoutKeys.ORDER]) }.distinctUntilChanged() }
-        .collectAsState(io.tima.feature.shell.DEFAULT_LAYOUT)
-    // Настройка «Переходы» (ПЛАН-(МП) М5): куда ведёт вход в окно каждым способом.
-    val arriveStored by remember {
-        environment.settings.all().map { all -> all.filterKeys { it.startsWith(MainLayoutKeys.ARRIVE) } }.distinctUntilChanged()
-    }.collectAsState(emptyMap())
-    SideEffect { navigator.arriveBy = arriveFrom(arriveStored) }
-    // Цепочки переходов переживают перезапуск (ПЛАН-(МП) М6, М19): читаются один раз — после снятия замка, чтобы
-    // переписка не мелькнула до пин-кода (М13), и только если человек ещё никуда не перешёл (ссылка, уведомление).
-    // Пишутся при каждой смене, с выдержкой: уход в фон и выход из окна записи не теряют.
-    val navStored by androidx.compose.runtime.produceState<String?>(null) {
-        value = runCatching { environment.settings.all().first()[MainLayoutKeys.CHAINS] }.getOrNull().orEmpty()
-    }
-    var navRestored by remember { mutableStateOf(false) }
-    LaunchedEffect(navStored, locked) {
-        val text = navStored ?: return@LaunchedEffect
-        if (navRestored || locked) return@LaunchedEffect
-        navRestored = true
-        if (text.isNotEmpty() && navigator.untouched) {
-            val (chains, origins) = NavStore.decode(text)
-            navigator.restore(chains, origins)
-            Journal.note(LogCode.NAV, "восстановлено", "окон" to chains.count { it.value.isNotEmpty() }, "откуда" to origins.size)
-        }
-    }
-    LaunchedEffect(navRestored) {
-        if (!navRestored) return@LaunchedEffect
-        @OptIn(kotlinx.coroutines.FlowPreview::class)
-        snapshotFlow { navigator.stored() }.distinctUntilChanged().debounce(600).collect { text ->
-            runCatching { environment.settings.put(MainLayoutKeys.CHAINS, text) }
-        }
-    }
-    // Подсказка к панели перехода (ВО8) показана? `null` — ещё не прочли настройки: не мигать подсказкой.
-    val navTipSeen by remember { environment.settings.all().map { it[MainLayoutKeys.NAV_TIP] == "1" }.distinctUntilChanged() }
-        .collectAsState(null)
-    // Буферы переходов (ПЛАН-(БП)): на устройстве, в настройках; читаются один раз — дальше живут здесь.
-    val jumpStored by androidx.compose.runtime.produceState<Map<String, String>?>(null) {
-        value = runCatching { environment.settings.all().first() }.getOrDefault(emptyMap())
-    }
-    val jumpBuffers = remember(jumpStored != null) {
-        jumpStored?.let { stored ->
-            io.tima.feature.chat.JumpBuffers(stored) { k, v -> scope.launch { runCatching { environment.settings.put(k, v) } } }
-        }
-    }
+    // Переходы и раскладка — держателем (ПЛАН-(РК) РК6): `NavDesk.kt`.
+    val navDesk = rememberNavDesk(core)
+    navDesk.RestoreJobs(locked)
     // Социум — держателем (ПЛАН-(РК) РК3): `SociumDesk.kt`.
     val sociumDesk = rememberSociumDesk(core)
-    // Куда человек ходил — второй вопрос правила журнала («что он делал»). Пишется смена,
-    // а не каждая перерисовка: журнал должен читаться, а не разбухать.
-    // Кодом, а не названием (заказчик 2026-09-27): код один на любом языке и находится
-    // поиском в любом отчёте. Что значит код — в РЕЕСТР, для человека.
-    LaunchedEffect(where) { Journal.note(LogCode.SCREEN_OPEN, whereCode(where)) }
+    navDesk.PlaceJournal()
 
-    // Смена окна — тоже «что человек делал»: половина жалоб про конкретное окно.
-    // В журнал — ключ, а не надпись: журнал читает чинящий, и запись не должна менять
-    // вид от языка приложения.
-    // Номер — тот, которым окна зовёт заказчик: окно 0 — звонок, окно 6 — стенд.
-    LaunchedEffect(window) { Journal.note(LogCode.WINDOW_OPEN, window.name, "номер" to window.ordinal) }
     // Аккаунты — держателем (ПЛАН-(РК) РК2): `AccountsDesk.kt`.
     val accountsDesk = rememberAccountsDesk(core)
     // Контакты и книга — держателем (ПЛАН-(РК) РК2): `BookDesk.kt`.
@@ -1137,49 +1085,7 @@ private fun App(
     // Указатели — держателем (ПЛАН-(РК) РК2): `PointersDesk.kt`.
     val pointersDesk = rememberPointersDesk(core)
     pointersDesk.Effects()
-    /** Вкладка Социума — здесь, чтобы пережить подокно «Вид» (оно перестраивает окно). */
-    // «Социум» открывается на «Каталоге» — он первый (заказчик 2026-10-05).
-    // Вкладки окон — правило состава журнала («открытие окна, вкладки»); до 2026-10-08 их не
-    // было, и «открыл Звонки» приходилось угадывать по запросу `calls/seen`.
-    // Вкладки всех окон — одно место (беда 2026-10-08); у «Социума» и «Телефона» — оно же.
-    val windowTabs = remember { io.tima.feature.shell.WindowTabs() }
-    // Нажали строку уведомления (ПЛАН-(МП) М8): одна переписка — в неё, несколько — на вкладку; «откуда» запоминается.
-    // Ждём восстановления цепочек и снятия замка: иначе восстановленное перекрыло бы переход.
-    val noticeTap by NoticeTaps.pending.collectAsState()
-    LaunchedEffect(noticeTap, navRestored, locked) {
-        val code = noticeTap ?: return@LaunchedEffect
-        if (!navRestored || locked) return@LaunchedEffect
-        NoticeTaps.pending.value = null
-        val (tab, entity) = NoticeTaps.parse(code) ?: return@LaunchedEffect
-        val target = noticeWindowOf(tab)
-        navigator.enter(target, Via.SystemNotice)
-        windowTabs.choose(target, windowTabOf(tab))
-        if (entity != null && (tab == io.tima.domain.chat.NoticeTab.Chats || tab == io.tima.domain.chat.NoticeTab.Groups)) {
-            navigator.open(Where.Chat(entity, null), Via.SystemNotice)
-        }
-    }
-    // Системная «Назад» (ПЛАН-(МП) М7): сначала закрыть переключатель окон, потом — по цепочке переходов.
-    DisposableEffect(navigator) {
-        SystemBack.handle = {
-            val top = navigator.where
-            when {
-                SystemBack.inner?.invoke() == true -> true
-                accountsDesk.windowSwitcher -> {
-                    accountsDesk.windowSwitcher = false
-                    true
-                }
-                // Пункт настроек — назад в их список, как кнопкой в шапке пункта: настройки — одно звено цепочки.
-                top is Where.Settings && top.item != null -> {
-                    navigator.open(Where.Settings(), Via.Open)
-                    true
-                }
-                else -> navigator.back()
-            }
-        }
-        onDispose { SystemBack.handle = null }
-    }
-    var socialTab by remember(windowTabs) { windowTabs.state(Window.Social, WindowTab.Catalogue) }
-    LaunchedEffect(socialTab) { Journal.note(LogCode.SCREEN_OPEN, "tab", "окно" to Window.Social.name, "вкладка" to socialTab.name) }
+    navDesk.TapJobs(locked, accountsDesk)
     // Уборка папки медиа при запуске — по пределам из настроек (Решения §6).
     LaunchedEffect(assembled) {
         val saved = environment.settings.all().first()
@@ -1235,32 +1141,9 @@ private fun App(
 
     callDesk.HostJobs()
 
-    // Звонок кончился и окно закрыли — уходим туда, откуда пришли. Оставить человека в
-    // окне, которого больше нет, нельзя: свайп и переключатель его уже не показывают.
-    // Отключённое окно (Медиа, 2026-10-08) могло остаться открытым с прошлого запуска — в нём
-    // не задерживаемся: ни свайпом, ни переключателем оттуда не уйти в понятное место.
-    LaunchedEffect(window) { if (window in Window.OFF) window = Window.Phone }
+    navDesk.TabJobs()
     // Язык и страна, черновик отчёта о проблеме — держателем (ПЛАН-(РК) РК3): `SettingsDesk.kt`.
     val settingsDesk = rememberSettingsDesk(core)
-    var phoneTab by remember(windowTabs) { windowTabs.state(Window.Phone, WindowTab.Chats) }
-    LaunchedEffect(phoneTab) { Journal.note(LogCode.SCREEN_OPEN, "tab", "окно" to Window.Phone.name, "вкладка" to phoneTab.name) }
-
-    // Откуда ушли в настройки (ПЛАН-(Б)-ОТЛАДКИ.md, Б2). Запоминается ЗДЕСЬ, в момент
-    // перехода: к моменту отправки отчёта «текущее окно» будет «Настройки», то есть
-    // бесполезным. Вкладка есть только у окна «Телефон» — у остальных её пока нет, и
-    // выдумывать нечего.
-    var cameFrom by remember { mutableStateOf<Origin?>(null) }
-
-    val toSettings: () -> Unit = {
-        cameFrom = Origin(
-            window,
-            // Вкладка в отчёте называется ПО-РУССКИ и всегда: отчёт читает тот, кто
-            // чинит, и переведённый он перестаёт совпадать с тем, что ищут поиском
-            // (ПЛАН-(Я)-ЯЗЫКА, «что не переводится»).
-            if (window == Window.Phone) RussianWords.tabs.label(phoneTab) else "",
-        )
-        where = Where.Settings()
-    }
 
     // Код снаружи открывает подтверждение поверх всего: человек только что навёл камеру и
     // ждёт ответа именно на это.
@@ -1331,90 +1214,11 @@ private fun App(
 
     chatsDesk.Loops(readOnly, accountCopy, onPending)
 
-    // Свайп по средней зоне ведёт к соседнему окну в порядке переключателя, и ряд
-    // **замкнут в кольцо**: с последнего окна свайп ведёт на первое и обратно.
-    //
-    // ── ЭТО ОБРАТНОЕ ПРЕЖНЕМУ РЕШЕНИЮ, И ВОТ ПОЧЕМУ ─────────────────────────
-    //
-    // Здесь стояло «края не заворачиваются: человек, дойдя до края, видит, что край
-    // есть». Довод был не пустой, но его перевесило то, что временные окна стоят по
-    // разным концам ряда: звонок первым, стенд последним. Без кольца из окна звонка до
-    // стенда пять свайпов — ровно в тот момент, когда нужен один (заказчик 2026-09-21).
-    //
-    // Кольцо при этом ничего не прячет: переключатель окон показывает весь ряд целиком,
-    // и где он кончается, видно там.
-    // ── ПЕСОЧНЫЕ ЧАСЫ ПРИ СМЕНЕ ОКНА (ПЛАН-(БС) Э4, заказчик 2026-10-08) ─────
-    //
-    // Окно строится с нуля, и на слабом телефоне кадр перехода долгий: экран стоял, человек
-    // свайпал ещё раз и проскакивал дальше. Теперь переход — в два кадра: первым рисуются
-    // часы поверх прежнего окна, вторым строится новое. Часы снимаются, когда новое окно
-    // нарисовано. После быстрого перехода часов нет — окно меняется сразу, без лишнего кадра.
-    //
-    // Ожидаемое окно корень **не читает** — ни в теле, ни ключом эффекта: иначе показ и снятие
-    // часов перестраивали бы весь корень, а это ровно та работа, которую часы прикрывают
-    // (Redmi 2026-10-09: два лишних кадра по 140 мс на переход). Читает его только слой часов.
-    val windowAwaited = remember { mutableStateOf<Window?>(null) }
-    val switchClock = remember { WindowSwitchClock() }
-    // Вход в окно — способом (ПЛАН-(МП) М3): свайп — в точку окна, переключатель — в начальное положение, то есть
-    // цепочка окна пустеет и вкладка — первая. Способ ждущего перехода — рядом с ним, не состоянием: часы его не читают.
-    val awaitedBy = remember { arrayOf(Via.Switcher) }
-    val arriveAt: (Window, Via) -> Unit = { target, by ->
-        if (navigator.enter(target, by) == Arrive.Start && (by == Via.Switcher || by == Via.Panel)) windowTabs.reset(target)
-    }
-    val goToWindow: (Window, Via) -> Unit = { target, by ->
-        when {
-            target == window -> arriveAt(target, by)
-            switchClock.needed -> {
-                awaitedBy[0] = by
-                windowAwaited.value = target
-            }
-            else -> {
-                switchClock.started()
-                arriveAt(target, by)
-            }
-        }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { windowAwaited.value }.collect { target ->
-            if (target == null) return@collect
-            withFrameNanos { } // кадр с часами нарисован
-            switchClock.started()
-            arriveAt(target, awaitedBy[0])
-        }
-    }
-    LaunchedEffect(window) {
-        withFrameNanos { } // новое окно нарисовано
-        switchClock.finished()?.let { ms -> Journal.note(LogCode.SCREEN_OPEN, "окно построено", "окно" to window.name, "мс" to ms) }
-        windowAwaited.value = null
-    }
+    navDesk.SwitchJobs()
 
-    val switchWindow: (InSide) -> Unit = { where_ ->
-        // По показанным окнам, а не по перечню: окно 0 есть только во время звонка, и
-        // свайпом в него попадать, когда его нет в переключателе, было бы странно.
-        val order = Window.shown(callDesk.callHost.active, callDesk.benchState.on)
-        val at = order.indexOf(window)
-        if (at >= 0) {
-            // Прибавляем размер до остатка: у отрицательного числа остаток в Kotlin
-            // отрицателен, и свайп с первого окна ушёл бы в -1, то есть никуда.
-            val step = if (where_ == InSide.Next) 1 else -1
-            Journal.note(LogCode.SCREEN_OPEN, "swipe", "из" to window.name, "куда" to where_.name)
-            goToWindow(order[(at + step + order.size) % order.size], Via.Swipe)
-        }
-    }
+    val switchWindow: (InSide) -> Unit = { side -> navDesk.switchWindow(callDesk, side) }
 
-    // Пара меток для сценариев (ПЛАН-(МО)-МЕТОК-ОКОН): место считается здесь, подокно — в каждой
-    // ветке ниже, у которой свой `return`: такое подокно подменяет весь экран, и места под ним
-    // в дереве нет. Место в паре — то, куда вернёмся, закрыв подокно.
-    val place = placeCode(window, where, callDesk.callHost) { w ->
-        when (w) {
-            Window.Phone -> phoneTab
-            Window.Social -> socialTab
-            Window.Media -> windowTabs.state(Window.Media, WindowTab.Common).value
-            Window.Activity -> windowTabs.state(Window.Activity, WindowTab.Answers).value
-            Window.Page -> windowTabs.state(Window.Page, WindowTab.Feed).value
-            else -> null
-        }
-    }
+    val place = navDesk.place(callDesk.callHost)
     val innerPopups = remember { InnerPopups() }
 
     if (bookDesk.InviteOverlay(place)) return
@@ -1493,7 +1297,7 @@ private fun App(
     // Переход по указателю: в буфер сущности — «из Указателей» и «куда» (ПЛАН-(БП)), переписку — открыть.
     val openPointer: (io.tima.domain.chat.Pointer) -> Unit = { p ->
         pointersDesk.pointerLast = p
-        jumpBuffers?.let { buffers ->
+        navDesk.jumpBuffers?.let { buffers ->
             buffers.of(p.level).jumped(
                 io.tima.domain.chat.JumpPoint("", 0, io.tima.domain.chat.JumpKind.POINTERS),
                 io.tima.domain.chat.JumpPoint(p.chatId, p.serverId, io.tima.domain.chat.JumpKind.TO),
@@ -1509,7 +1313,7 @@ private fun App(
 
     if (pointersDesk.SectionsOverlay(commonName, place)) return
 
-    if (bookDesk.BookViewOverlay(phoneTab, place)) return
+    if (bookDesk.BookViewOverlay(navDesk.phoneTab, place)) return
 
     val groupView = callDesk.rememberGroupView()
     if (callDesk.GroupCallOverlay(groupView, place)) return
@@ -1527,7 +1331,7 @@ private fun App(
 
     if (accountsDesk.SwitcherOverlay(
             accounts, newsOf, cardOf, lostOf, unsent, onSwitchAccount, onLeave, onExit,
-            callDesk.callHost, callDesk.benchState, chatsDesk.noticeCounts, wallDesk.pageNow, wallDesk.friendsState, goToWindow, place,
+            callDesk.callHost, callDesk.benchState, chatsDesk.noticeCounts, wallDesk.pageNow, wallDesk.friendsState, navDesk.goToWindow, place,
         )
     ) return
 
@@ -1560,7 +1364,7 @@ private fun App(
             is io.tima.domain.chat.InAppTarget.Chat -> navigator.open(Where.Chat(t.chatId, null), Via.InApp)
             io.tima.domain.chat.InAppTarget.Calls -> {
                 navigator.enter(Window.Phone, Via.InApp)
-                windowTabs.choose(Window.Phone, WindowTab.Calls)
+                navDesk.windowTabs.choose(Window.Phone, WindowTab.Calls)
             }
             is io.tima.domain.chat.InAppTarget.Comment -> {
                 sociumDesk.commentsTop = CommentsTop(
@@ -1729,9 +1533,9 @@ private fun App(
     // Ссылка снаружи (ПЛАН-(СЦ) §1.21): система отдала `https://tim-a.ru/e/<код>` — открываем, когда цепочки
     // восстановлены и замок снят, как нажатие уведомления.
     val linkTap by LinkTaps.pending.collectAsState()
-    LaunchedEffect(linkTap, navRestored, locked) {
+    LaunchedEffect(linkTap, navDesk.navRestored, locked) {
         val url = linkTap ?: return@LaunchedEffect
-        if (!navRestored || locked) return@LaunchedEffect
+        if (!navDesk.navRestored || locked) return@LaunchedEffect
         LinkTaps.pending.value = null
         Journal.note(LogCode.NAV, "ссылка снаружи")
         timaLink(url)
@@ -1747,7 +1551,7 @@ private fun App(
         LocalActiveCall provides callLive.activeCall.takeIf { callDesk.callHost.active && window != Window.Call },
         // Панель перехода (ПЛАН-(ВО) ВО2): показана по умолчанию (Р2); скрыта настройкой — пузыри в шапке (ВО3).
         // Подсказка к панели — пока не закрыли (ВО8): «Понятно» и «Настройки» помечают её показанной.
-        io.tima.feature.shell.LocalWindowNavTip provides if (layoutNav && navTipSeen == false) {
+        io.tima.feature.shell.LocalWindowNavTip provides if (navDesk.layoutNav && navDesk.navTipSeen == false) {
             io.tima.feature.shell.WindowNavTip(
                 onClose = {
                     Journal.note(LogCode.NAV, "подсказка", "итог" to "close")
@@ -1763,7 +1567,7 @@ private fun App(
             null
         },
         // Панель скрыта — пузыри «Телефона» и «Социума» в шапке (ВО3); нажатие — окно и вкладка последнего пришедшего.
-        io.tima.feature.shell.LocalHeaderNotices provides if (layoutNav) {
+        io.tima.feature.shell.LocalHeaderNotices provides if (navDesk.layoutNav) {
             emptyList()
         } else {
             io.tima.feature.shell.HEADER_NOTICE_WINDOWS.mapNotNull { w ->
@@ -1775,23 +1579,23 @@ private fun App(
                     io.tima.feature.shell.HeaderNotice(w, n) {
                         val tab = chatsDesk.noticeCounts.latest(tabs)?.let { headerTabOf(w, it) }
                         navigator.enter(w, Via.HeaderNotice)
-                        tab?.let { windowTabs.choose(w, it) }
+                        tab?.let { navDesk.windowTabs.choose(w, it) }
                     }
                 }
             }
         },
-        io.tima.feature.shell.LocalMainLayout provides layoutOrder,
-        io.tima.feature.shell.LocalWindowNav provides if (layoutNav) {
+        io.tima.feature.shell.LocalMainLayout provides navDesk.layoutOrder,
+        io.tima.feature.shell.LocalWindowNav provides if (navDesk.layoutNav) {
             io.tima.feature.shell.WindowNav(
                 current = window,
                 windows = io.tima.feature.shell.navWindows(),
                 counters = windowCounters(chatsDesk.noticeCounts, wallDesk.pageNow.wall?.followersNew ?: 0, wallDesk.friendsState.newCount),
-                onSelect = { goToWindow(it, Via.Panel) },
+                onSelect = { navDesk.goToWindow(it, Via.Panel) },
             )
         } else {
             null
         },
-        io.tima.feature.shell.LocalWindowTabs provides windowTabs,
+        io.tima.feature.shell.LocalWindowTabs provides navDesk.windowTabs,
         LocalInnerPopups provides innerPopups,
     ) {
     // Групповой звонок для окна 0 и области 3 широкого формата (ГЗ4, ГЗ8).
@@ -1833,7 +1637,7 @@ private fun App(
                 // Рейка ПК — в точку окна: с его цепочкой подокон (ПЛАН-(МП) М3).
                 onSelect = { selected -> navigator.enter(selected, Via.Rail) },
                 counters = windowCounters(chatsDesk.noticeCounts, wallDesk.pageNow.wall?.followersNew ?: 0, wallDesk.friendsState.newCount),
-                onSettings = toSettings,
+                onSettings = navDesk.toSettings,
                 inCall = callDesk.callHost.active,
                 bench = callDesk.benchState.on,
                 onExit = onExit?.let { { accountsDesk.closeAsked = true } },
@@ -1920,7 +1724,7 @@ private fun App(
                                 settingsDesk.problemPhotos = listOfNotNull(frame?.let { io.tima.feature.shell.ProblemPhoto("image/jpeg", it, fromCall = true) })
                                 settingsDesk.problemKind = io.tima.feature.shell.ProblemKind.Calls
                                 settingsDesk.problemDraft = ""
-                                cameFrom = Origin(Window.Call)
+                                navDesk.cameFrom = Origin(Window.Call)
                                 where = Where.Settings(SettingsItem.PROBLEM)
                             }
                         } else {
@@ -1973,7 +1777,7 @@ private fun App(
                             onMinimize = {
                                 Journal.note(LogCode.CALL, "окно звонка свёрнуто")
                                 navigator.enter(Window.Phone, Via.Minimize)
-                                windowTabs.choose(Window.Phone, WindowTab.Chats)
+                                navDesk.windowTabs.choose(Window.Phone, WindowTab.Chats)
                             },
                             onSaveTraffic = callDesk.callHost::saveTraffic,
                             onScreenShare = if (callDesk.callHost.screenShareable) callDesk.callHost::screenShare else null,
@@ -2022,8 +1826,8 @@ private fun App(
                     tagOf = { chat ->
                         callDesk.callGroupsTtl[chat.chatId]?.let { wordsNow.groupCall.ttl(((it - msNow()) / 3_600_000L).toInt().coerceAtLeast(0)) }
                     },
-                    tab = phoneTab,
-                    onTab = { phoneTab = it },
+                    tab = navDesk.phoneTab,
+                    onTab = { navDesk.phoneTab = it },
                     myUserId = session.userId,
                     callsState = callDesk.callsState,
                     // Имя и лицо в журнале — тем же механизмом, что везде (Д14): сервер
@@ -2117,7 +1921,7 @@ private fun App(
                         bookDesk.findPurpose = io.tima.feature.chat.FindPurpose.Write
                         bookDesk.newContact = true
                     },
-                    onSettings = toSettings,
+                    onSettings = navDesk.toSettings,
                     onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onNeighbourWindow = switchWindow,
                     onView = { bookDesk.bookView = true },
@@ -2243,14 +2047,14 @@ private fun App(
                         onSwitchWindows = { accountsDesk.windowSwitcher = true },
                         onSearch = {
                             socialSearching = !socialSearching
-                            if (socialSearching) socialTab = io.tima.feature.shell.WindowTab.Catalogue else searchQuery = ""
+                            if (socialSearching) navDesk.socialTab = io.tima.feature.shell.WindowTab.Catalogue else searchQuery = ""
                             Journal.note(LogCode.NAV, "поиск социума", "открыт" to socialSearching)
                         },
-                        onSettings = toSettings,
+                        onSettings = navDesk.toSettings,
                         onNeighbourWindow = switchWindow,
                         onCatalogView = { catalogDesk.communityViewSheet = true },
-                        tab = socialTab,
-                        onTab = { socialTab = it },
+                        tab = navDesk.socialTab,
+                        onTab = { navDesk.socialTab = it },
                         countOf = { t -> if (t == io.tima.feature.shell.WindowTab.Friends) wallDesk.friendsState.newCount else 0 },
                         // Полоса разделов (В/Г) — только в виде «полоса» и когда есть что выбирать.
                         catalogRow = if (!catalogDesk.communityView.folders && catalogDesk.communityShelves.isNotEmpty()) {
@@ -2385,7 +2189,7 @@ private fun App(
                 Window.Media -> MediaWindow(
                     onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onSearch = {},
-                    onSettings = toSettings,
+                    onSettings = navDesk.toSettings,
                     onNeighbourWindow = switchWindow,
                 )
 
@@ -2445,7 +2249,7 @@ private fun App(
                     },
                     onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onSearch = {},
-                    onSettings = toSettings,
+                    onSettings = navDesk.toSettings,
                     onNeighbourWindow = switchWindow,
                     onPointersView = { pointersDesk.pointerViewSheet = true },
                     pointersRow = {
@@ -2529,7 +2333,7 @@ private fun App(
                 Window.Page -> PageWindow(
                     onSwitchWindows = { accountsDesk.windowSwitcher = true },
                     onSearch = {},
-                    onSettings = toSettings,
+                    onSettings = navDesk.toSettings,
                     onNeighbourWindow = switchWindow,
                     // Стена (ПЛАН-(ОЛ) ОЛ13, заказчик 2026-12-31): вкладки «Стена · Подписки»; справа от «Стены» —
                     // «⚙ Стена» с числом новых подписчиков, она открывает лист Стены.
@@ -3321,7 +3125,7 @@ private fun App(
                             onEditorClosed = { editor = null },
                             notice = said,
                             jumpPlace = current.jumpTo?.let { target ->
-                                jumpBuffers?.let { buffers ->
+                                navDesk.jumpBuffers?.let { buffers ->
                                     val chat = "channel:" + current.channelId
                                     io.tima.feature.chat.JumpPlace(
                                         buffers = buffers,
@@ -3901,7 +3705,7 @@ private fun App(
                                             }
                                             sociumDesk.social.refresh()
                                             // Из канала — в «Социум» с начала (3а#): лента канала без подписки — не то, куда хотели.
-                                            if (kind == "channel") goToWindow(Window.Social, Via.Switcher) else where = Where.Nothing
+                                            if (kind == "channel") navDesk.goToWindow(Window.Social, Via.Switcher) else where = Where.Nothing
                                         }
                                     }
                                 },
@@ -4460,7 +4264,7 @@ private fun App(
                             deviceId = session.deviceId,
                             signedIn = session.accessToken.isNotBlank(),
                         ),
-                        origin = cameFrom,
+                        origin = navDesk.cameFrom,
                         problemDraft = settingsDesk.problemDraft,
                         problemPhotos = settingsDesk.problemPhotos,
                         problemKind = settingsDesk.problemKind,
@@ -4608,7 +4412,7 @@ private fun App(
                             Journal.note(LogCode.NAV, "комментарии: шапка", "к" to "переписке")
                             where = Where.Chat(current.chatId, current.name, jumpTo = root)
                         },
-                        jumpPlace = jumpBuffers?.let { buffers ->
+                        jumpPlace = navDesk.jumpBuffers?.let { buffers ->
                             val mineGroup = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }
                             val isGroup = mineGroup != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
                             val home = mineGroup?.communityId?.ifBlank { null }
@@ -4621,7 +4425,7 @@ private fun App(
                                 elsewhere = { other, number -> navigator.open(Where.Chat(other, null, jumpTo = number), Via.Link) },
                                 pointers = {
                                     pointersDesk.pointerOpened = io.tima.domain.chat.JumpBuffer.keyOf(current.chatId, isGroup, home)
-                                    windowTabs.choose(Window.Activity, WindowTab.Pointers)
+                                    navDesk.windowTabs.choose(Window.Activity, WindowTab.Pointers)
                                     navigator.enter(Window.Activity, Via.Pointer)
                                 },
                                 jumpTo = current.jumpTo,
@@ -4836,7 +4640,7 @@ private fun App(
                         onReportFailed = { reason, waiting ->
                             val what = if (waiting) "Сообщение висит в очереди" else "Сообщение не отправилось"
                             settingsDesk.problemDraft = "$what. Причина: ${reason ?: "не сохранена"}. Переписка ${current.chatId.take(8)}."
-                            cameFrom = Origin(window, (if (waiting) "ждёт: " else "не отправилось: ") + (reason ?: "без причины"))
+                            navDesk.cameFrom = Origin(window, (if (waiting) "ждёт: " else "не отправилось: ") + (reason ?: "без причины"))
                             where = Where.Settings(SettingsItem.PROBLEM)
                         },
                     )
@@ -5565,7 +5369,7 @@ private fun App(
         onOpen = openInside,
     )
     // Часы — пока строится окно, в которое перешли (Э4).
-    HourglassLayer(windowAwaited)
+    HourglassLayer(navDesk.windowAwaited)
     // Замок пин-кода (ПЛАН-(ПН)) — поверх всего, но не поверх звонка: входящий принимается без
     // пина (Р11), а пин спрашивается, когда звонок кончился.
     if (locked && pin != null && lockWho != null && !callDesk.callHost.active) {
