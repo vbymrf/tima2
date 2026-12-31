@@ -4,6 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import io.tima.core.diag.Journal
+import io.tima.core.diag.LogCode
 import io.tima.domain.account.Session
 import io.tima.domain.chat.ChatPerson
 import io.tima.feature.shell.Window
@@ -122,4 +126,35 @@ internal fun AppCore.PeopleJobs() {
     LaunchedEffect(assembled) {
         assembled.senderStamps.collect { people.stamp(it.userId, it.profileRev, it.groupId, it.hue) }
     }
+}
+
+/**
+ * Ядро корня: создаётся один раз на собранное окружение и живёт вместе с `App`.
+ *
+ * Куда человек перешёл и в каком окне — в [Navigator] (ПЛАН-(РФ) РФ1). Окно начинается с «Телефона» и хранится
+ * у процесса ([CallKeep]), а не в окне: Android пересоздаёт окно сам (Redmi 2026-09-30), и открытое окно 0 или 6
+ * не должно пропадать вместе с ним. Перенесено из начала `App` дословно (ПЛАН-(РК) РК9).
+ */
+@Composable
+internal fun rememberAppCore(assembled: Assembled, platform: Platform): AppCore {
+    val environment = assembled.environment
+    val network = assembled.network
+    val session = assembled.session
+    val scope = rememberCoroutineScope()
+    // Куда человек перешёл и в каком окне — в [Navigator] (ПЛАН-(РФ) РФ1): здесь только чтение и запись через него.
+    // Окно начинается с «Телефона» и хранится у процесса ([CallKeep]), а не в окне: Android пересоздаёт окно сам
+    // (Redmi 2026-09-30), и открытое окно 0 или 6 не должно пропадать вместе с ним.
+    val windowState = remember(session.deviceId) { CallKeep.window(session.deviceId) }
+    val navigator = remember(windowState) {
+        Navigator(windowState) { what, details -> Journal.note(LogCode.NAV, what, *details.toTypedArray()) }
+    }
+    // Люди за идентификаторами — одно место на книгу, реплики и состав (2026-09-18).
+    val people = remember(assembled) { People(network.directory, environment.bookStorage, scope, network.media) }
+    // Общее ядро (ПЛАН-(РК) РК1): службы, платформа, область корутин, переходы и люди одним объектом. Его
+    // получают держатели тем и маршруты подокон — вместо десятка переменных `App` каждому.
+    val core = remember(assembled, platform, scope, navigator, people) {
+        AppCore(assembled, platform, scope, navigator, people)
+    }
+    core.hold()
+    return core
 }

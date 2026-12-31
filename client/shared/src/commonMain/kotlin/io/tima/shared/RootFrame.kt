@@ -101,12 +101,8 @@ internal fun AppCore.Frame(
     chatSections: List<SectionTab>,
     groupView: io.tima.feature.call.GroupView,
     innerPopups: InnerPopups,
-    lookUpPointers: (List<io.tima.domain.chat.Pointer>) -> Unit,
-    openPointer: (io.tima.domain.chat.Pointer) -> Unit,
     place: String,
-    pointerAuthorOf: (ChatLine) -> String?,
-    pointerEntities: List<io.tima.feature.chat.PointerEntity>,
-    pointerLineOf: (io.tima.domain.chat.Pointer) -> ChatLine,
+    pointerLooks: PointerLooks,
     switchWindow: (InSide) -> Unit,
 ) {
     // Ширины полос, выставленные мышью (заказчик 2026-09-27), — в настройках устройства:
@@ -461,11 +457,11 @@ internal fun AppCore.Frame(
                     navDesk,
                     pointersDesk,
                     sociumDesk,
-                    lookUpPointers,
-                    openPointer,
-                    pointerAuthorOf,
-                    pointerEntities,
-                    pointerLineOf,
+                    pointerLooks.lookUpPointers,
+                    pointerLooks.openPointer,
+                    pointerLooks.pointerAuthorOf,
+                    pointerLooks.pointerEntities,
+                    pointerLooks.pointerLineOf,
                     switchWindow,
                 )
                 Window.Bench -> BenchWindowRoute(callDesk, switchWindow)

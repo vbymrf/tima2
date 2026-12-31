@@ -81,14 +81,12 @@ internal fun PointersDesk.Effects() {
  * @return `true` — окно на экране, и корень дальше не рисуется.
  */
 @Composable
-internal fun PointersDesk.ViewOverlay(
-    pointerEntities: List<io.tima.feature.chat.PointerEntity>,
-    pointerLineOf: (io.tima.domain.chat.Pointer) -> ChatLine,
-    lookUpPointers: (List<io.tima.domain.chat.Pointer>) -> Unit,
-    openPointer: (io.tima.domain.chat.Pointer) -> Unit,
-    pointerAuthorOf: (ChatLine) -> String?,
-    place: String,
-): Boolean {
+internal fun PointersDesk.ViewOverlay(looks: PointerLooks, place: String): Boolean {
+    val pointerEntities = looks.pointerEntities
+    val pointerLineOf = looks.pointerLineOf
+    val lookUpPointers = looks.lookUpPointers
+    val openPointer = looks.openPointer
+    val pointerAuthorOf = looks.pointerAuthorOf
     if (pointerViewSheet) {
         BookViewSheet(
             view = pointerView,
