@@ -1073,42 +1073,6 @@ private fun App(
     // Раскладка главного окна (ПЛАН-(ВО) ВО4): где вкладки, разделы и панель перехода относительно списка.
     val layoutOrder by remember { environment.settings.all().map { io.tima.feature.shell.layoutOf(it[MainLayoutKeys.ORDER]) }.distinctUntilChanged() }
         .collectAsState(io.tima.feature.shell.DEFAULT_LAYOUT)
-    // Режим адаптации и увеличение (ПЛАН-(ЗН) ЗН5, ЗН8). Снимок берётся при начале звонка. Вид окна один (ЗН9).
-    // ПК (движок с выбором устройств) — своя обрезка кнопками (ФЗ17, решение 10): ступень и сдвиг, без руки.
-    val pcZoom = callEngine is io.tima.core.call.CallDevices
-    val callLookNow by remember(pcZoom) {
-        environment.settings.all().map {
-            CallLookSnap(
-                io.tima.core.call.CallLookKeys.adapt(it),
-                if (pcZoom) io.tima.core.call.CallLookKeys.pcCrop(it) else io.tima.core.call.CallLookKeys.preset(it),
-            )
-        }.distinctUntilChanged()
-    }.collectAsState(CallLookSnap(adapt = false, preset = io.tima.core.call.CameraCrop.FULL))
-    // Выбор увеличения — для строки в листе звонка (ФЗ11).
-    val zoomSaved by remember {
-        environment.settings.all().map { io.tima.core.call.CallLookKeys.zoom(it) to io.tima.core.call.CallLookKeys.hand(it) }.distinctUntilChanged()
-    }.collectAsState(1f to io.tima.core.call.CallHand.Right)
-    // Последний открытый раздел листа «Фильтры» (ФЗ9).
-    val filterSection by remember {
-        environment.settings.all().map { io.tima.core.call.FilterSection.of(it[io.tima.core.call.CallFilterKeys.SECTION]) }.distinctUntilChanged()
-    }.collectAsState(io.tima.core.call.FilterSection.Beauty)
-    // Стандарт при обновлении (ФЗ13, заказчик 2026-11-12, вариант «б»): один раз — увеличение 1.3× обеими (телефон),
-    // фильтры включены, «Сглаживание» 50; дальше выбор человека не трогается.
-    LaunchedEffect(pcZoom) {
-        runCatching {
-            val all = environment.settings.all().first()
-            val writes = io.tima.core.call.CallDefaults.writes(all, phone = !pcZoom)
-            if (writes.isNotEmpty()) {
-                writes.forEach { (k, v) -> environment.settings.put(k, v) }
-                Journal.note(LogCode.CALL, "стандарт звонка при обновлении", "что" to writes.keys.joinToString(" "))
-            }
-        }
-    }
-    var callLook by remember { mutableStateOf<CallLookSnap?>(null) }
-    // Фильтры своего видео (ПЛАН-(ФЗ)): выбор помнится в настройках устройства (решение 6) и сразу уходит в движок.
-    val savedFilters by remember {
-        environment.settings.all().map { io.tima.core.call.CallFilterKeys.read(it) }.distinctUntilChanged()
-    }.collectAsState(null)
     // Настройка «Переходы» (ПЛАН-(МП) М5): куда ведёт вход в окно каждым способом.
     val arriveStored by remember {
         environment.settings.all().map { all -> all.filterKeys { it.startsWith(MainLayoutKeys.ARRIVE) } }.distinctUntilChanged()
@@ -1158,27 +1122,6 @@ private fun App(
     // поиском в любом отчёте. Что значит код — в РЕЕСТР, для человека.
     LaunchedEffect(where) { Journal.note(LogCode.SCREEN_OPEN, whereCode(where)) }
 
-    /**
-     * Показать окно 0 — **и убрать то, что его закрывает**.
-     *
-     * ── ДВА ШАГА, И ВТОРОЙ ЗАБЫВАЕТСЯ ───────────────────────────────────────
-     *
-     * Переписка, книга, личная страница, настройки — всё это подокна, и лежат они ПОВЕРХ
-     * окна. Сменить окно под подокном значит открыть звонок невидимым: он идёт, а человек
-     * видит прежний экран.
-     *
-     * Так уже было с исходящим (ЗВ1) — там второй шаг дописали. **На входящем он остался
-     * забытым**, и это оказалось хуже: звонящий волен нажать «позвонить» откуда угодно, а
-     * принимающий чаще всего сидит именно в переписке. Вызов приходил, журнал честно
-     * писал «входящий звонок», экран не менялся, и через сорок пять секунд сторож клал
-     * трубку. Со стороны выглядело как «позвонить нельзя в принципе» (2026-09-20).
-     *
-     * Поэтому вход в окно 0 теперь один на всех: и набор, и входящий, и плашка.
-     */
-    fun showCall() {
-        // Откуда ушли в звонок — запоминается: конец звонка вернёт туда (ПЛАН-(МП) М10).
-        navigator.toCall()
-    }
     // Смена окна — тоже «что человек делал»: половина жалоб про конкретное окно.
     // В журнал — ключ, а не надпись: журнал читает чинящий, и запись не должна менять
     // вид от языка приложения.
@@ -1266,27 +1209,9 @@ private fun App(
 
     accountsDesk.Effects(onCard)
 
-    // Журнал звонков (Ж2): поток из базы плюс поход на сервер при открытии вкладки.
-    //
-    // Читается как переписка, наполняется иначе: переписка приезжает кадрами событий и
-    // расшифровывается, а журнал сервер знает сам — сходили, записали, показали.
-    val callsLog = remember {
-        CallsStore(
-            log = environment.callLog,
-            history = network.callHistory,
-            scope = scope,
-            me = session.userId,
-            settings = environment.settings,
-            now = { msNow() },
-            // Просмотрено — на все устройства человека: сервер разошлёт «seen» лентой,
-            // а здесь строки снимаются сразу, не дожидаясь её.
-            seenRemote = { ids ->
-                ids.forEach { assembled.notices.missedSeen(it) }
-                network.calls.seen(ids)
-            },
-        )
-    }
-    val callsState by callsLog.state.collectAsState()
+    // Звонок — держателем (ПЛАН-(РК) РК5): `CallDesk.kt`.
+    val callDesk = rememberCallDesk(core, chatsDesk, bookDesk, sociumDesk, callEngine)
+    callDesk.LookJobs()
 
     // Числа вкладок, окон и строк — из журнала уведомлений (ПЛАН-(ЖУ)-ЖУРНАЛА-УВЕДОМЛЕНИЙ.md,
     // ЖУ2): по сущностям, а не по сообщениям, и из одного места.
@@ -1310,165 +1235,13 @@ private fun App(
     val wallDesk = rememberWallDesk(core)
     wallDesk.ShelfJobs()
 
-    // Звонок: окно 0 живёт, пока идёт разговор (макет 21-call.md, решение заказчика
-    // 2026-09-19). Движок приходит от платформы — общий код Context не видит; `null`
-    // означает «эта платформа звонить не умеет», и тогда окна 0 нет вовсе.
-    // Стенд звонков — испытательный режим за флагом (ПЛАН-(С)-СТЕНДА-ЗВОНКОВ §4).
-    //
-    // **Заводится всегда, даже когда флаг выключен**, и это не расточительство: он
-    // хранит выбранный набор публикации, а набор работает и без стенда — выключение
-    // флага уносит обвязку, но не выбор. Замеров при выключенном флаге он не делает.
-    //
-    // Стенд и ведущий звонка — у процесса ([CallKeep], заказчик 2026-09-30, 1а): окно Android
-    // пересоздаётся системой, и прогон со звонком не должны уходить вместе с ним.
-    val kept = remember(callEngine, session.deviceId) {
-        CallKeep.kept(session.deviceId, callEngine) { keepScope ->
-            val bench = BenchStore(environment.settings, callEngine, keepScope)
-            // Набор — ЛЯМБДОЙ, а не значением: `CallHost` живёт от запуска до запуска, а набор
-            // меняют на экране стенда посреди его жизни. Снятый значением, он застыл бы на том,
-            // что было выбрано при старте.
-            //
-            // Прогон — звонок при нажатой «Начать прогон» (`armed`), и кодек пресета в нём не
-            // заменяется (заказчик 2026-09-25). Без неё звонок обычный, даже при включённом
-            // испытательном режиме, — кодек по умению телефона.
-            //
-            // Испытательный режим выключен — набора нет вовсе: обычный звонок, H.264 или VP8,
-            // потолок от сервера (ПЛАН-(В)-ВИДЕО.md В3, В5б). Стенд при этом не меняется.
-            // «Видео при сворачивании» (1в) — ссылкой на поток настроек: меняют посреди жизни.
-            val cameraInBackground = environment.settings.all()
-                .map { io.tima.core.call.HardwareCodingKeys.cameraInBackground(it) }
-                .stateIn(keepScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
-            val host = CallHost(
-                network.calls,
-                callEngine,
-                keepScope,
-                preset = { bench.state.value.let { if (it.on) it.preset.copy(exact = it.armed) else null } },
-                cameraInBackground = { cameraInBackground.value },
-                ringback = io.tima.core.call.CallTones::ringback,
-                busyTone = io.tima.core.call.CallTones::busy,
-            )
-            CallKeep.Kept(callEngine, bench, host)
-        }
-    }
-    val bench = kept.bench
-    // Выбор микрофона, колонок и камеры — в движок с запуска (ПЛАН-(ПК)-ЗВОНКОВ-ПК).
-    followCallSetup(callEngine as? io.tima.core.call.CallDevices, environment.settings)
-    // Переключатели «Настройки → Звонки» — в движок, и в идущий звонок тоже (ПЛАН-(В)-ВИДЕО.md В4).
-    LaunchedEffect(callEngine) {
-        val live = callEngine ?: return@LaunchedEffect
-        environment.settings.all().collect { live.setHardwareCoding(io.tima.core.call.HardwareCodingKeys.read(it)) }
-    }
-    val benchState by bench.state.collectAsState()
-
-    val callHost = kept.host
-
-    // Входящий звонок приходит каналом событий. Имя собеседника берём тем же механизмом,
-    // что везде (Д14): карточка справочника поверх книги — иначе человек увидит
-    // идентификатор вместо имени ровно в тот момент, когда решает, брать ли трубку.
-    //
-    // Каждое событие — по порядку, из очереди (`CallPings`, отчёт FTPB 2026-09-27). Раньше
-    // окно читало одно значение, и «звонит» нового звонка затиралось «завершён» прошлого.
-    // `callPingsSeen` — сколько событий съедено: по нему поручение из строки звонка ниже
-    // узнаёт, что звонок мог стать нашим.
-    var callPingsSeen by remember { mutableStateOf(0L) }
-    // Названия групп для вызова в групповой звонок: список переписок собирается ниже, а
-    // события звонка разбираются здесь (заполняется по списку, см. `groupTitleOf`).
-    val groupTitles = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-    LaunchedEffect(assembled) {
-        assembled.callPings.each { callPing ->
-            val parts = callPing.split("|")
-            when {
-                // **Сверяем, о каком звонке речь.** Раньше любой кадр `call.state` клал нашу
-                // трубку: у человека может идти один звонок и висеть отказ по другому, и
-                // чужой конец обрывал живой разговор.
-                // Ответили на другом устройстве этого же человека: закрываем окно, звонок
-                // не трогаем — он идёт там.
-                parts.size == 3 && parts[0] == "перехвачен" ->
-                    if (callHost.active && callHost.callIs(parts[1])) callHost.takenElsewhere()
-                parts.size == 3 && parts[0] == "конец" ->
-                    // Слово сервера едет дальше: `busy` означает, что собеседник занят
-                    // другим разговором, и сказал это его собственный телефон.
-                    if (callHost.active && callHost.callIs(parts[1])) callHost.ended(parts[2])
-                // Собеседник вышел из комнаты — по вебхуку SFU, а не нажатием. Так кончается
-                // звонок, у которого вторую сторону убили или она потеряла сеть насовсем:
-                // нажимать «Завершить» там было некому.
-                //
-                // **Проверяем, чей уход.** Сегодня звонок один на один, и уход собеседника
-                // его кончает; в группе уход одного из пятерых разговора не кончит, и менять
-                // придётся здесь.
-                parts.size == 3 && parts[0] == "ушёл" ->
-                    if (callHost.active && callHost.peerIs(parts[2])) callHost.hangUp()
-                // Вызов не забрало ни одно устройство собеседника. Трубку не кладём: это
-                // слово о связи, а не о человеке (ADR-0025 §1а).
-                parts.size == 3 && parts[0] == "недоступен" -> callHost.peerOffline(parts[1])
-                // Вызов дошёл до телефона собеседника (ВЗ0а): «Вызов…» становится «Звонит».
-                parts.size == 3 && parts[0] == "доставлен" -> callHost.peerRinging(parts[1])
-                // Зовут в групповой звонок (ГЗ3): принять — войти в звонок группы.
-                parts.size == 5 && parts[0] == "группа" -> {
-                    val callId = parts[1]
-                    val fromId = parts[2]
-                    people.want(listOf(fromId))
-                    val title = groupTitles[parts[4]] ?: wordsNow.groupCall.title
-                    callHost.ringGroup(callId, parts[4], title, fromId, video = parts[3] == "video")
-                    showCall()
-                }
-                // Команда создателя группового звонка — мне (решения 5, 6, 17).
-                parts.size == 4 && parts[0] == "команда" -> callHost.controlled(parts[1], parts[2], parts[3])
-                parts.size == 3 && parts[0].isNotEmpty() -> {
-                    val (callId, fromId, kind) = parts
-                    people.want(listOf(fromId))
-                    callHost.ring(
-                        callId = callId,
-                        fromId = fromId,
-                        // Словарь «Вида» здесь ещё не собран — он ниже; для входящего
-                        // довольно того, как человек назвал себя сам. Имя из книги подставит
-                        // экран, когда звонок откроется.
-                        fromName = core.peopleCards[fromId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE).orEmpty(),
-                        video = kind == "video",
-                    )
-                    showCall()
-                }
-            }
-            callPingsSeen++
-        }
-    }
-
-    // ── ПОРУЧЕНИЕ ИЗ СТРОКИ ЗВОНКА (ВЗ1, ВЗ2) ──────────────────────────────
-    //
-    // «Принять» на замке или нажатие на полноэкранный вызов поднимает окно; звонок к этому
-    // времени мог ещё не дойти до `CallHost` (окно новое, лента применится через миг).
-    // Поэтому ждём, пока звонок станет нашим, и только тогда исполняем.
-    val callOrder by CallRequests.order.collectAsState()
-    LaunchedEffect(callOrder, callHost.active, callPingsSeen) {
-        val order = callOrder ?: return@LaunchedEffect
-        if (!callHost.active || !callHost.callIs(order.callId)) return@LaunchedEffect
-        CallRequests.done(order.callId)
-        showCall()
-        people.want(listOf(callHost.peerUserId))
-        if (order.accept && callHost.incoming && callHost.state.stage != CallStage.Connected) {
-            assembled.notices.callOver(order.callId)
-            Journal.note(LogCode.CALL, "приняли из строки уведомления", "звонок" to order.callId.take(8))
-            callHost.accept()
-        }
-    }
+    callDesk.HostJobs()
 
     // Звонок кончился и окно закрыли — уходим туда, откуда пришли. Оставить человека в
     // окне, которого больше нет, нельзя: свайп и переключатель его уже не показывают.
     // Отключённое окно (Медиа, 2026-10-08) могло остаться открытым с прошлого запуска — в нём
     // не задерживаемся: ни свайпом, ни переключателем оттуда не уйти в понятное место.
     LaunchedEffect(window) { if (window in Window.OFF) window = Window.Phone }
-    // Отчёт 3TFA, 2026-12-07: окно ПК в трее не перерисовывается, и звонок, начавшийся и принятый на телефоне, пока оно
-    // спрятано, для эффекта по ключу не случался вовсе — через час окно открылось на «Принять или отклонить».
-    LaunchedEffect(navigator, callHost) { leaveEndedCall(navigator) { callHost.active } }
-    LaunchedEffect(callHost.active) {
-        // Разговор кончился — за строкой о нём идём сейчас, а не при следующем заходе
-        // во вкладку. На журнал смотрят СРАЗУ после звонка, и строка, появляющаяся
-        // через минуту, читается как потеря.
-        //
-        // Срабатывает и при запуске, когда звонка нет вовсе, — и это не лишнее: счётчик
-        // пропущенных обязан быть верным до того, как во вкладку заглянут, а не после.
-        if (!callHost.active) callsLog.callEnded()
-    }
     // Язык и страна, черновик отчёта о проблеме — держателем (ПЛАН-(РК) РК3): `SettingsDesk.kt`.
     val settingsDesk = rememberSettingsDesk(core)
     var phoneTab by remember(windowTabs) { windowTabs.state(Window.Phone, WindowTab.Chats) }
@@ -1506,101 +1279,20 @@ private fun App(
     }
 
     wallDesk.FeedJobs()
-    chatsDesk.Effects(groupTitles)
+    chatsDesk.Effects(callDesk.groupTitles)
 
-    // ── ГРУППОВОЙ ЗВОНОК (ПЛАН-(ГЗ)-ГРУППОВЫХ-ЗВОНКОВ ГЗ5–ГЗ7) ──────────────────────
-    //
-    // Настройка, журнал звонка, полоса «Идёт звонок» и приглашения — у [GroupCallDesk];
-    // сам звонок — у [CallHost]. Приглашение — обычное сообщение со ссылкой на группу в
-    // личную переписку: формат конверта не меняется (Plan.md §0.0, решение 5), а войти по
-    // ссылке может только участник группы — это проверяет сервер.
-    val groupDesk = remember(assembled) {
-        GroupCallDesk(
-            calls = network.calls,
-            groups = GroupsOverHttp(network.groups),
-            createChat = CreateGroupChat(
-                groups = GroupsOverHttp(network.groups),
-                directory = network.directory,
-                chats = SqlChatBook(environment.db, environment.cipher),
-                rotator = { groupId, reason ->
-                    if (assembled.keyOrchestrator.rotate(groupId, reason)) RotateStep.Rotated else RotateStep.Refused("ротация не удалась")
-                },
-            ),
-            host = callHost,
-            scope = scope,
-            me = session.userId,
-            sendTo = { userId, text -> environment.send.send(bookDesk.openPersonalChat(userId, null, null, "приглашение в звонок"), text) },
-            // Новая временная группа — сразу в «Чаты»: её срок узнаём сверкой групп.
-            onCallGroupCreated = { scope.launch { runCatching { assembled.receiver.syncGroups() } } },
-            onShowCall = { showCall() },
-            invitedBefore = { groupId ->
-                runCatching { environment.settings.all().first()[INVITED_PREFIX + groupId] }.getOrNull()
-                    ?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty()
-            },
-            rememberInvited = { groupId, who -> runCatching { environment.settings.put(INVITED_PREFIX + groupId, who.joinToString(",")) } },
-            myTitle = {
-                core.peopleCards[session.userId]?.let { me -> me.nick?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: io.tima.domain.chat.selfName(me.userName) ?: me.name }
-            },
-        )
-    }
-    LaunchedEffect(groupDesk) {
-        people.want(listOf(session.userId))
-        callHost.myUserId = { session.userId }
-        callHost.onStarted = { groupId, _, invited -> groupDesk.sendInvites(groupId, invited) }
-        // Строки звонка в переписке группы — у себя, в переписку не уходят (8б).
-        callHost.onGroupLine = { groupId, key, text -> runCatching { environment.journal.note(groupId, key, text, msNow()) } }
-    }
-    val callGroupsTtl by assembled.callGroups.collectAsState()
-    // Сроки временных групп — при запуске, чтобы «удалится через» было видно сразу.
-    LaunchedEffect(assembled) { runCatching { assembled.receiver.syncGroups() } }
-    LaunchedEffect(assembled) {
-        assembled.groupEvents.collect { (groupId, state) ->
-            if (state == "deleted") groupDesk.live.remove(groupId) else groupDesk.refresh(groupId)
-            groupDesk.inviteChanged(groupId, state, chatsDesk.groupTitleOf(groupId))
-        }
-    }
+    callDesk.GroupJobs()
 
     bookDesk.Effects()
 
-    voiceDesk.RoomJobs(callHost)
+    voiceDesk.RoomJobs(callDesk.callHost)
     sociumDesk.Effects(wallDesk)
 
-    // Короткое слово во вкладке «Звонки»: «Чат удалён», «Звонок сейчас не идёт» — и гаснет.
-    var callsNote by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(callsNote) {
-        if (callsNote != null) {
-            kotlinx.coroutines.delay(CALLS_NOTE_MS)
-            callsNote = null
-        }
-    }
-
-    // ── ГРУППА ЗВОНКА: СОЗДАТЕЛЬ ─────────────────────────────────────────────
-    //
-    // Заказчик 2026-10-02: имя человека (не ник), создавшего групповой звонок, — отдельной
-    // строкой в окне звонка, в списках «Чаты» и «Группы», в шапке переписки; его аватар — с
-    // «ГЗ» поверх. Создатель временной группы звонка — её владелец.
-    // Владелец — из сверки групп при запуске; окно «Социум» знает его тоже, но загружается
-    // только при открытии, и до того строки «кто создал» не было (проверка 2026-10-02).
-    val callOwners by assembled.callOwners.collectAsState()
     // Доверие устройства и работа сеанса — своим файлом (ПЛАН-(РК) РК4): `SessionJobs.kt`.
     val trustDesk = rememberTrustDesk(core, deviceSecret)
     trustDesk.AttestJobs(attester)
     core.SessionJobs()
     trustDesk.IdentityJobs()
-    val callOwnerOf: (String) -> String? = { groupId ->
-        groupId.takeIf { it in callGroupsTtl }?.let { gid ->
-            callOwners[gid] ?: sociumDesk.socialState.mine.firstOrNull { it.groupId == gid }?.ownerId?.ifBlank { null }
-        }
-    }
-    val callCreatorName: (String) -> String? = { groupId -> callOwnerOf(groupId)?.let(bookDesk.creatorNameOf) }
-    val callCreatorFace: (String) -> String? = { groupId -> callOwnerOf(groupId)?.let(bookDesk.creatorFaceOf) }
-    val callGroupOf: (ChatSummary) -> io.tima.feature.chat.CallGroupLook? = { chat ->
-        if (chat.kind == ChatKind.Group && chat.chatId in callGroupsTtl) {
-            io.tima.feature.chat.CallGroupLook(callCreatorName(chat.chatId), callCreatorFace(chat.chatId))
-        } else {
-            null
-        }
-    }
     // Полоса разделов у личных переписок (Р4) — тем же сбором, что книга и сообщества:
     // все заведённые разделы, «Всё» и «Общий». До 2026-09-19 здесь стояло своё правило —
     // «только разделы, где есть переписка», — и заведённый раздел на полосе не появлялся.
@@ -1640,19 +1332,6 @@ private fun App(
     }
 
     chatsDesk.Loops(readOnly, accountCopy, onPending)
-
-    /**
-     * Начать звонок откуда угодно — из шапки переписки, из книги, с личной страницы.
-     *
-     * **Одно место, а не три копии.** Звонок — это три шага подряд: позвать `CallHost`,
-     * перейти в окно 0 и **закрыть подокно**. Забытый третий шаг и был бедой первого
-     * живого звонка (ЗВ1): звонок шёл под открытой перепиской, и его не было видно.
-     * Три копии этой тройки разошлись бы на первой же правке.
-     */
-    val callPerson: (String, String, Boolean) -> Unit = { peerId, name, video ->
-        callHost.start(peerId, name, video)
-        showCall()
-    }
 
     // Свайп по средней зоне ведёт к соседнему окну в порядке переключателя, и ряд
     // **замкнут в кольцо**: с последнего окна свайп ведёт на первое и обратно.
@@ -1714,7 +1393,7 @@ private fun App(
     val switchWindow: (InSide) -> Unit = { where_ ->
         // По показанным окнам, а не по перечню: окно 0 есть только во время звонка, и
         // свайпом в него попадать, когда его нет в переключателе, было бы странно.
-        val order = Window.shown(callHost.active, benchState.on)
+        val order = Window.shown(callDesk.callHost.active, callDesk.benchState.on)
         val at = order.indexOf(window)
         if (at >= 0) {
             // Прибавляем размер до остатка: у отрицательного числа остаток в Kotlin
@@ -1728,7 +1407,7 @@ private fun App(
     // Пара меток для сценариев (ПЛАН-(МО)-МЕТОК-ОКОН): место считается здесь, подокно — в каждой
     // ветке ниже, у которой свой `return`: такое подокно подменяет весь экран, и места под ним
     // в дереве нет. Место в паре — то, куда вернёмся, закрыв подокно.
-    val place = placeCode(window, where, callHost) { w ->
+    val place = placeCode(window, where, callDesk.callHost) { w ->
         when (w) {
             Window.Phone -> phoneTab
             Window.Social -> socialTab
@@ -1742,7 +1421,7 @@ private fun App(
 
     if (bookDesk.InviteOverlay(place)) return
 
-    if (bookDesk.NewContactOverlay(callHost, callPerson, groupDesk, place)) return
+    if (bookDesk.NewContactOverlay(callDesk.callHost, callDesk.callPerson, callDesk.groupDesk, place)) return
 
     // Имя «Общего» — заранее и вне обработчиков: словарь читается композицией, а
     // перестановка разделов происходит в обычном обработчике нажатия.
@@ -1842,7 +1521,7 @@ private fun App(
         snapshotFlow { groupView.saved() }.collect { runCatching { environment.settings.put(GROUP_VIEW_KEY, it) } }
     }
     // Новый звонок — с первой страницы, ничего не развёрнуто, места наверху заново.
-    LaunchedEffect(callHost.group?.groupId) {
+    LaunchedEffect(callDesk.callHost.group?.groupId) {
         groupView.page = 0
         groupView.expanded = null
         groupView.choosing = false
@@ -1862,8 +1541,8 @@ private fun App(
     }
     val groupFaceOf: (String) -> String? = { uid -> people.picture(uid) }
     if (GroupCallOverlays(
-            desk = groupDesk,
-            host = callHost,
+            desk = callDesk.groupDesk,
+            host = callDesk.callHost,
             me = session.userId,
             nameOf = groupNameOf,
             faceOf = groupFaceOf,
@@ -1874,15 +1553,15 @@ private fun App(
             }.distinctBy { it.userId },
             sections = bookDesk.bookState.sections,
             view = bookDesk.bookState.view,
-            onShowCall = { showCall() },
+            onShowCall = { core.showCall() },
             onOpenChat = { groupId, title ->
                 where = Where.Chat(groupId, title)
-                groupDesk.trouble = null
+                callDesk.groupDesk.trouble = null
             },
             groupView = groupView,
         )
     ) {
-        ScreenMarks(place, if (groupDesk.ledger != null) PopupCode.CALL_LEDGER else PopupCode.CALL_SETUP)
+        ScreenMarks(place, if (callDesk.groupDesk.ledger != null) PopupCode.CALL_LEDGER else PopupCode.CALL_SETUP)
         return
     }
 
@@ -1895,11 +1574,11 @@ private fun App(
 
     // Очередь событий: её состояние создаётся здесь, ниже порога обновления, — как и раньше.
     val eventsDesk = rememberEventsDesk(updateDesk, trustDesk)
-    if (eventsDesk.EventsOverlay(callHost, accountsDesk.windowSwitcher, place)) return
+    if (eventsDesk.EventsOverlay(callDesk.callHost, accountsDesk.windowSwitcher, place)) return
 
     if (accountsDesk.SwitcherOverlay(
             accounts, newsOf, cardOf, lostOf, unsent, onSwitchAccount, onLeave, onExit,
-            callHost, benchState, chatsDesk.noticeCounts, wallDesk.pageNow, wallDesk.friendsState, goToWindow, place,
+            callDesk.callHost, callDesk.benchState, chatsDesk.noticeCounts, wallDesk.pageNow, wallDesk.friendsState, goToWindow, place,
         )
     ) return
 
@@ -1913,58 +1592,58 @@ private fun App(
     // теряется: ушёл свайпом в «Чаты» — и не знаешь, разговор идёт или уже кончился.
     // Один объект на всё время: секунды читает только плашка (ПЛАН-(БС) Э5.6), а новый
     // объект на каждую перерисовку корня перерисовывал бы все окна, которые его читают.
-    val activeCall = remember(callHost, session.deviceId) { ActiveCall(seconds = { callHost.seconds }, onOpen = { showCall() }) }
+    val activeCall = remember(callDesk.callHost, session.deviceId) { ActiveCall(seconds = { callDesk.callHost.seconds }, onOpen = { core.showCall() }) }
     // Панель звонка над шапкой рисует корень (ПЛАН-(ВО) ВО1); здесь — что показывать и куда вести.
     val callStripHolder = LocalCallStrip.current
-    DisposableEffect(callHost, callStripHolder) {
+    DisposableEffect(callDesk.callHost, callStripHolder) {
         callStripHolder?.value = CallStripModel(
-            callHost,
+            callDesk.callHost,
             // Законченный звонок — без панели: «Звонок завершён» живёт в окне звонка, а не над шапкой.
-            shown = { callHost.active && callHost.state.stage != CallStage.Ended && navigator.window != Window.Call },
-            onOpen = { showCall() },
+            shown = { callDesk.callHost.active && callDesk.callHost.state.stage != CallStage.Ended && navigator.window != Window.Call },
+            onOpen = { core.showCall() },
             onEnd = {
                 Journal.note(LogCode.CALL, "завершить с панели над шапкой")
-                callHost.hangUp()
-                callHost.close()
+                callDesk.callHost.hangUp()
+                callDesk.callHost.close()
             },
         )
         onDispose { callStripHolder?.value = null }
     }
     // Звонок начался — звук в сообщениях на паузу; после звонка он на паузе и остаётся (ПЛАН-(ВО) Р12).
-    LaunchedEffect(callHost.active) { if (callHost.active) audioHubHere?.stop() }
+    LaunchedEffect(callDesk.callHost.active) { if (callDesk.callHost.active) audioHubHere?.stop() }
     // Разговор соединился — сеть есть: стоящий канал событий поднимается по его слову (ПЛАН-(СВ) §2).
-    LaunchedEffect(callHost.state.stage) { if (callHost.state.stage == CallStage.Connected) network.links.heard(io.tima.core.network.LinkVoice.Call) }
+    LaunchedEffect(callDesk.callHost.state.stage) { if (callDesk.callHost.state.stage == CallStage.Connected) network.links.heard(io.tima.core.network.LinkVoice.Call) }
     // «Увеличение изображения» (ПЛАН-(ЗН) ЗН8, заказчик 2026-11-10): с начала разговора на двоих, только передняя
     // камера; сменили на заднюю — весь кадр, вернули переднюю — снова увеличение. Уходит собеседнику.
-    val zoomPreset = callLook?.preset
-    val talkingNow = callHost.active && callHost.state.stage == CallStage.Connected
-    LaunchedEffect(talkingNow, callHost.state.cameraFront, callHost.group == null, zoomPreset) {
+    val zoomPreset = callDesk.callLook?.preset
+    val talkingNow = callDesk.callHost.active && callDesk.callHost.state.stage == CallStage.Connected
+    LaunchedEffect(talkingNow, callDesk.callHost.state.cameraFront, callDesk.callHost.group == null, zoomPreset) {
         val preset = zoomPreset ?: return@LaunchedEffect
-        if (!talkingNow || callHost.group != null || preset.full) return@LaunchedEffect
-        val want = if (callHost.state.cameraFront) preset else io.tima.core.call.CameraCrop.FULL
-        if (callHost.crop != want) {
-            Journal.note(LogCode.CALL, "увеличение изображения", "стало" to want.describe(), "камера" to if (callHost.state.cameraFront) "передняя" else "задняя")
-            callHost.cropCamera(want)
+        if (!talkingNow || callDesk.callHost.group != null || preset.full) return@LaunchedEffect
+        val want = if (callDesk.callHost.state.cameraFront) preset else io.tima.core.call.CameraCrop.FULL
+        if (callDesk.callHost.crop != want) {
+            Journal.note(LogCode.CALL, "увеличение изображения", "стало" to want.describe(), "камера" to if (callDesk.callHost.state.cameraFront) "передняя" else "задняя")
+            callDesk.callHost.cropCamera(want)
         }
     }
     // Сохранённые фильтры — в движок при запуске и при смене настройки извне (выбор пальцем уже там).
-    LaunchedEffect(savedFilters) {
-        val saved = savedFilters ?: return@LaunchedEffect
-        if (saved != callHost.filters) callHost.applyFilters(saved)
+    LaunchedEffect(callDesk.savedFilters) {
+        val saved = callDesk.savedFilters ?: return@LaunchedEffect
+        if (saved != callDesk.callHost.filters) callDesk.callHost.applyFilters(saved)
     }
     // Сменили камеру — «Лицо» и «Морщины» на задней не рисуются (ФЗ10).
-    LaunchedEffect(callHost.state.cameraFront) { callHost.refilter() }
+    LaunchedEffect(callDesk.callHost.state.cameraFront) { callDesk.callHost.refilter() }
     // Увеличение выбрано в звонке (ФЗ11, ФЗ17): сразу в движок — с передней камеры, на двоих; уходит собеседнику.
     fun zoomNow(preset: io.tima.core.call.CameraCrop) {
-        callLook = callLook?.copy(preset = preset)
-        if (!talkingNow || callHost.group != null) return
-        val want = if (pcZoom || callHost.state.cameraFront) preset else io.tima.core.call.CameraCrop.FULL
+        callDesk.callLook = callDesk.callLook?.copy(preset = preset)
+        if (!talkingNow || callDesk.callHost.group != null) return
+        val want = if (callDesk.pcZoom || callDesk.callHost.state.cameraFront) preset else io.tima.core.call.CameraCrop.FULL
         Journal.note(LogCode.CALL, "увеличение изображения в звонке", "стало" to want.describe())
-        callHost.cropCamera(want)
+        callDesk.callHost.cropCamera(want)
     }
-    LaunchedEffect(callHost.active) {
-        callLook = if (callHost.active) {
-            callLookNow.also { look ->
+    LaunchedEffect(callDesk.callHost.active) {
+        callDesk.callLook = if (callDesk.callHost.active) {
+            callDesk.callLookNow.also { look ->
                 Journal.note(
                     LogCode.CALL, "вид окна звонка", "адаптация" to look.adapt,
                     "увеличение" to look.preset.describe(),
@@ -1977,7 +1656,7 @@ private fun App(
     // Смотрит ли человек на приложение (заказчик 2026-10-20): окно на экране, замка нет, окно звонка
     // не открыто. Отсюда «прочитано» и снятие уведомлений — [rememberSeen].
     val windowUp by assembled.notices.shown.collectAsState()
-    val behindLock = locked && pin != null && lockWho != null && !callHost.active
+    val behindLock = locked && pin != null && lockWho != null && !callDesk.callHost.active
     val looking = windowUp && !behindLock && window != Window.Call
     val seenAfter by remember { environment.settings.all().map { InsideKeys.seenSeconds(it) * 1_000L }.distinctUntilChanged() }
         .collectAsState(InsideKeys.SEEN_DEFAULT * 1_000L)
@@ -2180,7 +1859,7 @@ private fun App(
         io.tima.core.ui.LocalHeaderEdges provides headerEdges,
         io.tima.core.ui.LocalHeaderEmblem provides insideEmblem,
         io.tima.core.ui.LocalSubwindowEmblem provides insideSubEmblem,
-        LocalActiveCall provides activeCall.takeIf { callHost.active && window != Window.Call },
+        LocalActiveCall provides activeCall.takeIf { callDesk.callHost.active && window != Window.Call },
         // Панель перехода (ПЛАН-(ВО) ВО2): показана по умолчанию (Р2); скрыта настройкой — пузыри в шапке (ВО3).
         // Подсказка к панели — пока не закрыли (ВО8): «Понятно» и «Настройки» помечают её показанной.
         io.tima.feature.shell.LocalWindowNavTip provides if (layoutNav && navTipSeen == false) {
@@ -2231,28 +1910,28 @@ private fun App(
         LocalInnerPopups provides innerPopups,
     ) {
     // Групповой звонок для окна 0 и области 3 широкого формата (ГЗ4, ГЗ8).
-    val forbiddenMics = callHost.group?.groupId?.let { gid ->
-        groupDesk.live[gid]?.call?.members?.filter { it.micForbidden }?.map { it.userId }?.toSet()
+    val forbiddenMics = callDesk.callHost.group?.groupId?.let { gid ->
+        callDesk.groupDesk.live[gid]?.call?.members?.filter { it.micForbidden }?.map { it.userId }?.toSet()
     }.orEmpty()
-    val forbiddenVideos = callHost.group?.groupId?.let { gid ->
-        groupDesk.live[gid]?.call?.members?.filter { it.videoForbidden }?.map { it.userId }?.toSet()
+    val forbiddenVideos = callDesk.callHost.group?.groupId?.let { gid ->
+        callDesk.groupDesk.live[gid]?.call?.members?.filter { it.videoForbidden }?.map { it.userId }?.toSet()
     }.orEmpty()
-    val groupStage = callHost.group?.let { g ->
+    val groupStage = callDesk.callHost.group?.let { g ->
         // Порядок — по входу (4б): вошедший в конец, ушедший выпадает.
-        val order = callHost.peerOrder
-        val peers = callHost.peers.collectAsState().value.sortedBy { p -> order.indexOf(p.identity).let { if (it < 0) Int.MAX_VALUE else it } }
+        val order = callDesk.callHost.peerOrder
+        val peers = callDesk.callHost.peers.collectAsState().value.sortedBy { p -> order.indexOf(p.identity).let { if (it < 0) Int.MAX_VALUE else it } }
         val me = session.userId
         val selfName = Tima.words.groupCall.stateSelf
         val tiles = listOf(
             io.tima.feature.call.GroupTile(
                 key = "me", name = selfName,
                 letters = lettersOf(core.peopleCards[me]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE) ?: selfName),
-                video = callHost.localVideo.collectAsState().value,
-                microphoneOn = callHost.state.microphoneOn, speaking = callHost.state.selfSpeaking, paused = false, self = true,
-                cameraOn = callHost.state.cameraOn,
+                video = callDesk.callHost.localVideo.collectAsState().value,
+                microphoneOn = callDesk.callHost.state.microphoneOn, speaking = callDesk.callHost.state.selfSpeaking, paused = false, self = true,
+                cameraOn = callDesk.callHost.state.cameraOn,
                 userId = me,
-                micForbidden = callHost.micForbidden,
-                videoForbidden = callHost.videoForbidden,
+                micForbidden = callDesk.callHost.micForbidden,
+                videoForbidden = callDesk.callHost.videoForbidden,
                 face = people.picture(me),
             ),
         ) + peers.map { p ->
@@ -2285,45 +1964,45 @@ private fun App(
         io.tima.feature.call.GroupStage(
             title = g.title,
             // В окне — кто начал звонок; у группы звонка это и её создатель.
-            creator = g.creatorId.ifBlank { null }?.let(bookDesk.creatorNameOf) ?: callCreatorName(g.groupId),
-            creatorFace = g.creatorId.ifBlank { null }?.let(bookDesk.creatorFaceOf) ?: callCreatorFace(g.groupId),
+            creator = g.creatorId.ifBlank { null }?.let(bookDesk.creatorNameOf) ?: callDesk.callCreatorName(g.groupId),
+            creatorFace = g.creatorId.ifBlank { null }?.let(bookDesk.creatorFaceOf) ?: callDesk.callCreatorFace(g.groupId),
             tiles = tiles,
             count = peers.distinctBy { it.userId }.size + 1,
             max = g.rules.max,
-            paused = callHost.state.roomPaused,
+            paused = callDesk.callHost.state.roomPaused,
             mine = g.mine,
-            onParticipants = groupDesk::openLive,
-            onStopAll = { callHost.control(io.tima.core.call.GroupControl.Stop) },
+            onParticipants = callDesk.groupDesk::openLive,
+            onStopAll = { callDesk.callHost.control(io.tima.core.call.GroupControl.Stop) },
             view = groupView,
-            pinnedKey = callHost.state.roomPinned.takeIf { it.isNotEmpty() }?.let { pin ->
+            pinnedKey = callDesk.callHost.state.roomPinned.takeIf { it.isNotEmpty() }?.let { pin ->
                 if (pin == me) "me" else peers.firstOrNull { it.userId == pin }?.identity
             },
             // «Голос» и «📌» — только у создателя (заказчик 2026-10-01).
             onVoice = if (g.mine) ({ t ->
-                callHost.control(
+                callDesk.callHost.control(
                     if (t.micForbidden) io.tima.core.call.GroupControl.AllowMic else io.tima.core.call.GroupControl.MuteMic,
                     t.userId,
                 )
-                groupDesk.refreshSoon(g.groupId)
+                callDesk.groupDesk.refreshSoon(g.groupId)
             }) else null,
             // Конец группового — своё окно: автор создаёт заново, остальные присоединяются,
             // пока звонок в группе идёт (заказчик 2026-10-02).
-            onCreateAgain = { callHost.createAgain() },
+            onCreateAgain = { callDesk.callHost.createAgain() },
             onJoinAgain = {
-                groupDesk.live[g.groupId]?.call?.let { live -> groupDesk.join(live.callId, g.groupId, g.title) }
+                callDesk.groupDesk.live[g.groupId]?.call?.let { live -> callDesk.groupDesk.join(live.callId, g.groupId, g.title) }
             },
-            joinLive = groupDesk.live[g.groupId]?.call?.let { it.callId != callHost.state.callId } == true,
+            joinLive = callDesk.groupDesk.live[g.groupId]?.call?.let { it.callId != callDesk.callHost.state.callId } == true,
             onPin = if (g.mine) ({ t ->
-                val pinnedNow = callHost.state.roomPinned == t.userId
-                callHost.control(if (pinnedNow) io.tima.core.call.GroupControl.Unpin else io.tima.core.call.GroupControl.Pin, t.userId)
+                val pinnedNow = callDesk.callHost.state.roomPinned == t.userId
+                callDesk.callHost.control(if (pinnedNow) io.tima.core.call.GroupControl.Unpin else io.tima.core.call.GroupControl.Pin, t.userId)
             }) else null,
         )
     }
     // Правило мест вида «Говорящий» — раз в полсекунды: замолчавший становится вытесняемым
     // по времени, а не по событию.
     val stageNow by rememberUpdatedState(groupStage)
-    LaunchedEffect(callHost.group?.groupId, groupView.mode) {
-        if (callHost.group == null || groupView.mode != io.tima.feature.call.GroupMode.Speaker) return@LaunchedEffect
+    LaunchedEffect(callDesk.callHost.group?.groupId, groupView.mode) {
+        if (callDesk.callHost.group == null || groupView.mode != io.tima.feature.call.GroupMode.Speaker) return@LaunchedEffect
         while (true) {
             val st = stageNow ?: break
             val peersKeys = st.tiles.filter { !it.self }.map { it.key }
@@ -2334,10 +2013,10 @@ private fun App(
         }
     }
     // Запреты голоса — со слов сервера, пока идёт групповой: пузыри и журнал звонка.
-    LaunchedEffect(callHost.group?.groupId) {
-        val g = callHost.group ?: return@LaunchedEffect
+    LaunchedEffect(callDesk.callHost.group?.groupId) {
+        val g = callDesk.callHost.group ?: return@LaunchedEffect
         while (true) {
-            groupDesk.refresh(g.groupId)
+            callDesk.groupDesk.refresh(g.groupId)
             delay(5_000)
         }
     }
@@ -2345,7 +2024,7 @@ private fun App(
     val visibleNow = groupStage?.let { st ->
         io.tima.feature.call.groupVisible(io.tima.feature.call.groupPages(io.tima.feature.call.gridTiles(st.tiles, groupView), groupView.perPage), groupView)
     }
-    LaunchedEffect(visibleNow) { visibleNow?.let { callHost.showPeers(it) } }
+    LaunchedEffect(visibleNow) { visibleNow?.let { callDesk.callHost.showPeers(it) } }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Stage(
         modifier = Modifier.fillMaxSize(),
@@ -2384,15 +2063,15 @@ private fun App(
                 onSelect = { selected -> navigator.enter(selected, Via.Rail) },
                 counters = windowCounters(chatsDesk.noticeCounts, wallDesk.pageNow.wall?.followersNew ?: 0, wallDesk.friendsState.newCount),
                 onSettings = toSettings,
-                inCall = callHost.active,
-                bench = benchState.on,
+                inCall = callDesk.callHost.active,
+                bench = callDesk.benchState.on,
                 onExit = onExit?.let { { accountsDesk.closeAsked = true } },
             )
         },
         column = {
             // Собеседник окна 0: (незнакомый ли, как назвать). `null` — звонок групповой
             // или собеседник не известен: тогда название из CallHost.
-            val callPeer: Pair<Boolean, String>? = callHost.peerUserId.takeIf { window == Window.Call && it.isNotEmpty() && groupStage == null }?.let { id ->
+            val callPeer: Pair<Boolean, String>? = callDesk.callHost.peerUserId.takeIf { window == Window.Call && it.isNotEmpty() && groupStage == null }?.let { id ->
                 val who = bookDesk.personOfId(id)
                 val look = bookDesk.bookStateForChats.view.look()
                 // Словом «Незнакомый» — только в этом режиме «Вида»; в прочих — имя как у всех,
@@ -2401,29 +2080,29 @@ private fun App(
                     true to look.order.filter { it == PersonField.UserName || it == PersonField.Nick }
                         .firstNotNullOfOrNull { who.field(it) }.orEmpty()
                 } else {
-                    false to (who.line(look, PERSON_FIRST_LINE) ?: callHost.peer)
+                    false to (who.line(look, PERSON_FIRST_LINE) ?: callDesk.callHost.peer)
                 }
             }
             // Телефон и лицо собеседника окна 0 (заказчик 2026-10-08): номер второй строкой,
             // лицо — настоящим аватаром в голосовом звонке.
-            val callPeerId = callHost.peerUserId.takeIf { window == Window.Call && it.isNotEmpty() && groupStage == null }
+            val callPeerId = callDesk.callHost.peerUserId.takeIf { window == Window.Call && it.isNotEmpty() && groupStage == null }
             val callPeerPhone = callPeerId?.let { bookDesk.personOfId(it).phone }
             val callPeerFace = callPeerId?.let { id -> people.picture(id) }
             when (window) {
                 // Окно 0 — звонок. Временное: пока идёт разговор. Экран чистый, всю
                 // работу держит CallHost.
                 Window.Call -> CallScreen(
-                    state = callHost.state,
+                    state = callDesk.callHost.state,
                     // Окно, поднятое строкой звонка, открывается раньше, чем приезжают
                     // карточки людей, — имя подтягивается, как только карточка есть.
                     // Имя собеседника — тем же правилом, что у «Контактов» и «Звонков»
                     // (заказчик 2026-10-08): книга поверх карточки, по «Виду». Кого нет в
                     // книге — «Незнакомый» и первое из имени или ника. Групповой звонок
                     // зовётся своим названием.
-                    peer = callPeer?.second ?: callHost.peer,
+                    peer = callPeer?.second ?: callDesk.callHost.peer,
                     stranger = callPeer?.first == true,
                     // Цвет имени: заблокированный — красный, незнакомый «цветом» — светло-оранжевый.
-                    peerTint = callHost.peerUserId.takeIf { callPeer != null }?.let { id ->
+                    peerTint = callDesk.callHost.peerUserId.takeIf { callPeer != null }?.let { id ->
                         when {
                             bookDesk.blockedId(id) -> Tima.colors.alarm
                             bookDesk.strangerId(id) && bookDesk.bookStateForChats.view.stranger == io.tima.domain.chat.StrangerLook.Tinted -> Tima.colors.activity
@@ -2432,41 +2111,41 @@ private fun App(
                     },
                     peerPhone = callPeerPhone,
                     peerFace = callPeerFace,
-                    incoming = callHost.incoming,
-                    peerRinging = callHost.delivered,
-                    seconds = callHost.seconds,
+                    incoming = callDesk.callHost.incoming,
+                    peerRinging = callDesk.callHost.delivered,
+                    seconds = callDesk.callHost.seconds,
                     // Лента событий и обе картинки. Дорожки приходят потоками, а не
                     // полем состояния: состояние сравнивается на равенство при каждой
                     // перерисовке, а у живой дорожки равенства нет.
-                    events = callHost.events,
+                    events = callDesk.callHost.events,
                     // Номер набора в забеге — им два телефона сверяются между собой.
                     // Показываем только при включённом стенде: обычному звонку это
                     // ничего не говорит.
                     // Полоса появляется только при нажатой «Начать прогон»: не нажата —
                     // звонок обычный, и номер прогона над лентой событий говорил бы о
                     // замере, которого нет.
-                    bench = if (benchState.armed && benchState.total > 0) {
+                    bench = if (callDesk.benchState.armed && callDesk.benchState.total > 0) {
                         BenchLine(
-                            at = benchState.at,
-                            total = benchState.total,
-                            preset = benchState.preset.name,
-                            last = benchState.samples.lastOrNull(),
-                            speakerOff = benchState.speakerOff,
+                            at = callDesk.benchState.at,
+                            total = callDesk.benchState.total,
+                            preset = callDesk.benchState.preset.name,
+                            last = callDesk.benchState.samples.lastOrNull(),
+                            speakerOff = callDesk.benchState.speakerOff,
                         )
                     } else {
                         null
                     },
-                    remoteVideo = callHost.remoteVideo.collectAsState().value,
+                    remoteVideo = callDesk.callHost.remoteVideo.collectAsState().value,
                     // Широкий формат: видео собеседника — в области 3, здесь кнопки и своё
                     // окошко (заказчик 2026-09-26). На телефоне области 3 нет — всё здесь.
                     remoteHere = LayoutLocal.current.phone,
-                    localVideo = callHost.localVideo.collectAsState().value,
+                    localVideo = callDesk.callHost.localVideo.collectAsState().value,
                     // «Пожаловаться» (ПЛАН-(В)-ВИДЕО.md В7, В8): кадр собеседника — в момент
                     // нажатия, отчёт — о звонках, текст пишет человек.
                     onEventAction = { action ->
                         if (action == io.tima.core.call.CallAction.Report) {
                             scope.launch {
-                                val frame = callHost.remoteFrame()?.let { io.tima.core.media.reportJpeg(it) }
+                                val frame = callDesk.callHost.remoteFrame()?.let { io.tima.core.media.reportJpeg(it) }
                                 settingsDesk.problemPhotos = listOfNotNull(frame?.let { io.tima.feature.shell.ProblemPhoto("image/jpeg", it, fromCall = true) })
                                 settingsDesk.problemKind = io.tima.feature.shell.ProblemKind.Calls
                                 settingsDesk.problemDraft = ""
@@ -2474,7 +2153,7 @@ private fun App(
                                 where = Where.Settings(SettingsItem.PROBLEM)
                             }
                         } else {
-                            callHost.act(action)
+                            callDesk.callHost.act(action)
                         }
                     },
                     // Жест берётся тот же, что у остальных окон, и вешается ЗДЕСЬ:
@@ -2494,60 +2173,60 @@ private fun App(
                     // «Принять» гасит строку звонка и мелодию сразу, не дожидаясь ленты.
                     // Нет движка (ПК без `livekit_ffi.dll`) — нет и кнопки: принять нечем,
                     // и обещать это нельзя (ПК0).
-                    onAccept = if (callHost.possible) {
+                    onAccept = if (callDesk.callHost.possible) {
                         {
-                            callHost.state.callId.takeIf { it.isNotEmpty() }?.let { assembled.notices.callOver(it) }
-                            callHost.accept()
+                            callDesk.callHost.state.callId.takeIf { it.isNotEmpty() }?.let { assembled.notices.callOver(it) }
+                            callDesk.callHost.accept()
                         }
                     } else {
                         null
                     },
-                    onDecline = callHost::hangUp,
-                    onHangUp = callHost::hangUp,
-                    onMicrophone = callHost::microphone,
-                    onCamera = callHost::camera,
-                    onSpeaker = callHost::speaker,
-                    onSwitchCamera = callHost::switchCamera,
+                    onDecline = callDesk.callHost::hangUp,
+                    onHangUp = callDesk.callHost::hangUp,
+                    onMicrophone = callDesk.callHost::microphone,
+                    onCamera = callDesk.callHost::camera,
+                    onSpeaker = callDesk.callHost::speaker,
+                    onSwitchCamera = callDesk.callHost::switchCamera,
                     // Групповой — сетка участников, «👥» — журнал звонка (ГЗ4, ГЗ6).
                     group = groupStage,
-                    onCallAgain = if (callHost.possible) callHost::again else null,
-                    redialVideo = callHost.video,
-                    onRedialKind = callHost::redialAs,
+                    onCallAgain = if (callDesk.callHost.possible) callDesk.callHost::again else null,
+                    redialVideo = callDesk.callHost.video,
+                    onRedialKind = callDesk.callHost::redialAs,
                     onClose = {
-                        callHost.close()
+                        callDesk.callHost.close()
                         navigator.leaveCall()
                     },
                     // Окно разговора (ПЛАН-(ЗН)): вид один — на двоих и в групповом (ЗН9).
-                    fresh = callLook.let { look ->
+                    fresh = callDesk.callLook.let { look ->
                         io.tima.feature.call.FreshCall(
                             onMinimize = {
                                 Journal.note(LogCode.CALL, "окно звонка свёрнуто")
                                 navigator.enter(Window.Phone, Via.Minimize)
                                 windowTabs.choose(Window.Phone, WindowTab.Chats)
                             },
-                            onSaveTraffic = callHost::saveTraffic,
-                            onScreenShare = if (callHost.screenShareable) callHost::screenShare else null,
-                            crop = if (look?.adapt == true) callHost.crop else null,
-                            onCrop = callHost::cropCamera,
-                            filters = callHost.filters.takeIf { callHost.filterable },
-                            filterSection = filterSection,
+                            onSaveTraffic = callDesk.callHost::saveTraffic,
+                            onScreenShare = if (callDesk.callHost.screenShareable) callDesk.callHost::screenShare else null,
+                            crop = if (look?.adapt == true) callDesk.callHost.crop else null,
+                            onCrop = callDesk.callHost::cropCamera,
+                            filters = callDesk.callHost.filters.takeIf { callDesk.callHost.filterable },
+                            filterSection = callDesk.filterSection,
                             onFilterSection = { section ->
                                 scope.launch { runCatching { environment.settings.put(io.tima.core.call.CallFilterKeys.SECTION, section.key) } }
                             },
                             zoom = io.tima.feature.call.CallZoom(
-                                phone = !pcZoom,
-                                step = zoomSaved.first,
-                                hand = zoomSaved.second,
-                                crop = callHost.crop,
+                                phone = !callDesk.pcZoom,
+                                step = callDesk.zoomSaved.first,
+                                hand = callDesk.zoomSaved.second,
+                                crop = callDesk.callHost.crop,
                                 onStep = { z ->
                                     Journal.note(LogCode.CALL, "увеличение изображения выбрано", "ступень" to z, "где" to "звонок")
                                     scope.launch { environment.settings.put(io.tima.core.call.CallLookKeys.ZOOM, io.tima.core.call.CameraCrop.label(z)) }
-                                    zoomNow(io.tima.core.call.CallLookKeys.preset(z, zoomSaved.second))
+                                    zoomNow(io.tima.core.call.CallLookKeys.preset(z, callDesk.zoomSaved.second))
                                 },
                                 onHand = { h ->
                                     Journal.note(LogCode.CALL, "рука для увеличения выбрана", "рука" to io.tima.core.call.CallLookKeys.code(h), "где" to "звонок")
                                     scope.launch { environment.settings.put(io.tima.core.call.CallLookKeys.HAND, io.tima.core.call.CallLookKeys.code(h)) }
-                                    zoomNow(io.tima.core.call.CallLookKeys.preset(zoomSaved.first, h))
+                                    zoomNow(io.tima.core.call.CallLookKeys.preset(callDesk.zoomSaved.first, h))
                                 },
                                 onCrop = { c ->
                                     scope.launch { environment.settings.put(io.tima.core.call.CallLookKeys.PC_CROP, io.tima.core.call.CallLookKeys.pcCropCode(c)) }
@@ -2555,7 +2234,7 @@ private fun App(
                                 },
                             ),
                             onFilters = { next, final ->
-                                callHost.applyFilters(next)
+                                callDesk.callHost.applyFilters(next)
                                 if (final) {
                                     Journal.note(LogCode.CALL, "фильтры выбраны", "что" to next.describe())
                                     scope.launch {
@@ -2565,17 +2244,17 @@ private fun App(
                             },
                         )
                     },
-                    ownCrop = callHost.crop,
+                    ownCrop = callDesk.callHost.crop,
                 )
 
                 Window.Phone -> PhoneWindow(
                     tagOf = { chat ->
-                        callGroupsTtl[chat.chatId]?.let { wordsNow.groupCall.ttl(((it - msNow()) / 3_600_000L).toInt().coerceAtLeast(0)) }
+                        callDesk.callGroupsTtl[chat.chatId]?.let { wordsNow.groupCall.ttl(((it - msNow()) / 3_600_000L).toInt().coerceAtLeast(0)) }
                     },
                     tab = phoneTab,
                     onTab = { phoneTab = it },
                     myUserId = session.userId,
-                    callsState = callsState,
+                    callsState = callDesk.callsState,
                     // Имя и лицо в журнале — тем же механизмом, что везде (Д14): сервер
                     // знает только `user_id`, а «Аня Борисова» живёт в книге.
                     // У группового — создатель звонка: его имя и телефон в строке (2026-10-08).
@@ -2593,28 +2272,28 @@ private fun App(
                     // Нажали на строку группового: чат звонка, а его нет — «Чат удалён».
                     onOpenGroupCall = { record ->
                         val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == record.groupId }
-                        if (chat == null) callsNote = wordsNow.groupCall.chatDeleted
+                        if (chat == null) callDesk.callsNote = wordsNow.groupCall.chatDeleted
                         else where = Where.Chat(chat.chatId, chat.title)
                     },
-                    callsNote = callsNote,
-                    onCallAgain = if (callHost.possible) {
+                    callsNote = callDesk.callsNote,
+                    onCallAgain = if (callDesk.callHost.possible) {
                         { record ->
                             // Кнопка группового: автору — повторить звонок, участнику — войти в
                             // идущий; чата нет — то же «Чат удалён», что у строки.
                             if (record.group) {
                                 val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == record.groupId }
                                 if (chat == null) {
-                                    callsNote = wordsNow.groupCall.chatDeleted
+                                    callDesk.callsNote = wordsNow.groupCall.chatDeleted
                                 } else {
-                                    groupDesk.again(
+                                    callDesk.groupDesk.again(
                                         record.groupId, chatsDesk.groupTitleOf(record.groupId), record.video,
                                         mine = record.initiatorId == session.userId,
-                                    ) { callsNote = it }
+                                    ) { callDesk.callsNote = it }
                                 }
                             } else {
                                 val id = record.other(session.userId)
                                 val name = bookDesk.personOfId(id).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty()
-                                callPerson(id, name, record.video)
+                                callDesk.callPerson(id, name, record.video)
                             }
                         }
                     } else {
@@ -2622,7 +2301,7 @@ private fun App(
                     },
                     // Открыли «Звонки» — число вкладки обнуляется (ЖУ6): сущностей для
                     // просмотра там нет, всё и так увидели.
-                    onOpenedCalls = { callsLog.opened() },
+                    onOpenedCalls = { callDesk.callsLog.opened() },
                     // Снять уведомления «Звонков» — когда вкладку увидели, а не мельком (2026-10-20).
                     onCallsSeen = { assembled.notices.callsViewed() },
                     noticeCounts = chatsDesk.noticeCounts,
@@ -2649,7 +2328,7 @@ private fun App(
                     onSearchInBook = bookDesk.book::changedSearch,
                     personOfChat = bookDesk.personOfChat,
                     faceOfChat = bookDesk.faceOfChat,
-                    callGroupOf = callGroupOf,
+                    callGroupOf = callDesk.callGroupOf,
                     receiptOfChat = { chat -> chatsDesk.liveReceipts[chat.chatId] },
                     typingOfChat = { chat -> (chatsDesk.liveTyping[chat.chatId] ?: 0) > chatsDesk.liveTick },
                     mutedKeys = sociumDesk.mutedAll,
@@ -2683,7 +2362,7 @@ private fun App(
                         bookDesk.findPurpose = io.tima.feature.chat.FindPurpose.Contact
                         bookDesk.newContact = true
                     },
-                    onNewCall = if (callHost.possible) ({
+                    onNewCall = if (callDesk.callHost.possible) ({
                         bookDesk.findPurpose = io.tima.feature.chat.FindPurpose.Call
                         bookDesk.newContact = true
                     }) else null,
@@ -2700,10 +2379,10 @@ private fun App(
                     // Звонок из строки книги. Только тому, у кого есть аккаунт: остальным
                     // звонит системный набиратель из подокна «Пригласить», и это другой
                     // звонок (ЗВ13).
-                    onCallPerson = if (callHost.possible) {
+                    onCallPerson = if (callDesk.callHost.possible) {
                         { entry ->
                             entry.userId?.let { peerId ->
-                                callPerson(peerId, bookDesk.personOfBook(entry).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), false)
+                                callDesk.callPerson(peerId, bookDesk.personOfBook(entry).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), false)
                             }
                         }
                     } else {
@@ -2713,10 +2392,10 @@ private fun App(
                     // `video` (Ж3, решение заказчика 2026-09-23). Своего пути у него
                     // нет и быть не должно: два способа завести звонок разошлись бы
                     // на первой же правке одного из них.
-                    onVideoCallPerson = if (callHost.possible) {
+                    onVideoCallPerson = if (callDesk.callHost.possible) {
                         { entry ->
                             entry.userId?.let { peerId ->
-                                callPerson(peerId, bookDesk.personOfBook(entry).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), true)
+                                callDesk.callPerson(peerId, bookDesk.personOfBook(entry).line(bookDesk.bookState.view.look(), PERSON_FIRST_LINE).orEmpty(), true)
                             }
                         }
                     } else {
@@ -3033,40 +2712,40 @@ private fun App(
                 Window.Bench -> {
                     // Наборы перечитываются при каждом открытии окна: файл могли
                     // заменить с ПК, и список обязан стать тем, что задали там.
-                    LaunchedEffect(Unit) { bench.reload() }
+                    LaunchedEffect(Unit) { callDesk.bench.reload() }
                     BenchScreen(
-                    preset = benchState.preset,
-                    presets = benchState.presets,
-                    running = benchState.running,
-                    samples = benchState.samples,
-                    runs = benchState.runs,
+                    preset = callDesk.benchState.preset,
+                    presets = callDesk.benchState.presets,
+                    running = callDesk.benchState.running,
+                    samples = callDesk.benchState.samples,
+                    runs = callDesk.benchState.runs,
                     // Изменённый набор становится текущим сразу, без «Запомнить»: прогон
                     // начинают, покрутив ручки, а не сохранив их. Имя нужно только тем
                     // наборам, к которым вернутся.
-                    inCall = callHost.state.stage == CallStage.Connected,
-                    lastFile = benchState.lastFile,
-                    skip = benchState.skip,
-                    armed = benchState.armed,
-                    onChange = bench::choose,
-                    onSave = bench::save,
-                    onForget = bench::forget,
+                    inCall = callDesk.callHost.state.stage == CallStage.Connected,
+                    lastFile = callDesk.benchState.lastFile,
+                    skip = callDesk.benchState.skip,
+                    armed = callDesk.benchState.armed,
+                    onChange = callDesk.bench::choose,
+                    onSave = callDesk.bench::save,
+                    onForget = callDesk.bench::forget,
                     // Порядок обязателен: прогон закрывается ДО перезахода в комнату.
                     // Внутри одного прогона не бывает двух наборов, иначе в отчёт
                     // попадёт одно число про минуту, где было два разных кодека.
                     onApply = {
-                        bench.stop()
-                        callHost.applyPreset()
+                        callDesk.bench.stop()
+                        callDesk.callHost.applyPreset()
                     },
-                    onArm = bench::arm,
-                    onStep = bench::step,
-                    onSkip = bench::skipSeconds,
-                    onStop = bench::stop,
-                    probing = benchState.probing,
-                    probeStep = benchState.probeStep,
-                    probeFile = benchState.probeFile,
-                    onProbe = bench::probe,
-                    speakerOff = benchState.speakerOff,
-                    onSpeakerOff = bench::speakerOff,
+                    onArm = callDesk.bench::arm,
+                    onStep = callDesk.bench::step,
+                    onSkip = callDesk.bench::skipSeconds,
+                    onStop = callDesk.bench::stop,
+                    probing = callDesk.benchState.probing,
+                    probeStep = callDesk.benchState.probeStep,
+                    probeFile = callDesk.benchState.probeFile,
+                    onProbe = callDesk.bench::probe,
+                    speakerOff = callDesk.benchState.speakerOff,
+                    onSpeakerOff = callDesk.bench::speakerOff,
                     // Жест тот же, что у окна 0, и по той же причине: у стенда нет оправы
                     // с шапкой, а окно, из которого нельзя выйти пальцем, — не окно.
                     modifier = Modifier.windowSwipe(
@@ -3283,10 +2962,10 @@ private fun App(
         },
         // Видео собеседника на широком формате — в области 3, пока открыто окно звонка.
         // Групповой — сетка участников там же, где видео собеседника (ГЗ8: ПК).
-        wideMain = if (groupStage != null && window == Window.Call && callHost.state.stage == CallStage.Connected) {
+        wideMain = if (groupStage != null && window == Window.Call && callDesk.callHost.state.stage == CallStage.Connected) {
             { io.tima.feature.call.GroupCallBody(groupStage, groupView, withSelf = false, modifier = Modifier.fillMaxSize()) }
         } else {
-            callHost.remoteVideo.collectAsState().value
+            callDesk.callHost.remoteVideo.collectAsState().value
                 ?.takeIf { window == Window.Call }
                 ?.let { remote -> { CallVideo(remote, Modifier.fillMaxSize()) } }
         },
@@ -5000,8 +4679,8 @@ private fun App(
                         onTransfer = { userId -> where = Where.Transfer(userId) },
                         update = updateDesk.update,
                         updateState = updateDesk.updateState,
-                        bench = bench,
-                        benchState = benchState,
+                        bench = callDesk.bench,
+                        benchState = callDesk.benchState,
                         problemFacts = facts.copy(
                             build = build.name,
                             stream = build.stream,
@@ -5019,8 +4698,8 @@ private fun App(
                         },
                         reporting = updateDesk.reporting,
                         diaryPolicy = diaryPolicy,
-                        callsLog = callsLog,
-                        callsState = callsState,
+                        callsLog = callDesk.callsLog,
+                        callsState = callDesk.callsState,
                         deviceSettings = environment.settings,
                         mediaFolder = environment.media,
                         postman = assembled.receiver.postman,
@@ -5285,61 +4964,61 @@ private fun App(
                         // и есть чем звонить.
                         // Групповой звонок (ГЗ7): в личной — с этим человеком (решение 9), в
                         // группе — в ней самой (решение 1); полоса «Идёт звонок» и приглашения.
-                        onGroupCall = if (!callHost.possible) null else chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.let { chat ->
+                        onGroupCall = if (!callDesk.callHost.possible) null else chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.let { chat ->
                             if (chat.kind == ChatKind.Personal) {
-                                chat.peerId?.let { peer -> { groupDesk.fromPerson(peer) } }
+                                chat.peerId?.let { peer -> { callDesk.groupDesk.fromPerson(peer) } }
                             } else {
-                                { groupDesk.fromGroup(current.chatId, chatsDesk.groupTitleOf(current.chatId)) }
+                                { callDesk.groupDesk.fromGroup(current.chatId, chatsDesk.groupTitleOf(current.chatId)) }
                             }
                         },
-                        groupCall = groupDesk.live[current.chatId]?.call,
-                        onWatchGroupCall = { groupDesk.watchGroup(current.chatId) },
+                        groupCall = callDesk.groupDesk.live[current.chatId]?.call,
+                        onWatchGroupCall = { callDesk.groupDesk.watchGroup(current.chatId) },
                         onJoinGroupCall = { callId ->
-                            groupDesk.join(callId, current.chatId, chatsDesk.groupTitleOf(current.chatId))
-                            showCall()
+                            callDesk.groupDesk.join(callId, current.chatId, chatsDesk.groupTitleOf(current.chatId))
+                            core.showCall()
                         },
-                        inCallHere = callHost.active && callHost.group?.groupId == current.chatId,
+                        inCallHere = callDesk.callHost.active && callDesk.callHost.group?.groupId == current.chatId,
                         // Автору чата звонка — «Повторить звонок», пока звонок не идёт
                         // (заказчик 2026-10-08).
-                        onRepeatGroupCall = if (callHost.possible && callOwnerOf(current.chatId) == session.userId) {
+                        onRepeatGroupCall = if (callDesk.callHost.possible && callDesk.callOwnerOf(current.chatId) == session.userId) {
                             {
-                                groupDesk.again(current.chatId, chatsDesk.groupTitleOf(current.chatId), video = true, mine = true) {}
+                                callDesk.groupDesk.again(current.chatId, chatsDesk.groupTitleOf(current.chatId), video = true, mine = true) {}
                             }
                         } else {
                             null
                         },
-                        ttlUntilMs = callGroupsTtl[current.chatId],
-                        callCreator = callCreatorName(current.chatId),
-                        callCreatorFace = callCreatorFace(current.chatId),
+                        ttlUntilMs = callDesk.callGroupsTtl[current.chatId],
+                        callCreator = callDesk.callCreatorName(current.chatId),
+                        callCreatorFace = callDesk.callCreatorFace(current.chatId),
                         inviteOf = { line ->
-                            io.tima.feature.chat.CallInviteLink.groupOf(line.text)?.let { g -> groupDesk.inviteOf(g, chatsDesk.groupTitleOf(g)) }
+                            io.tima.feature.chat.CallInviteLink.groupOf(line.text)?.let { g -> callDesk.groupDesk.inviteOf(g, chatsDesk.groupTitleOf(g)) }
                         },
                         onInvite = { line ->
                             io.tima.feature.chat.CallInviteLink.groupOf(line.text)?.let { g ->
-                                groupDesk.joinInvite(g, chatsDesk.groupTitleOf(g))
-                                showCall()
+                                callDesk.groupDesk.joinInvite(g, chatsDesk.groupTitleOf(g))
+                                core.showCall()
                             }
                         },
                         onVideoCall = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
-                            ?.takeIf { it.kind == ChatKind.Personal && callHost.possible }
+                            ?.takeIf { it.kind == ChatKind.Personal && callDesk.callHost.possible }
                             ?.peerId
                             ?.let { peerId ->
                                 {
                                     val name = bookDesk.personOfChat(
                                         chatsDesk.listState.chats.first { it.chatId == current.chatId },
                                     )?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
-                                    callPerson(peerId, name, true)
+                                    callDesk.callPerson(peerId, name, true)
                                 }
                             },
                         onCall = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
-                            ?.takeIf { it.kind == ChatKind.Personal && callHost.possible }
+                            ?.takeIf { it.kind == ChatKind.Personal && callDesk.callHost.possible }
                             ?.peerId
                             ?.let { peerId ->
                                 {
                                     val name = bookDesk.personOfChat(
                                         chatsDesk.listState.chats.first { it.chatId == current.chatId },
                                     )?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
-                                    callPerson(peerId, name, false)
+                                    callDesk.callPerson(peerId, name, false)
                                 }
                             },
                         scope = scope,
@@ -5470,9 +5149,9 @@ private fun App(
                         },
                         // Четыре действия (ЗВ7). Звонков нет на платформе без движка —
                         // тогда и кнопок нет, а не «есть, но отвергаются».
-                        onCall = if (callHost.possible) {
+                        onCall = if (callDesk.callHost.possible) {
                             {
-                                callPerson(
+                                callDesk.callPerson(
                                     current.userId,
                                     who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
                                     false,
@@ -5481,9 +5160,9 @@ private fun App(
                         } else {
                             null
                         },
-                        onVideoCall = if (callHost.possible) {
+                        onVideoCall = if (callDesk.callHost.possible) {
                             {
-                                callPerson(
+                                callDesk.callPerson(
                                     current.userId,
                                     who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
                                     true,
@@ -5494,7 +5173,7 @@ private fun App(
                         },
                         // Групповой звонок с этим человеком — настройка, где он уже отмечен
                         // (ПЛАН-(ГЗ)-ГРУППОВЫХ-ЗВОНКОВ ГЗ7).
-                        onGroupCall = if (callHost.possible) ({ groupDesk.fromPerson(current.userId) }) else null,
+                        onGroupCall = if (callDesk.callHost.possible) ({ callDesk.groupDesk.fromPerson(current.userId) }) else null,
                         // «Написать» — переход в переписку с этим человеком. Тот же
                         // путь, что из книги: идентификатор переписки считается из пары.
                         onWrite = {
@@ -6118,7 +5797,7 @@ private fun App(
     HourglassLayer(windowAwaited)
     // Замок пин-кода (ПЛАН-(ПН)) — поверх всего, но не поверх звонка: входящий принимается без
     // пина (Р11), а пин спрашивается, когда звонок кончился.
-    if (locked && pin != null && lockWho != null && !callHost.active) {
+    if (locked && pin != null && lockWho != null && !callDesk.callHost.active) {
         PinLockLayer(pin, lockWho, onUnlocked, onLockCancel, lockOthers, onSwitchAccount)
     }
     // Замок — верхнее подокно; под ним — подокна, о которых сообщили сами экраны (поиск, листы
@@ -6126,7 +5805,7 @@ private fun App(
     ScreenMarks(
         place,
         when {
-            locked && pin != null && lockWho != null && !callHost.active -> PopupCode.PIN_LOCK
+            locked && pin != null && lockWho != null && !callDesk.callHost.active -> PopupCode.PIN_LOCK
             else -> innerPopups.top ?: PopupCode.NONE
         },
     )
@@ -6165,9 +5844,6 @@ private fun LinkConfirmation(
 
 /** Вид предложения на сервере — `problemKindSuggestion` в `server/internal/api/problems.go`. */
 internal const val SUGGESTION_KIND = "suggestion"
-
-/** Сколько висит короткое слово во вкладке «Звонки» («Чат удалён»). */
-private const val CALLS_NOTE_MS = 2_500L
 
 /** Галочка «Показывать уровень сообщений» сущности — на устройстве (ПЛАН-(СЦ) §1.7, 2): ключ «вид:номер». */
 internal const val PAGE_LEVELS = "page.levels."
@@ -6259,9 +5935,6 @@ internal fun soundRow(
     )
 }
 
-/** Кому уже уходило приглашение в группу звонка — ключ настроек устройства + номер группы. */
-private const val INVITED_PREFIX = "call.group.invited."
-
 /** Выбранный вид группового звонка — ключ настроек устройства. */
 private const val GROUP_VIEW_KEY = "call.group.view"
 
@@ -6320,9 +5993,6 @@ internal suspend fun probeStream(cards: io.tima.core.network.LinkCardsOverHttp, 
     val kind = io.tima.domain.chat.M3u8.widgetOf(info, variant)
     return io.tima.feature.chat.MediaProbe(kind, (variant ?: info).durationMs)
 }
-
-/** Снимок «как показывать звонок» на время одного звонка (ПЛАН-(ЗН)): вид, режим адаптации, увеличение с начала. */
-private data class CallLookSnap(val adapt: Boolean, val preset: io.tima.core.call.CameraCrop)
 
 /** Время строки Социума (ПЛАН-(СЦ) СЦ3): сегодня — часы, в этом году — число и месяц, раньше — с годом. */
 internal fun sociumTime(atMs: Long, nowMs: Long = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()): String {

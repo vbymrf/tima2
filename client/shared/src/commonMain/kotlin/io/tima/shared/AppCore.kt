@@ -52,6 +52,9 @@ internal interface CoreNames {
 
     /** Окно, в котором человек, — то же, что `navigator.window`. */
     var window: Window
+
+    /** Показать окно звонка. Откуда ушли — запоминается: конец звонка вернёт туда (ПЛАН-(МП) М1). */
+    fun showCall()
 }
 
 /**
@@ -96,6 +99,10 @@ internal class AppCore(
         set(value) {
             navigator.window = value
         }
+
+    override fun showCall() {
+        navigator.toCall()
+    }
 }
 
 /** Загрузчик картинок получает хранилище сеанса; штамп отправителя из событий обновляет карточки людей. */
