@@ -423,3 +423,29 @@ func itoa(v uint64) string {
 	}
 	return string(b[i:])
 }
+
+// «Рассказать на Стене» после действия (ОЛ15): о своей группе — да, о чужой — нет, о секретной — молча ничего.
+func TestРассказатьПослеДействия(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000479")
+	пётр := registerDevice(t, ts, "+79990000480")
+	var g struct {
+		GroupID string `json:"group_id"`
+	}
+	authedJSON(t, ts, "POST", "/api/v1/groups", анна.token, map[string]any{"kind": "public", "title": "Без события"}, &g)
+	if n := len(событияСтены(стенаСвоя(t, ts, анна.token))); n != 0 {
+		t.Fatalf("без announce событий %d", n)
+	}
+	if code := authedJSON(t, ts, "POST", "/api/v1/users/me/wall/events", пётр.token,
+		map[string]any{"group_id": g.GroupID, "kind": "created"}, nil); code != http.StatusForbidden {
+		t.Fatalf("о чужой группе: %d", code)
+	}
+	if code := authedJSON(t, ts, "POST", "/api/v1/users/me/wall/events", анна.token,
+		map[string]any{"group_id": g.GroupID, "kind": "created"}, nil); code != http.StatusNoContent {
+		t.Fatalf("о своей группе: %d", code)
+	}
+	authedJSON(t, ts, "POST", "/api/v1/users/me/wall/events", анна.token, map[string]any{"group_id": g.GroupID, "kind": "created"}, nil)
+	if e := событияСтены(стенаСвоя(t, ts, анна.token)); len(e) != 1 || e[0].EventKind != "created" {
+		t.Fatalf("после «рассказать» (дважды) события: %+v — ждали одно", e)
+	}
+}

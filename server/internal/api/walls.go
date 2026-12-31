@@ -37,6 +37,7 @@ func RegisterWalls(mux *http.ServeMux, st *store.Store, requireDevice Middleware
 	mux.HandleFunc("GET /api/v1/users/me/wall/friends", requireDevice(myWallFriends(st)))
 	mux.HandleFunc("GET /api/v1/users/me/following", requireDevice(myFollowing(st)))
 	mux.HandleFunc("GET /api/v1/users/me/feed/friends", requireDevice(friendsFeed(st)))
+	mux.HandleFunc("POST /api/v1/users/me/wall/events", requireDevice(announceEvent(st)))
 	mux.HandleFunc("POST /api/v1/users/{userID}/wall/follow", requireDevice(followWall(st)))
 	mux.HandleFunc("DELETE /api/v1/users/{userID}/wall/follow", requireDevice(unfollowWall(st)))
 }
@@ -319,6 +320,39 @@ func friendsFeed(st *store.Store) http.HandlerFunc {
 			}
 		}
 		writeWallJSON(w, http.StatusOK, map[string]any{"items": out})
+	}
+}
+
+// announceEvent — POST /users/me/wall/events {group_id, kind}: «Рассказать на Стене» после того, как человек сам
+// создал группу или вступил в неё (ОЛ15). Право — по факту: «created» — он владелец, «joined» — он участник;
+// секретная группа события не даёт (PostWallEvent молча пропускает). Нужен клиенту, у которого выключатель стоит
+// после действия: мастер создания, принятое приглашение.
+func announceEvent(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, _ := auth.FromContext(r.Context())
+		var req struct {
+			GroupID string `json:"group_id"`
+			Kind    string `json:"kind"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil || req.GroupID == "" {
+			writeErr(w, http.StatusBadRequest, "bad_json", "нужны group_id и kind")
+			return
+		}
+		if req.Kind != "created" && req.Kind != "joined" {
+			writeErr(w, http.StatusBadRequest, "bad_kind", "kind — created или joined")
+			return
+		}
+		role, err := st.GroupRole(r.Context(), req.GroupID, id.UserID)
+		if err != nil || role == "" || (req.Kind == "created" && role != "owner") {
+			writeErr(w, http.StatusForbidden, "not_member", "рассказать можно только о своей группе")
+			return
+		}
+		if err := store.PostWallEvent(r.Context(), st, id.UserID, req.GroupID, req.Kind); err != nil {
+			log.Printf("announceEvent: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
