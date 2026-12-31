@@ -69,6 +69,21 @@ type FeedItem struct {
 	Unavailable bool
 	// OriginalLevel — уровень оригинала, если он есть; -100 — оригинала нет.
 	OriginalLevel int16
+
+	// EventKind — запись-событие Стены (ПЛАН-(ОЛ) ОЛ11): «joined» или «created»; пусто у обычной.
+	// EventGroup* — карточка группы на момент выдачи: название, вид, число участников и состоит ли
+	// в ней смотрящий (от этого его кнопка — «Открыть» или «Попроситься»).
+	EventKind           string
+	EventGroupID        string
+	EventGroupTitle     string
+	EventGroupKind      string
+	EventGroupMembers   int
+	EventViewerIsMember bool
+
+	// WallOwner — чья это Стена: заполнено в ленте друзей (ОЛ12), где записи идут с разных Стен.
+	// Via — почему эта Стена в ленте: «friend» (владелец добавил меня) или «follow» (я подписан).
+	WallOwner string
+	Via       string
 }
 
 // FeedOf — канал-лента этого человека.
@@ -103,9 +118,11 @@ func (s *Store) EnsureFeed(ctx context.Context, userID, title string) (string, e
 	var channelID string
 	// is_public = false: лента не лежит в каталоге каналов и не ищется там. Её находят по
 	// человеку, а не среди каналов — иначе страница каждого попала бы в общий список.
+	// comments_enabled = false: обсуждение Стены по умолчанию выключено (ПЛАН-(ОЛ) ОЛ10, заказчик
+	// 2026-12-31 «по умолчанию все выключено»); включает владелец в листе Стены.
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO channels (title, owner_id, is_public)
-		VALUES ($1, $2, FALSE)
+		INSERT INTO channels (title, owner_id, is_public, comments_enabled)
+		VALUES ($1, $2, FALSE, FALSE)
 		RETURNING channel_id`, title, userID).Scan(&channelID); err != nil {
 		return "", err
 	}
@@ -240,7 +257,42 @@ func (s *Store) ListFeed(
 	if before == 0 {
 		before = ^uint64(0) >> 1
 	}
-	rows, err := s.pool.Query(ctx, `
+	q := feedSelect("$5", "''", "''") + `
+		 WHERE p.channel_id = $1 AND p.post_id < $2
+		   AND (p.level <= $4 OR fg.user_id IS NOT NULL)
+		   AND ` + feedLive + `
+		   AND ($6::boolean OR ` + feedAvailable + `)
+		 ORDER BY p.post_id DESC
+		 LIMIT $3`
+	rows, err := s.pool.Query(ctx, q, channelID, before, limit, maxLevel, viewerID, stubs)
+	if err != nil {
+		return nil, err
+	}
+	return scanFeed(rows)
+}
+
+// feedAvailable — живая ли ссылка: оригинал не удалён и его круг не «по разрешению». У своей записи
+// и у события ссылки нет — они доступны всегда (событие проверяется отдельно, feedLive).
+const feedAvailable = `(p.ref_container_id IS NULL
+		        OR (p.ref_kind = 'group'   AND o.message_id IS NOT NULL AND o.level   BETWEEN 0 AND 2)
+		        OR (p.ref_kind = 'channel' AND src.post_id  IS NOT NULL AND src.level BETWEEN 0 AND 2))`
+
+// feedLive — запись не удалена, не комментарий, не продолжение; событие — только пока жива группа,
+// она не секретная и владелец Стены в ней состоит (ОЛ11, решение 7а: «исчезает само»). Проверяется
+// при выдаче, а не чисткой: тогда событие пропадает везде одновременно.
+const feedLive = `NOT p.deleted
+		   AND p.parent_post_id IS NULL
+		   AND NOT p.only_continuation
+		   AND (p.event_kind IS NULL OR (eg.group_id IS NOT NULL AND eg.deleted_at IS NULL AND NOT eg.hidden
+		        AND EXISTS (SELECT 1 FROM memberships em
+		                     WHERE em.target_type = 'group' AND em.target_id = p.event_group_id
+		                       AND em.user_id = p.author_id AND em.left_at IS NULL)))`
+
+// feedSelect — столбцы и соединения записи ленты; один на Стену и на ленту друзей, чтобы правило
+// доступа по ссылке и карточка события не разошлись между ними. viewer — параметр смотрящего;
+// owner и via — выражения владельца Стены и причины (в ленте друзей — из CTE walls).
+func feedSelect(viewer, owner, via string) string {
+	return `
 		SELECT p.post_id, p.level, p.created_at_unix_ms, p.comments_closed,
 		       COALESCE(src.text, p.text) AS text,
 		       COALESCE(src.nodes, p.nodes) AS nodes,
@@ -253,10 +305,18 @@ func (s *Store) ListFeed(
 		       COALESCE(g.title, sc.title, ''),
 		       COALESCE(o.payload, ''::bytea), COALESCE(o.signature, ''::bytea),
 		       COALESCE(o.sender_device::text, ''), COALESCE(o.kind, 0),
-		       (p.ref_container_id IS NULL
-		        OR (p.ref_kind = 'group'   AND o.message_id IS NOT NULL AND o.level   BETWEEN 0 AND 2)
-		        OR (p.ref_kind = 'channel' AND src.post_id  IS NOT NULL AND src.level BETWEEN 0 AND 2)) AS available,
-		       COALESCE(o.level, src.level, -100)::smallint AS original_level
+		       ` + feedAvailable + ` AS available,
+		       COALESCE(o.level, src.level, -100)::smallint AS original_level,
+		       COALESCE(p.event_kind, ''), COALESCE(p.event_group_id::text, ''),
+		       COALESCE(eg.title, ''), COALESCE(eg.kind, ''),
+		       CASE WHEN p.event_group_id IS NULL THEN 0 ELSE
+		            (SELECT count(*) FROM memberships mc
+		              WHERE mc.target_type = 'group' AND mc.target_id = p.event_group_id AND mc.left_at IS NULL) END,
+		       CASE WHEN p.event_group_id IS NULL THEN FALSE ELSE
+		            EXISTS (SELECT 1 FROM memberships mv
+		                     WHERE mv.target_type = 'group' AND mv.target_id = p.event_group_id
+		                       AND mv.user_id::text = ` + viewer + `::text AND mv.left_at IS NULL) END,
+		       ` + owner + `, ` + via + `
 		  FROM channel_posts p
 		  LEFT JOIN group_messages o
 		         ON p.ref_kind = 'group' AND o.group_id = p.ref_container_id
@@ -266,21 +326,14 @@ func (s *Store) ListFeed(
 		        AND src.post_id = p.ref_message_id AND NOT src.deleted
 		  LEFT JOIN groups g ON p.ref_kind = 'group' AND g.group_id = p.ref_container_id
 		  LEFT JOIN channels sc ON p.ref_kind = 'channel' AND sc.channel_id = p.ref_container_id
+		  LEFT JOIN groups eg ON eg.group_id = p.event_group_id
 		  LEFT JOIN feed_level_grants fg
 		         ON fg.channel_id = p.channel_id AND fg.post_id = p.post_id
-		        AND fg.user_id = $5 AND (fg.until IS NULL OR fg.until > now())
-		 WHERE p.channel_id = $1 AND p.post_id < $2 AND NOT p.deleted
-		   AND p.parent_post_id IS NULL
-		   AND NOT p.only_continuation
-		   AND (p.level <= $4 OR fg.user_id IS NOT NULL)
-		   AND ($6::boolean OR (p.ref_container_id IS NULL
-		        OR (p.ref_kind = 'group'   AND o.message_id IS NOT NULL AND o.level   BETWEEN 0 AND 2)
-		        OR (p.ref_kind = 'channel' AND src.post_id  IS NOT NULL AND src.level BETWEEN 0 AND 2)))
-		 ORDER BY p.post_id DESC
-		 LIMIT $3`, channelID, before, limit, maxLevel, viewerID, stubs)
-	if err != nil {
-		return nil, err
-	}
+		        AND fg.user_id::text = ` + viewer + `::text AND (fg.until IS NULL OR fg.until > now())`
+}
+
+// scanFeed — строки feedSelect в записи; недоступная ссылка — заглушкой без содержимого.
+func scanFeed(rows pgx.Rows) ([]FeedItem, error) {
 	defer rows.Close()
 	var out []FeedItem
 	for rows.Next() {
@@ -290,7 +343,9 @@ func (s *Store) ListFeed(
 		if err := rows.Scan(&it.PostID, &it.Level, &it.CreatedAtUnixMs, &it.CommentsClosed, &it.Text, &it.Nodes, &markup,
 			&it.AuthorID, &it.CarriedBy, &it.RefKind, &it.RefContainerID,
 			&it.RefMessageID, &it.SourceTitle,
-			&it.Payload, &it.Signature, &it.SenderDevice, &it.Kind, &available, &it.OriginalLevel); err != nil {
+			&it.Payload, &it.Signature, &it.SenderDevice, &it.Kind, &available, &it.OriginalLevel,
+			&it.EventKind, &it.EventGroupID, &it.EventGroupTitle, &it.EventGroupKind,
+			&it.EventGroupMembers, &it.EventViewerIsMember, &it.WallOwner, &it.Via); err != nil {
 			return nil, err
 		}
 		if markup != nil {

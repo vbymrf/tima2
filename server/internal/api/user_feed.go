@@ -157,22 +157,46 @@ func userFeed(st FeedStore) http.HandlerFunc {
 			writeFeed(w, st, r, channelID, levelByGrant)
 			return
 		}
-		// Свой — тот, кого владелец подписал на свою ленту. Ошибка чтения не должна
-		// закрывать страницу: показываем открытое, как постороннему.
-		isFriend := false
-		if subscribed, err := st.IsSubscribed(r.Context(), channelID, id.UserID); err != nil {
-			log.Printf("userFeed: подписка %s: %v", owner, err)
-		} else {
-			isFriend = subscribed
+		// ── ДОСТУП У ВСЕЙ СТЕНЫ (ПЛАН-(ОЛ) ОЛ10, заказчик 2026-12-31) ──
+		// «Показывать»: никому, друзьям (по умолчанию), друзьям и подписчикам. Друг видит до
+		// «своим», подписчик — до «всем», остальные — ничего: «если не разрешил — только друзьям».
+		// Прежде посторонний видел записи «всем»; это правило снято решением заказчика.
+		s, isStore := st.(*store.Store)
+		if !isStore {
+			writeErr(w, http.StatusInternalServerError, "internal", "хранилище без Стены")
+			return
 		}
-		upTo := levelEveryone
-		if isFriend {
-			upTo = levelMembers
+		a, err := store.WallAccessFor(r.Context(), s, owner, id.UserID)
+		if err != nil {
+			log.Printf("userFeed: доступ %s: %v", owner, err)
+			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+			return
 		}
-		// Признак уходит клиенту: внизу чужой ленты он пишет «имя не дружит с вами».
-		// Молчаливая пустота неотличима от «он ничего не писал», а про уровень 3
-		// поимённо не говорится ничего — о разрешении не уведомляют.
-		writeFeedWithFriend(w, st, r, channelID, upTo, isFriend)
+		// Признаки — клиенту: строка состояния страницы человека («друг», «подписаны», «только
+		// друзьям», «скрыта») и кнопка «Подписаться». Число подписчиков видно всем (Р14).
+		access := "open"
+		switch {
+		case a.ShowTo == store.WallShowNobody:
+			access = "hidden"
+		case a.MaxLevel < 0:
+			access = "friends_only"
+		}
+		extra := map[string]any{
+			"friend": a.Friend, "following": a.Following, "access": access,
+			"can_follow": a.ShowTo == store.WallShowSubscribers && !a.Banned && !a.Friend,
+			"followers":  a.Followers,
+		}
+		if a.MaxLevel < 0 {
+			if a.ShowTo == store.WallShowNobody {
+				writeFeedEmpty(w, channelID, extra)
+				return
+			}
+			// Поимённое разрешение (К4) — исключение: владелец сам назвал этого человека для
+			// этой записи. Круг -1 — никаких записей по кругу, только открытые ему по имени.
+			writeFeedLevels(w, st, r, channelID, -1, extra)
+			return
+		}
+		writeFeedLevels(w, st, r, channelID, a.MaxLevel, extra)
 	}
 }
 
@@ -358,21 +382,24 @@ func myFeedPost(w http.ResponseWriter, r *http.Request, st FeedStore) (string, u
 	return channelID, postID, true
 }
 
-// writeFeedWithFriend — лента и признак «владелец дружит со мной».
-func writeFeedWithFriend(
-	w http.ResponseWriter, st FeedStore, r *http.Request,
-	channelID string, maxLevel int16, friend bool,
-) {
-	writeFeedLevels(w, st, r, channelID, maxLevel, &friend)
-}
-
 func writeFeed(w http.ResponseWriter, st FeedStore, r *http.Request, channelID string, maxLevel int16) {
 	writeFeedLevels(w, st, r, channelID, maxLevel, nil)
 }
 
+// writeFeedEmpty — чужая Стена без доступа: записей нет, признаки есть. Не 403: страница человека
+// открывается и говорит словами, почему пусто («только друзьям», «скрыта»).
+func writeFeedEmpty(w http.ResponseWriter, channelID string, extra map[string]any) {
+	payload := map[string]any{"channel_id": channelID, "items": []map[string]any{}}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
 func writeFeedLevels(
 	w http.ResponseWriter, st FeedStore, r *http.Request,
-	channelID string, maxLevel int16, friend *bool,
+	channelID string, maxLevel int16, extra map[string]any,
 ) {
 	var before uint64
 	if v := r.URL.Query().Get("before"); v != "" {
@@ -399,6 +426,24 @@ func writeFeedLevels(
 		log.Printf("writeFeed: счётчик комментариев: %v", err)
 		counts = nil
 	}
+	out := feedItemsJSON(items, counts)
+	payload := map[string]any{"channel_id": channelID, "items": out}
+	// Выключатель канала целиком. Спрашивается здесь, а не в каждой строке: он один на
+	// страницу, и повторять его двадцать раз значит двадцать раз сказать одно и то же.
+	if ch, err := st.GetChannel(r.Context(), channelID); err == nil {
+		payload["comments_enabled"] = ch.CommentsEnabled
+	}
+	// Признаки чужой Стены — дружба, подписка, доступ (ОЛ10). У своей их нет: «вы дружите с
+	// собой» не значит ничего.
+	for k, v := range extra {
+		payload[k] = v
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// feedItemsJSON — записи ленты для выдачи; одна на Стену и на ленту друзей (ОЛ12).
+func feedItemsJSON(items []store.FeedItem, counts map[uint64]int) []map[string]any {
 	b64 := base64.RawURLEncoding
 	out := make([]map[string]any, 0, len(items))
 	for _, it := range items {
@@ -444,20 +489,23 @@ func writeFeedLevels(
 			"sender_device": it.SenderDevice,
 			"kind":          it.Kind,
 		})
+		row := out[len(out)-1]
+		// Событие «вступил / создал группу» (ОЛ11): карточка группы на момент выдачи.
+		if it.EventKind != "" {
+			row["event_kind"] = it.EventKind
+			row["event_group_id"] = it.EventGroupID
+			row["event_group_title"] = it.EventGroupTitle
+			row["event_group_kind"] = it.EventGroupKind
+			row["event_group_members"] = it.EventGroupMembers
+			row["event_viewer_member"] = it.EventViewerIsMember
+		}
+		// Лента друзей (ОЛ12): чья Стена и почему она здесь.
+		if it.WallOwner != "" {
+			row["wall_owner"] = it.WallOwner
+			row["via"] = it.Via
+		}
 	}
-	payload := map[string]any{"channel_id": channelID, "items": out}
-	// Выключатель канала целиком. Спрашивается здесь, а не в каждой строке: он один на
-	// страницу, и повторять его двадцать раз значит двадцать раз сказать одно и то же.
-	if ch, err := st.GetChannel(r.Context(), channelID); err == nil {
-		payload["comments_enabled"] = ch.CommentsEnabled
-	}
-	// Признак дружбы — только у чужой ленты: на своей он бессмыслен, и молчание тут
-	// честнее, чем «вы дружите с собой».
-	if friend != nil {
-		payload["friend"] = *friend
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(payload)
+	return out
 }
 
 // carryToFeed — POST /users/me/feed/items: принести чужую запись к себе.

@@ -64,7 +64,12 @@ func TestНазванныйПоимённоВидитЗаписьИРазгов�
 		t.Fatalf("named не видит открытую ему запись: %+v", feed.Items)
 	}
 
-	// И разговор под ней — потому что круг разговора берётся у корня.
+	// И разговор под ней — потому что круг разговора берётся у корня. Обсуждение Стены с
+	// 2026-12-31 по умолчанию выключено (ПЛАН-(ОЛ) ОЛ10) — владелец включает его сам.
+	if code := postAuthed(t, ts, owner.token, "PATCH", "/api/v1/users/me/wall",
+		map[string]any{"comments_enabled": true}, nil); code != 200 {
+		t.Fatalf("включить обсуждение Стены: %d", code)
+	}
 	path := "/api/v1/channels/" + channelID + "/posts/" + uint64s(postID) + "/comments"
 	if code := postAuthed(t, ts, named.token, "POST", path, commentBody("вижу"), nil); code != 201 {
 		t.Fatalf("named не смог прокомментировать: %d", code)

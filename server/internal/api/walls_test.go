@@ -1,0 +1,425 @@
+package api
+
+// Стена (ПЛАН-(ОЛ)-ЛЕНТ ОЛ10–ОЛ12): доступ у всей Стены, читательская подписка, запрет, события и
+// лента друзей. Решения заказчика 2026-12-31 — в плане, §0.
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+type wallItem struct {
+	PostID        uint64 `json:"post_id"`
+	Level         int16  `json:"level"`
+	EventKind     string `json:"event_kind"`
+	EventGroupID  string `json:"event_group_id"`
+	EventTitle    string `json:"event_group_title"`
+	EventKindName string `json:"event_group_kind"`
+	EventMembers  int    `json:"event_group_members"`
+	EventMember   bool   `json:"event_viewer_member"`
+	WallOwner     string `json:"wall_owner"`
+	Via           string `json:"via"`
+}
+
+type wallFeed struct {
+	Items     []wallItem `json:"items"`
+	Friend    bool       `json:"friend"`
+	Following bool       `json:"following"`
+	Access    string     `json:"access"`
+	CanFollow bool       `json:"can_follow"`
+	Followers int        `json:"followers"`
+}
+
+func стенаЧужая(t *testing.T, ts *httptest.Server, token, ownerID string) wallFeed {
+	t.Helper()
+	var f wallFeed
+	if code := authedJSON(t, ts, "GET", "/api/v1/users/"+ownerID+"/feed", token, nil, &f); code != http.StatusOK {
+		t.Fatalf("чужая Стена: %d", code)
+	}
+	return f
+}
+
+func стенаСвоя(t *testing.T, ts *httptest.Server, token string) []wallItem {
+	t.Helper()
+	var f wallFeed
+	if code := authedJSON(t, ts, "GET", "/api/v1/users/me/feed", token, nil, &f); code != http.StatusOK {
+		t.Fatalf("своя Стена: %d", code)
+	}
+	return f.Items
+}
+
+type wallSettings struct {
+	ShowTo          int16 `json:"show_to"`
+	CommentsEnabled bool  `json:"comments_enabled"`
+	Followers       int   `json:"followers"`
+	FollowersNew    int   `json:"followers_new"`
+}
+
+func листСтены(t *testing.T, ts *httptest.Server, token string) wallSettings {
+	t.Helper()
+	var s wallSettings
+	if code := authedJSON(t, ts, "GET", "/api/v1/users/me/wall", token, nil, &s); code != http.StatusOK {
+		t.Fatalf("лист Стены: %d", code)
+	}
+	return s
+}
+
+func показывать(t *testing.T, ts *httptest.Server, token string, showTo int16) {
+	t.Helper()
+	if code := authedJSON(t, ts, "PATCH", "/api/v1/users/me/wall", token, map[string]any{"show_to": showTo}, nil); code != http.StatusOK {
+		t.Fatalf("показывать %d: %d", showTo, code)
+	}
+}
+
+func подписатьсяНаСтену(t *testing.T, ts *httptest.Server, token, ownerID string) int {
+	t.Helper()
+	return authedJSON(t, ts, "POST", "/api/v1/users/"+ownerID+"/wall/follow", token, nil, nil)
+}
+
+func событияСтены(items []wallItem) []wallItem {
+	var out []wallItem
+	for _, it := range items {
+		if it.EventKind != "" {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// Умолчания: Стена видна только друзьям, обсуждение выключено. Посторонний не видит ничего — прежде
+// он видел записи «всем» (правило снято решением заказчика 2026-12-31).
+func TestСтенаПоУмолчаниюТолькоДрузьям(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000461")
+	пётр := registerDevice(t, ts, "+79990000462")
+	положиНаСтраницу(t, ts, анна,
+		"dddddddd-0000-0000-0000-000000000001",
+		"dddddddd-0000-0000-0000-000000000002")
+
+	if s := листСтены(t, ts, анна.token); s.ShowTo != 1 || s.CommentsEnabled {
+		t.Fatalf("умолчания: показывать=%d, обсуждение=%v — ждали 1 и false", s.ShowTo, s.CommentsEnabled)
+	}
+	f := стенаЧужая(t, ts, пётр.token, анна.userID)
+	if len(f.Items) != 0 || f.Access != "friends_only" || f.Friend || f.CanFollow {
+		t.Fatalf("посторонний: %d записей, доступ %q, друг=%v, можно подписаться=%v", len(f.Items), f.Access, f.Friend, f.CanFollow)
+	}
+	if code := открытьЛенту(t, ts, анна.token, пётр.userID); code != http.StatusCreated {
+		t.Fatalf("открыть Стену: %d", code)
+	}
+	f = стенаЧужая(t, ts, пётр.token, анна.userID)
+	if len(f.Items) != 2 || f.Access != "open" || !f.Friend {
+		t.Fatalf("друг: %d записей, доступ %q, друг=%v", len(f.Items), f.Access, f.Friend)
+	}
+}
+
+// «Никому» закрывает Стену и от друзей.
+func TestНикомуСкрываетИОтДрузей(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000463")
+	пётр := registerDevice(t, ts, "+79990000464")
+	положиНаСтраницу(t, ts, анна,
+		"dddddddd-0000-0000-0000-000000000003",
+		"dddddddd-0000-0000-0000-000000000004")
+	открытьЛенту(t, ts, анна.token, пётр.userID)
+	показывать(t, ts, анна.token, 0)
+	f := стенаЧужая(t, ts, пётр.token, анна.userID)
+	if len(f.Items) != 0 || f.Access != "hidden" {
+		t.Fatalf("скрытая Стена у друга: %d записей, доступ %q", len(f.Items), f.Access)
+	}
+}
+
+// Подписка — только когда владелец разрешил; подписчик видит до «всем», не «своим». Сужение
+// «Показывать» оставляет подписчика в списке, но закрывает ему Стену (Р4).
+func TestПодпискаТолькоКогдаРазрешена(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000465")
+	игорь := registerDevice(t, ts, "+79990000466")
+	положиНаСтраницу(t, ts, анна,
+		"dddddddd-0000-0000-0000-000000000005",
+		"dddddddd-0000-0000-0000-000000000006")
+
+	if code := подписатьсяНаСтену(t, ts, игорь.token, анна.userID); code != http.StatusForbidden {
+		t.Fatalf("подписка на закрытую Стену: %d, ждали 403", code)
+	}
+	показывать(t, ts, анна.token, 2)
+	if f := стенаЧужая(t, ts, игорь.token, анна.userID); !f.CanFollow || len(f.Items) != 0 {
+		t.Fatalf("до подписки: можно=%v, записей %d", f.CanFollow, len(f.Items))
+	}
+	if code := подписатьсяНаСтену(t, ts, игорь.token, анна.userID); code != http.StatusCreated {
+		t.Fatalf("подписка: %d", code)
+	}
+	f := стенаЧужая(t, ts, игорь.token, анна.userID)
+	if len(f.Items) != 1 || !f.Following || f.Followers != 1 {
+		t.Fatalf("подписчик: %d записей (ждали 1 — «всем»), подписан=%v, подписчиков %d", len(f.Items), f.Following, f.Followers)
+	}
+	if s := листСтены(t, ts, анна.token); s.Followers != 1 || s.FollowersNew != 1 {
+		t.Fatalf("у владельца: подписчиков %d, новых %d", s.Followers, s.FollowersNew)
+	}
+	if code := authedJSON(t, ts, "POST", "/api/v1/users/me/wall/followers/seen", анна.token, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("посмотрел: %d", code)
+	}
+	if s := листСтены(t, ts, анна.token); s.FollowersNew != 0 {
+		t.Fatalf("новых после просмотра: %d", s.FollowersNew)
+	}
+	var mine struct {
+		Following []struct {
+			UserID string `json:"user_id"`
+		} `json:"following"`
+	}
+	if code := authedJSON(t, ts, "GET", "/api/v1/users/me/following", игорь.token, nil, &mine); code != http.StatusOK ||
+		len(mine.Following) != 1 || mine.Following[0].UserID != анна.userID {
+		t.Fatalf("свои подписки: %d %+v", code, mine.Following)
+	}
+
+	показывать(t, ts, анна.token, 1)
+	if f := стенаЧужая(t, ts, игорь.token, анна.userID); len(f.Items) != 0 || !f.Following {
+		t.Fatalf("после сужения: %d записей, подписан=%v — подписчик остаётся, Стену не видит", len(f.Items), f.Following)
+	}
+	показывать(t, ts, анна.token, 2)
+	if f := стенаЧужая(t, ts, игорь.token, анна.userID); len(f.Items) != 1 {
+		t.Fatalf("после возврата подписки: %d записей", len(f.Items))
+	}
+}
+
+// «Убрать» — может подписаться снова; «Запретить» — не может, пока запрет не сняли (Р12).
+func TestЗапретПодписки(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000467")
+	игорь := registerDevice(t, ts, "+79990000468")
+	показывать(t, ts, анна.token, 2)
+	if code := подписатьсяНаСтену(t, ts, игорь.token, анна.userID); code != http.StatusCreated {
+		t.Fatalf("подписка: %d", code)
+	}
+	if code := authedJSON(t, ts, "DELETE", "/api/v1/users/me/wall/followers/"+игорь.userID, анна.token, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("убрать: %d", code)
+	}
+	if code := подписатьсяНаСтену(t, ts, игорь.token, анна.userID); code != http.StatusCreated {
+		t.Fatalf("после «Убрать» подписка: %d", code)
+	}
+	if code := authedJSON(t, ts, "DELETE", "/api/v1/users/me/wall/followers/"+игорь.userID+"?ban=1", анна.token, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("запретить: %d", code)
+	}
+	if code := подписатьсяНаСтену(t, ts, игорь.token, анна.userID); code != http.StatusForbidden {
+		t.Fatalf("запрещённый подписался: %d", code)
+	}
+	if f := стенаЧужая(t, ts, игорь.token, анна.userID); f.CanFollow || f.Following {
+		t.Fatalf("запрещённому: можно=%v, подписан=%v", f.CanFollow, f.Following)
+	}
+	if code := authedJSON(t, ts, "DELETE", "/api/v1/users/me/wall/bans/"+игорь.userID, анна.token, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("снять запрет: %d", code)
+	}
+	if code := подписатьсяНаСтену(t, ts, игорь.token, анна.userID); code != http.StatusCreated {
+		t.Fatalf("после снятия запрета: %d", code)
+	}
+}
+
+// Мои друзья — кому открыта моя Стена, и взаимно ли.
+func TestМоиДрузьяИВзаимность(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000469")
+	пётр := registerDevice(t, ts, "+79990000470")
+	игорь := registerDevice(t, ts, "+79990000471")
+	открытьЛенту(t, ts, анна.token, пётр.userID)
+	открытьЛенту(t, ts, пётр.token, анна.userID)
+	открытьЛенту(t, ts, анна.token, игорь.userID)
+	var resp struct {
+		Friends []struct {
+			UserID string `json:"user_id"`
+			Mutual bool   `json:"mutual"`
+		} `json:"friends"`
+	}
+	if code := authedJSON(t, ts, "GET", "/api/v1/users/me/wall/friends", анна.token, nil, &resp); code != http.StatusOK || len(resp.Friends) != 2 {
+		t.Fatalf("друзья: %d, %+v", code, resp.Friends)
+	}
+	for _, f := range resp.Friends {
+		if (f.UserID == пётр.userID) != f.Mutual {
+			t.Fatalf("взаимность: %+v", f)
+		}
+	}
+}
+
+// Лента друзей: Стены тех, кто добавил меня (до «своим»), и тех, на кого я подписан (до «всем»);
+// «after» — только новее, count=1 — число новых.
+func TestЛентаДрузей(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000472")
+	борис := registerDevice(t, ts, "+79990000473")
+	пётр := registerDevice(t, ts, "+79990000474")
+	положиНаСтраницу(t, ts, анна,
+		"dddddddd-0000-0000-0000-000000000011",
+		"dddddddd-0000-0000-0000-000000000012")
+	положиНаСтраницу(t, ts, борис,
+		"dddddddd-0000-0000-0000-000000000013",
+		"dddddddd-0000-0000-0000-000000000014")
+	открытьЛенту(t, ts, анна.token, пётр.userID)
+	показывать(t, ts, борис.token, 2)
+	if code := подписатьсяНаСтену(t, ts, пётр.token, борис.userID); code != http.StatusCreated {
+		t.Fatalf("подписка на Бориса: %d", code)
+	}
+
+	var feed wallFeed
+	if code := authedJSON(t, ts, "GET", "/api/v1/users/me/feed/friends", пётр.token, nil, &feed); code != http.StatusOK {
+		t.Fatalf("лента друзей: %d", code)
+	}
+	from := map[string]int{}
+	var newest, oldest uint64
+	for _, it := range feed.Items {
+		from[it.WallOwner+"/"+it.Via]++
+		if it.PostID > newest {
+			newest = it.PostID
+		}
+		if oldest == 0 || it.PostID < oldest {
+			oldest = it.PostID
+		}
+	}
+	if from[анна.userID+"/friend"] != 2 || from[борис.userID+"/follow"] != 1 || len(feed.Items) != 3 {
+		t.Fatalf("состав ленты друзей: %v (ждали 2 от Анны как друга и 1 от Бориса по подписке)", from)
+	}
+	for i := 1; i < len(feed.Items); i++ {
+		if feed.Items[i].PostID >= feed.Items[i-1].PostID {
+			t.Fatalf("порядок: новые первыми, %d после %d", feed.Items[i].PostID, feed.Items[i-1].PostID)
+		}
+	}
+	var after wallFeed
+	authedJSON(t, ts, "GET", "/api/v1/users/me/feed/friends?after="+itoa(oldest), пётр.token, nil, &after)
+	if len(after.Items) != 2 || after.Items[0].PostID > after.Items[1].PostID {
+		t.Fatalf("after: %d записей, ждали 2 по возрастанию", len(after.Items))
+	}
+	var count struct {
+		Count int `json:"count"`
+	}
+	authedJSON(t, ts, "GET", "/api/v1/users/me/feed/friends?count=1&after="+itoa(newest), пётр.token, nil, &count)
+	if count.Count != 0 {
+		t.Fatalf("новых после последней: %d", count.Count)
+	}
+	authedJSON(t, ts, "GET", "/api/v1/users/me/feed/friends?count=1&after="+itoa(oldest), пётр.token, nil, &count)
+	if count.Count != 2 {
+		t.Fatalf("новых после старейшей: %d", count.Count)
+	}
+}
+
+// События «создал / вступил»: только по слову человека, секретная группа их не даёт, о личной —
+// только друзьям; вышел из группы — событие пропало (7а).
+func TestСобытияСтены(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000475")
+	пётр := registerDevice(t, ts, "+79990000476")
+	игорь := registerDevice(t, ts, "+79990000477")
+
+	создать := func(kind string, hidden, announce bool) string {
+		var resp struct {
+			GroupID string `json:"group_id"`
+		}
+		if code := authedJSON(t, ts, "POST", "/api/v1/groups", анна.token,
+			map[string]any{"kind": kind, "title": "Группа " + kind, "hidden": hidden, "announce": announce}, &resp); code != http.StatusCreated {
+			t.Fatalf("создание группы: %d", code)
+		}
+		return resp.GroupID
+	}
+	публичная := создать("public", false, true)
+	создать("public", false, false)
+	создать("private", true, true)
+	личная := создать("private", false, true)
+
+	события := событияСтены(стенаСвоя(t, ts, анна.token))
+	if len(события) != 2 {
+		t.Fatalf("событий на Стене %d, ждали 2 (публичная и личная, без секретной и без «не рассказывать»)", len(события))
+	}
+	for _, e := range события {
+		if e.EventKind != "created" || e.EventMembers < 1 || !e.EventMember {
+			t.Fatalf("событие: %+v", e)
+		}
+		if (e.EventGroupID == личная) != (e.Level == 2) {
+			t.Fatalf("событие личной — только друзьям (круг 2): %+v", e)
+		}
+	}
+
+	// Друг видит оба события, подписчик — только о публичной.
+	открытьЛенту(t, ts, анна.token, пётр.userID)
+	показывать(t, ts, анна.token, 2)
+	подписатьсяНаСтену(t, ts, игорь.token, анна.userID)
+	if n := len(событияСтены(стенаЧужая(t, ts, пётр.token, анна.userID).Items)); n != 2 {
+		t.Fatalf("друг видит событий %d", n)
+	}
+	подписчику := событияСтены(стенаЧужая(t, ts, игорь.token, анна.userID).Items)
+	if len(подписчику) != 1 || подписчику[0].EventGroupID != публичная || подписчику[0].EventMember {
+		t.Fatalf("подписчик видит события: %+v", подписчику)
+	}
+
+	// Просьба с «рассказать» — событие, когда примут; вышел — пропало.
+	if code := authedJSON(t, ts, "POST", "/api/v1/groups/"+публичная+"/join-requests", пётр.token,
+		map[string]any{"announce": true}, nil); code != http.StatusCreated {
+		t.Fatalf("просьба: %d", code)
+	}
+	if code := authedJSON(t, ts, "PATCH", "/api/v1/groups/"+публичная+"/join-requests/"+пётр.userID, анна.token,
+		map[string]any{"accept": true}, nil); code != http.StatusOK {
+		t.Fatalf("принять просьбу: %d", code)
+	}
+	if e := событияСтены(стенаСвоя(t, ts, пётр.token)); len(e) != 1 || e[0].EventKind != "joined" {
+		t.Fatalf("после принятой просьбы события Петра: %+v", e)
+	}
+	if code := authedJSON(t, ts, "DELETE", "/api/v1/groups/"+публичная+"/members/"+пётр.userID, пётр.token, nil, nil); code >= 300 {
+		t.Fatalf("выход из группы: %d", code)
+	}
+	if e := событияСтены(стенаСвоя(t, ts, пётр.token)); len(e) != 0 {
+		t.Fatalf("вышел — событие осталось: %+v", e)
+	}
+
+	// Приглашение, принятое с «рассказать» — событие; добавил другой — события нет.
+	var inv struct {
+		InviteID string `json:"invite_id"`
+	}
+	if code := authedJSON(t, ts, "POST", "/api/v1/groups/"+личная+"/invites", анна.token,
+		map[string]any{"user_id": игорь.userID}, &inv); code != http.StatusCreated {
+		t.Fatalf("приглашение: %d", code)
+	}
+	if code := authedJSON(t, ts, "PUT", "/api/v1/invites/"+inv.InviteID, игорь.token,
+		map[string]any{"accept": true, "announce": true}, nil); code != http.StatusOK {
+		t.Fatalf("принять приглашение: %d", code)
+	}
+	if e := событияСтены(стенаСвоя(t, ts, игорь.token)); len(e) != 1 || e[0].EventGroupID != личная {
+		t.Fatalf("после приглашения события Игоря: %+v", e)
+	}
+	if code := authedJSON(t, ts, "POST", "/api/v1/groups/"+публичная+"/members", анна.token,
+		map[string]any{"user_id": игорь.userID}, nil); code != http.StatusCreated {
+		t.Fatalf("добавить участника: %d", code)
+	}
+	if e := событияСтены(стенаСвоя(t, ts, игорь.token)); len(e) != 1 {
+		t.Fatalf("добавил другой — появилось событие: %+v", e)
+	}
+}
+
+// Обсуждение Стены — выключатель листа; по умолчанию выключено.
+func TestОбсуждениеСтены(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000478")
+	var s wallSettings
+	if code := authedJSON(t, ts, "PATCH", "/api/v1/users/me/wall", анна.token, map[string]any{"comments_enabled": true}, &s); code != http.StatusOK || !s.CommentsEnabled {
+		t.Fatalf("включить обсуждение: %d %+v", code, s)
+	}
+	var feed struct {
+		CommentsEnabled bool `json:"comments_enabled"`
+	}
+	authedJSON(t, ts, "GET", "/api/v1/users/me/feed", анна.token, nil, &feed)
+	if !feed.CommentsEnabled {
+		t.Fatalf("лента не знает, что обсуждение включено")
+	}
+	if code := authedJSON(t, ts, "PATCH", "/api/v1/users/me/wall", анна.token, map[string]any{"show_to": 5}, nil); code != http.StatusBadRequest {
+		t.Fatalf("показывать=5: %d", code)
+	}
+}
+
+func itoa(v uint64) string {
+	if v == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for v > 0 {
+		i--
+		b[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(b[i:])
+}

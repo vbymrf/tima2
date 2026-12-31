@@ -228,6 +228,8 @@ func answerInvite(st InviteStore, groups groupsDeps, n *Notifier) http.HandlerFu
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Accept *bool `json:"accept"`
+			// Announce — «Рассказать на Стене» при принятии приглашения в группу (ПЛАН-(ОЛ) ОЛ11).
+			Announce bool `json:"announce"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&req); err != nil || req.Accept == nil {
 			writeErr(w, http.StatusBadRequest, "bad_json", "нужен accept: true|false")
@@ -257,6 +259,9 @@ func answerInvite(st InviteStore, groups groupsDeps, n *Notifier) http.HandlerFu
 				log.Printf("answerInvite: вход: %v", err)
 				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 				return
+			}
+			if req.Announce && inv.EntityKind == "group" {
+				announceOnWall(r, st, inv.InviteeID, inv.EntityID, "joined")
 			}
 		}
 		// Ответ — пригласившему: молчаливый отказ неотличим от «не дошло» (как у заявок).

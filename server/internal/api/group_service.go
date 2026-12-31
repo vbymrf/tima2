@@ -68,6 +68,9 @@ func createGroup(deps groupsDeps) http.HandlerFunc {
 			CallTemp bool `json:"call_temp"`
 			// Hidden — секретная (ПЛАН-(СЦ) СЦ2): не находится нигде, вход по приглашению.
 			Hidden bool `json:"hidden"`
+			// Announce — «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ11): событие «создал группу». Нет поля
+			// (прежний клиент) — события нет: без слова человека на его Стене ничего не появляется.
+			Announce bool `json:"announce"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad_json", "тело не парсится")
@@ -107,6 +110,10 @@ func createGroup(deps groupsDeps) http.HandlerFunc {
 			log.Printf("createGroup: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
+		}
+		// Событие на Стене создателя: секретная и временная группа звонка его не дают.
+		if req.Announce && !req.Hidden && !req.CallTemp {
+			announceOnWall(r, deps.store, id.UserID, groupID, "created")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)

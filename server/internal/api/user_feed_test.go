@@ -152,7 +152,8 @@ func TestНепоказанноеНеУносится(t *testing.T) {
 	}
 }
 
-// Чужая страница: посторонний видит «всем», но не «своим».
+// Чужая страница: посторонний не видит ничего (с 2026-12-31 Стена по умолчанию только друзьям,
+// ПЛАН-(ОЛ) ОЛ10; прежде он видел «всем»), друг — обе записи.
 func TestЧужаяСтраницаОтдаётТолькоОткрытое(t *testing.T) {
 	ts, _ := setup(t)
 	owner := registerDevice(t, ts, "+79995551041")
@@ -175,11 +176,14 @@ func TestЧужаяСтраницаОтдаётТолькоОткрытое(t *t
 		t.Fatalf("владелец должен видеть обе записи, видит %d", len(mine))
 	}
 	theirs := feedOf(t, ts, guest.token, "/api/v1/users/"+owner.userID+"/feed")
-	if len(theirs) != 1 {
-		t.Fatalf("гость должен видеть одну запись, видит %d: %+v", len(theirs), theirs)
+	if len(theirs) != 0 {
+		t.Fatalf("посторонний не должен видеть Стену, видит %d: %+v", len(theirs), theirs)
 	}
-	if theirs[0].Level != levelEveryone {
-		t.Fatalf("гостю досталась запись круга %d", theirs[0].Level)
+	if code := открытьЛенту(t, ts, owner.token, guest.userID); code != http.StatusCreated {
+		t.Fatalf("открыть Стену: %d", code)
+	}
+	if theirs = feedOf(t, ts, guest.token, "/api/v1/users/"+owner.userID+"/feed"); len(theirs) != 2 {
+		t.Fatalf("друг должен видеть обе записи, видит %d", len(theirs))
 	}
 }
 

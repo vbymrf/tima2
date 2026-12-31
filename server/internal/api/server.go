@@ -270,6 +270,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Страница человека: своя лента и перенос к себе. Лента — канал, который ищут по
 	// человеку, поэтому регистратор стоит рядом с каналами, а не с группами.
 	RegisterFeeds(mux, s.Store, s.requireActiveDevice)
+	// Стена (ПЛАН-(ОЛ) ОЛ10–ОЛ12): «Показывать», подписчики, подписка, друзья, лента друзей.
+	RegisterWalls(mux, s.Store, s.requireActiveDevice)
 	RegisterVirtuals(mux, s.Store, func() VirtualTokens { return s.Auth }, s.requireActiveDevice)
 	RegisterNews(mux, s.Store, s.requireActiveDevice)
 	RegisterStates(mux, s.Store, s.notifier(), s.requireActiveDevice)

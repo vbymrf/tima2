@@ -50,6 +50,17 @@ func postJoinRequest(deps groupsDeps) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
+		// «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15): тело необязательно — прежний клиент его не шлёт, и
+		// тогда события нет. Помнится с просьбой: событие пишется, когда её примут.
+		var body struct {
+			Announce bool `json:"announce"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body)
+		if s, isStore := deps.store.(*store.Store); isStore {
+			if err := store.SetJoinAnnounce(r.Context(), s, groupID, id.UserID, body.Announce); err != nil {
+				log.Printf("postJoinRequest: announce: %v", err)
+			}
+		}
 
 		// Админам — событие в очередь: заявка не должна ждать, пока кто-то догадается
 		// заглянуть в список.
@@ -170,6 +181,12 @@ func patchJoinRequest(deps groupsDeps) http.HandlerFunc {
 				log.Printf("patchJoinRequest: add member: %v", err)
 				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 				return
+			}
+			// Просивший сказал «рассказать» — событие «вступил» на его Стене (ОЛ11).
+			if s, isStore := deps.store.(*store.Store); isStore {
+				if announce, err := store.JoinAnnounce(r.Context(), s, groupID, userID); err == nil && announce {
+					announceOnWall(r, s, userID, groupID, "joined")
+				}
 			}
 			// Состав сменился — ключ обязан смениться. Сервер этого не умеет (ключа он не
 			// видит), поэтому просит участников: кто первым откроет приложение, тот и
