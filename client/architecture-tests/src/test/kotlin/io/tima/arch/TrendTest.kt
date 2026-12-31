@@ -7,8 +7,16 @@ import kotlin.test.Test
  * **Отчёт о росте хабов. Не падает никогда.**
  *
  * Числа ниже — размер общих мест, в которые упирается каждая новая функция:
- * маршруты сервера, методы общих receiver-ов, публичные свойства `Сеть`, импорты
- * `Root.kt`, размер словаря.
+ * маршруты сервера, методы общих receiver-ов, публичные свойства `Network`, размер
+ * `Root.kt` и самой длинной функции `shared`, размер словаря.
+ *
+ * **Счётчик обязан мерить то, что растёт** (беда 2026-12-31-корень-упёрся-в-предел-метода).
+ * По `Root.kt` здесь стояли одни строки `import` — а код корня обращается по полным именам,
+ * и за семь недель, пока функция `App` выросла с 3870 строк до 6829 и упёрлась в предел
+ * размера метода, число импортов почти не менялось. Счётчик свойств сети искал класс по
+ * прежнему, кириллическому имени и показывал −1; словарь считался по одному `Words.kt`.
+ * С ПЛАН-(РК) РК0 счётчики меряют сами размеры. Жёсткие пределы сторожит уже не этот
+ * отчёт, а `MethodSizeTest` в `shared` — он падает.
  *
  * Словарь попал сюда с опозданием (Я-D): он вырос до самого свежего хаба проекта — новый
  * экран правит четыре файла в `core-words`, которых не касается ничья другая работа, — и
@@ -49,14 +57,29 @@ class TrendTest {
                 countInCatalog(File(server, "internal/store"), "go", Regex("""^func \(s \*Store\)""")),
             ),
             Counter(
-                "Публичные `val` `Сеть`",
-                "свойства класса Сеть в shared/Environment.kt",
+                "Публичные `val` `Network`",
+                "свойства класса Network в shared/Environment.kt",
                 publicPropertyNetwork(),
             ),
             Counter(
                 "Импорты `Root.kt`",
-                "строки import",
+                "строки import — косвенный признак: рост корня в нём не виден",
                 countInFile(root(), Regex("""^import """)),
+            ),
+            Counter(
+                "Строк в `Root.kt`",
+                "все строки файла",
+                if (root().isFile) root().readLines().size else -1,
+            ),
+            Counter(
+                "Самая длинная функция `shared`",
+                "строк в самой длинной функции верхнего уровня production-файлов shared: ${longestFunction().first}",
+                longestFunction().second,
+            ),
+            Counter(
+                "Байт в самом большом методе",
+                "из отчёта сторожа `MethodSizeTest` (shared/build/reports/method-size.md); -1 — сторож не запускался",
+                biggestMethod(),
             ),
             Counter(
                 "Чужих модулей видит `shared`",
@@ -65,10 +88,11 @@ class TrendTest {
             ),
             Counter(
                 "Надписей в словаре",
-                "объявления val и fun в интерфейсах core-words/Words.kt",
-                countInFile(
-                    File(clientRoot, "core/core-words/src/commonMain/kotlin/io/tima/core/words/Words.kt"),
-                    Regex("""^(val|fun) """),
+                "объявления val и fun в интерфейсах — по всем файлам core-words, а не по одному Words.kt",
+                countInCatalog(
+                    File(clientRoot, "core/core-words/src/commonMain"), "kt",
+                    // Члены интерфейса стоят ровно на одном отступе; реализации — `override`, и сюда не попадают.
+                    Regex("""^    (val|fun) """),
                 ),
             ),
             Counter(
@@ -171,16 +195,56 @@ class TrendTest {
     }
 
     /**
-     * Публичные свойства `Сеть` — и в конструкторе, и в теле класса.
+     * Самая длинная функция верхнего уровня в рабочем коде `shared`: имя и число строк.
      *
-     * Считается по тексту: `val` без `private`, между `class Сеть` и концом файла.
+     * Считается по тексту: от строки с `fun` в первой колонке до закрывающей скобки в первой
+     * колонке. Вложенные и методы классов не считаются — великанами в корне бывают именно
+     * функции верхнего уровня: `App`, `Chat`.
+     */
+    private fun longestFunction(): Pair<String, Int> {
+        val src = File(clientRoot, "shared/src")
+        if (!src.isDirectory) return "нет каталога" to -1
+        val start = Regex("""^(?:@\w+\s+)*(?:(?:private|internal|public|suspend|inline|actual)\s+)*fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?, ]+\.)?(\w+)\s*\(""")
+        var best = "нет функций" to 0
+        src.listFiles().orEmpty()
+            .filter { it.isDirectory && (it.name.endsWith("Main") || it.name == "jvmCommon") }
+            .flatMap { set -> set.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
+            .forEach { file ->
+                val lines = file.readLines()
+                var at = 0
+                while (at < lines.size) {
+                    val name = start.find(lines[at])?.groupValues?.get(1)
+                    if (name == null) { at++; continue }
+                    var end = at
+                    while (end < lines.size && lines[end] != "}") end++
+                    // Функция-выражение в одну строку закрывающей скобки не имеет — она не великан.
+                    if (end < lines.size && end - at + 1 > best.second) best = "$name в ${file.name}" to end - at + 1
+                    at++
+                }
+            }
+        return best
+    }
+
+    /** Самый большой метод клиента в байтах — из отчёта `MethodSizeTest`; `-1` — отчёта нет. */
+    private fun biggestMethod(): Int {
+        val file = File(clientRoot, "shared/build/reports/method-size.md")
+        if (!file.isFile) return -1
+        return file.readLines()
+            .firstNotNullOfOrNull { Regex("""самый большой метод, байт: (\d+)""").find(it)?.groupValues?.get(1) }
+            ?.toIntOrNull() ?: -1
+    }
+
+    /**
+     * Публичные свойства `Network` — и в конструкторе, и в теле класса.
+     *
+     * Считается по тексту: `val` без `private`, между `class Network(` и концом класса.
      * Это оценка, а не разбор синтаксиса, — для отчёта о росте её достаточно.
      */
     private fun publicPropertyNetwork(): Int {
         val file = File(clientRoot, "shared/src/commonMain/kotlin/io/tima/shared/Environment.kt")
         if (!file.isFile) return -1
         val text = file.readText()
-        val start = text.indexOf("class Сеть")
+        val start = text.indexOf("class Network(")
         if (start < 0) return -1
         var count = 0
         for (line in text.substring(start).lineSequence().drop(1)) {
