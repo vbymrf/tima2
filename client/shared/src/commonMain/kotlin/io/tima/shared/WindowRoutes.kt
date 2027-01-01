@@ -505,6 +505,10 @@ internal fun AppCore.SocialWindowRoute(
     SocialWindow(
         onSwitchWindows = { accountsDesk.windowSwitcher = true },
         onSearch = {
+            if (navDesk.socialTab == io.tima.feature.shell.WindowTab.Friends) {
+                wallDesk.friendsPane.searching(wallDesk.friendsPane.query == null)
+                return@SocialWindow
+            }
             socialSearching = !socialSearching
             if (socialSearching) navDesk.socialTab = io.tima.feature.shell.WindowTab.Catalogue else searchQuery = ""
             Journal.note(LogCode.NAV, "поиск социума", "открыт" to socialSearching)
@@ -601,46 +605,12 @@ internal fun AppCore.SocialWindowRoute(
         // «Попроситься»; записи — стилем ленты канала, над записью — чья Стена и что сделал(а).
         friends = {
             LaunchedEffect(Unit) { wallDesk.friendsFeed.refresh() }
-            LaunchedEffect(wallDesk.friendsState.entries) {
-                people.want(wallDesk.friendsState.entries.flatMap { listOf(it.wallOwner, it.authorId) }.filter { it.isNotBlank() }.distinct())
-                wallDesk.friendsFeed.seenAll()
-            }
-            val youWord = Tima.words.socium.you
-            io.tima.feature.chat.WallScreen(
-                entries = wallDesk.friendsState.entries.map { e -> wallDesk.wallReactions[e.postId]?.let { e.copy(reactions = it) } ?: e },
-                loaded = wallDesk.friendsState.loaded,
-                friends = true,
-                nameOf = { uid ->
-                    if (uid == session.userId) youWord
-                    else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
-                },
-                trouble = wallDesk.friendsState.trouble,
-                onCloseTrouble = wallDesk.friendsFeed::troubleDismissed,
-                onEmotions = { e -> wallDesk.friendsRate = e },
-                onComments = { e -> if (e.channelId.isNotBlank() && (!e.commentsClosed || e.comments > 0)) where = Where.Comments(e.channelId, e.postId) },
-                onOpenOriginal = { e ->
-                    where = if (e.refKind == "channel") Where.ChannelFeed(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
-                    else Where.Chat(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
-                },
-                onOpenGroup = { e -> where = Where.Chat(e.eventGroupId, e.eventGroupTitle) },
-                onAsk = { e -> wallDesk.friendsFeed.ask(e.eventGroupId); Journal.note(LogCode.NAV, "попроситься из ленты друзей") },
-                asked = wallDesk.friendsState.asked,
-                onOwner = { uid -> where = Where.Person(uid) },
+            val feed = wallDesk.friendsState
+            LaunchedEffect(feed.entries) { wallDesk.friendsFeed.seenAll() }
+            WallFeed(
+                wallDesk.friendsPane, WallPlace.Friends, FeedShelf.FRIENDS, feed.entries, feed.loaded, feed.trouble,
+                wallDesk.friendsFeed::troubleDismissed, feed.olderLoading, wallDesk.friendsFeed::older, wallDesk, sociumDesk,
             )
-            wallDesk.friendsRate?.let { e ->
-                val before = wallDesk.wallReactions[e.postId] ?: e.reactions
-                io.tima.feature.chat.EmotionSheet(
-                    reactions = before,
-                    onPick = { em ->
-                        wallDesk.wallReactions[e.postId] = before.with(em)
-                        scope.launch {
-                            val after = network.reactions.react("channel", e.channelId, e.postId, em)
-                            wallDesk.wallReactions[e.postId] = after ?: before
-                        }
-                    },
-                    onClose = { wallDesk.friendsRate = null },
-                )
-            }
         },
     )
 }
@@ -668,6 +638,7 @@ internal fun AppCore.ActivityWindowRoute(
     navDesk: NavDesk,
     pointersDesk: PointersDesk,
     sociumDesk: SociumDesk,
+    wallDesk: WallDesk,
     lookUpPointers: (List<io.tima.domain.chat.Pointer>) -> Unit,
     openPointer: (io.tima.domain.chat.Pointer) -> Unit,
     pointerAuthorOf: (ChatLine) -> String?,
@@ -706,6 +677,9 @@ internal fun AppCore.ActivityWindowRoute(
                     names = names + (runCatching { network.invites.titles(kind, ids) }.getOrNull() ?: emptyMap())
                 }
             }
+            // Комментарии к записям моей Стены (ПЛАН-(ОЛ) Р23): канал Стены зовётся «Ваша Стена», а не именем канала.
+            val yourWall = Tima.words.wall.yourWall
+            val myWalls = replies.filter { it.wall }.map { it.entityId }.toSet() + wallDesk.pageNow.channelId
             io.tima.feature.group.AnswersList(
                 rows,
                 time = { ms -> if (ms > 0) sociumTime(ms) else "" },
@@ -715,17 +689,17 @@ internal fun AppCore.ActivityWindowRoute(
                 },
                 replies = replies,
                 seenMs = seenMs,
-                replyTitle = { r -> names[r.entityId] ?: r.entityId.take(8) },
+                replyTitle = { r -> if (r.entityId in myWalls) yourWall else names[r.entityId] ?: r.entityId.take(8) },
                 replyAuthor = { r -> bookDesk.bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
                 // Аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09).
-                onPage = { k, id, t -> where = Where.Showcase(k, id, t) },
+                onPage = { k, id, t -> if (id in myWalls) navDesk.goToWindow(Window.Page, Via.Switcher) else where = Where.Showcase(k, id, t) },
                 picture = { k, id -> sociumDesk.entityAvatars["$k:$id"]?.let { "tima-media://$it" } },
                 // Вид сущности — как в «Социуме»: замок у секретной (живьём 297: у всех стоял шар).
                 type = sociumDesk.typeOf,
                 // Строка — одна на сущность (2026-12-09); нажатие — все её ответы, последний сверху.
                 onReply = { r ->
                     Journal.note(LogCode.NAV, "ответы: ответы в сущности", "вид" to r.kind)
-                    where = Where.EntityReplies(r.kind, r.entityId, names[r.entityId].orEmpty())
+                    where = Where.EntityReplies(r.kind, r.entityId, if (r.entityId in myWalls) yourWall else names[r.entityId].orEmpty())
                 },
             )
         },
@@ -830,7 +804,13 @@ internal fun AppCore.PageWindowRoute(
 ) {
     PageWindow(
         onSwitchWindows = { accountsDesk.windowSwitcher = true },
-        onSearch = {},
+        // Поиск — по своей Стене (Р27): с «Подписок» ведёт на неё.
+        onSearch = {
+            val tab = navDesk.windowTabs.state(Window.Page, io.tima.feature.shell.WindowTab.Wall)
+            val onWall = tab.value == io.tima.feature.shell.WindowTab.Wall
+            wallDesk.minePane.searching(!onWall || wallDesk.minePane.query == null)
+            tab.value = io.tima.feature.shell.WindowTab.Wall
+        },
         onSettings = navDesk.toSettings,
         onNeighbourWindow = switchWindow,
         // Стена (ПЛАН-(ОЛ) ОЛ13, заказчик 2026-12-31): вкладки «Стена · Подписки»; справа от «Стены» —
@@ -942,34 +922,10 @@ internal fun AppCore.PageWindowRoute(
             val state by wallDesk.page.state.collectAsState()
             LaunchedEffect(Unit) { wallDesk.page.refresh() }
             LaunchedEffect(state.channelId) { if (state.channelId.isNotBlank()) wallDesk.page.refreshWall() }
-            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-            val youWord = Tima.words.socium.you
-            LaunchedEffect(state.entries) { people.want(state.entries.flatMap { listOf(it.authorId, it.carriedBy) }.filter { it.isNotBlank() }.distinct()) }
-            val nameOf: (String) -> String = { uid ->
-                if (uid == session.userId) youWord
-                else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
-            }
-            val shown = state.entries.map { e -> wallDesk.wallReactions[e.postId]?.let { e.copy(reactions = it) } ?: e }
-            val openOriginal: (io.tima.domain.chat.PageEntry) -> Unit = { e ->
-                where = if (e.refKind == "channel") Where.ChannelFeed(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
-                else Where.Chat(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
-            }
-            val openGroup: (io.tima.domain.chat.PageEntry) -> Unit = { e -> where = Where.Chat(e.eventGroupId, e.eventGroupTitle) }
-            io.tima.feature.chat.WallScreen(
-                entries = shown,
-                loaded = state.loaded,
-                mine = true,
-                nameOf = nameOf,
-                trouble = state.trouble,
-                onCloseTrouble = wallDesk.page::troubleDismissed,
-                pinnedPostId = state.pinnedPostId,
-                // Своя запись — удаление, другой копии нет: спрашиваем (Р16); ссылка и событие — без вопроса.
-                onRemove = { e -> if (e.isOwn) wallDesk.wallConfirm = e else wallDesk.page.remove(e.postId) },
-                onMenu = { e -> wallDesk.wallMenu = e },
-                onEmotions = { e -> wallDesk.wallRate = e },
-                onComments = if (state.commentsEnabled) ({ e -> if (state.channelId.isNotBlank()) where = Where.Comments(state.channelId, e.postId) }) else null,
-                onOpenOriginal = openOriginal,
-                onOpenGroup = openGroup,
+            WallFeed(
+                wallDesk.minePane, WallPlace.Mine, FeedShelf.wall(session.userId), state.entries, state.loaded, state.trouble,
+                wallDesk.page::troubleDismissed, state.olderLoading, wallDesk.page::older, wallDesk, sociumDesk,
+                channelId = state.channelId, commentsOn = state.commentsEnabled, page = wallDesk.page, pinnedPostId = state.pinnedPostId,
             )
             if (wallDesk.wallSheet) {
                 io.tima.feature.chat.WallSheet(
@@ -986,38 +942,6 @@ internal fun AppCore.PageWindowRoute(
                     current = state.wall?.showTo ?: io.tima.domain.chat.WallSettings.SHOW_FRIENDS,
                     onPick = { c -> wallDesk.page.showTo(c); wallDesk.wallShow = false; Journal.note(LogCode.NAV, "показывать Стену", "кому" to c) },
                     onClose = { wallDesk.wallShow = false },
-                )
-            }
-            wallDesk.wallMenu?.let { e ->
-                io.tima.feature.chat.WallRecordMenu(
-                    entry = e,
-                    pinned = state.pinnedPostId == e.postId,
-                    onClose = { wallDesk.wallMenu = null },
-                    onPin = if (e.isOwn) ({ wallDesk.page.pin(if (state.pinnedPostId == e.postId) null else e.postId); wallDesk.wallMenu = null }) else null,
-                    onCopy = e.text?.takeIf { it.isNotBlank() }?.let { t -> { clipboard.setText(androidx.compose.ui.text.AnnotatedString(t)); wallDesk.wallMenu = null } },
-                    onRemove = { wallDesk.wallMenu = null; if (e.isOwn) wallDesk.wallConfirm = e else wallDesk.page.remove(e.postId) },
-                    onOpenOriginal = { wallDesk.wallMenu = null; openOriginal(e) },
-                    onOpenGroup = { wallDesk.wallMenu = null; openGroup(e) },
-                )
-            }
-            wallDesk.wallConfirm?.let { e ->
-                io.tima.feature.chat.WallConfirmDelete(
-                    onCancel = { wallDesk.wallConfirm = null },
-                    onDelete = { wallDesk.page.remove(e.postId); wallDesk.wallConfirm = null; Journal.note(LogCode.NAV, "удалить свою запись Стены") },
-                )
-            }
-            wallDesk.wallRate?.let { e ->
-                val before = wallDesk.wallReactions[e.postId] ?: e.reactions
-                io.tima.feature.chat.EmotionSheet(
-                    reactions = before,
-                    onPick = { em ->
-                        wallDesk.wallReactions[e.postId] = before.with(em)
-                        scope.launch {
-                            val after = network.reactions.react("channel", state.channelId, e.postId, em)
-                            wallDesk.wallReactions[e.postId] = after ?: before
-                        }
-                    },
-                    onClose = { wallDesk.wallRate = null },
                 )
             }
             if (state.editorOpen) {

@@ -52,6 +52,24 @@ object EnglishWallWords : WallWords {
     override val open = "Open"
     override val ask = "Ask to join"
     override val asked = "request sent"
+    override val join = "Join"
+    override val askedAbout = "Request sent. Once accepted, the group appears in «Socium»."
+    override val askSure = "Ask to join the group?"
+    override val joinSure = "Join the group?"
+
+    override val olderLooking = "Looking for earlier ones…"
+    override val wallSearchHint = "Search the wall"
+    override val friendsSearchHint = "Search «Friends»"
+    override val searchNothing = "Nothing found"
+    override val searchNothingAbout = "We search what is stored on the device. To find older entries, scroll up to them first."
+
+    override val yourWall = "Your wall"
+    override val commentToYours = "Comment on your entry"
+    override val commentsToYours = "Comments on your entries"
+    override fun commentsTimes(count: Int) = if (count == 1) "1 comment" else "$count comments"
+
+    override fun deleteManySure(count: Int) = "Remove from the wall: $count?"
+    override val deleteManyAbout = "There is no other copy of your own entries: they will leave the wall for good. Those who already received them will keep them."
 
     override val wrote = "wrote"
     override val saved = "saved"
@@ -105,6 +123,7 @@ object EnglishWallWords : WallWords {
     override val tellOnWall = "Tell on the wall"
     override val tellCreateAbout = "friends will see «Created a group»"
     override val tellJoinAbout = "friends will see «Joined a group»"
+    override val tellAskAbout = "friends will see «Joined a group» once the request is accepted"
 
     override val feedsSection = "Feeds"
     override val feedsAbout = "Wall and «Friends» are kept on the device and are not downloaded again on opening. What the source deleted stays with you."

@@ -28,6 +28,13 @@ class SqlSocialCache(
         }
     }
 
+    /** Сохранённое раньше [before] — старое при прокрутке вверх (ПЛАН-(ОЛ) ОЛ20). */
+    suspend fun postsBefore(channelId: String, before: Long, limit: Int): List<Triple<Long, Long, String>> = withContext(io) {
+        db.socialQueries.postsBefore(channelId, before, limit.toLong()).executeAsList().mapNotNull { row ->
+            cipher.open(row.raw_enc)?.decodeToString()?.let { Triple(row.post_id, row.at_ms, it) }
+        }
+    }
+
     /**
      * Пришедший с сервера отрезок записей [from, to] — замена сохранённого в нём: чего сервер в отрезке не прислал,
      * того больше нет (удалено). `posts` — номер, время, JSON.
@@ -40,18 +47,14 @@ class SqlSocialCache(
     }
 
     /**
-     * Лента Стены или «Друзей» (ПЛАН-(ОЛ) ОЛ20): сохранить пришедшее. [replace] — своя Стена: что я убрал, того нет и
-     * у меня; чужая и «Друзья» — слить: **что забрали — лежит у них** (заказчик 2026-12-31).
+     * Чужая Стена и «Друзья» (ПЛАН-(ОЛ) ОЛ20): сохранить пришедшее, прежнее не трогать — **что забрали — лежит у них**
+     * (заказчик 2026-12-31). Своя Стена — [putPosts]: что я убрал, того нет и у меня.
      */
-    suspend fun keepFeed(key: String, posts: List<Triple<Long, Long, String>>, replace: Boolean): Unit = withContext(io) {
+    suspend fun keepFeed(key: String, posts: List<Triple<Long, Long, String>>): Unit = withContext(io) {
         db.transaction {
-            if (replace) db.socialQueries.dropFeed(key)
             for ((id, at, raw) in posts) db.socialQueries.putPost(key, id, at, cipher.seal(raw.encodeToByteArray()))
         }
     }
-
-    /** Убрать одну запись ленты — «Убрать со Стены» у своей. */
-    suspend fun dropFeedPost(key: String, postId: Long): Unit = withContext(io) { db.socialQueries.dropPost(key, postId) }
 
     /** Сколько байт занимают ленты — «Память и трафик» → «Ленты». */
     suspend fun feedBytes(): Long = withContext(io) { db.socialQueries.feedBytes().executeAsOne() }

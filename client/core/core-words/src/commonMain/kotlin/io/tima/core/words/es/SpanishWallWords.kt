@@ -52,6 +52,24 @@ object SpanishWallWords : WallWords {
     override val open = "Abrir"
     override val ask = "Pedir entrar"
     override val asked = "solicitud enviada"
+    override val join = "Unirse"
+    override val askedAbout = "Solicitud enviada. Cuando la acepten, el grupo aparecerá en «Socium»."
+    override val askSure = "¿Pedir entrar en el grupo?"
+    override val joinSure = "¿Unirse al grupo?"
+
+    override val olderLooking = "Buscando lo anterior…"
+    override val wallSearchHint = "Buscar en el muro"
+    override val friendsSearchHint = "Buscar en «Amigos»"
+    override val searchNothing = "No se encontró nada"
+    override val searchNothingAbout = "Buscamos en lo guardado en el dispositivo. Para encontrar lo antiguo, primero desplácese hasta allí."
+
+    override val yourWall = "Su muro"
+    override val commentToYours = "Comentario a su entrada"
+    override val commentsToYours = "Comentarios a sus entradas"
+    override fun commentsTimes(count: Int) = if (count == 1) "1 comentario" else "$count comentarios"
+
+    override fun deleteManySure(count: Int) = "¿Quitar del muro: $count?"
+    override val deleteManyAbout = "No hay otra copia de sus propias entradas: saldrán del muro para siempre. Quien ya las recibió las conservará."
 
     override val wrote = "escribió"
     override val saved = "guardó"
@@ -105,6 +123,7 @@ object SpanishWallWords : WallWords {
     override val tellOnWall = "Contar en el muro"
     override val tellCreateAbout = "los amigos verán «Creó un grupo»"
     override val tellJoinAbout = "los amigos verán «Se unió a un grupo»"
+    override val tellAskAbout = "los amigos verán «Se unió a un grupo» cuando acepten la solicitud"
 
     override val feedsSection = "Muros"
     override val feedsAbout = "El muro y «Amigos» se guardan en el dispositivo y no se descargan de nuevo al abrir. Lo que la fuente eliminó se queda contigo."

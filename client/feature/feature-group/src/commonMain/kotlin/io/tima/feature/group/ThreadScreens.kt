@@ -77,7 +77,11 @@ enum class AnswersSection(val tag: String) {
 }
 
 /** Ответы в одной сущности — одной строкой (2026-12-09): последний ответ, сколько всего, сколько новых. */
-data class ReplyGroup(val last: io.tima.domain.chat.CommentReplyRow, val count: Int, val fresh: Int)
+data class ReplyGroup(
+    val last: io.tima.domain.chat.CommentReplyRow, val count: Int, val fresh: Int,
+    /** Есть комментарии к записям моей Стены (ПЛАН-(ОЛ) Р23): тогда это «N комментариев», а не «Ответили N». */
+    val wall: Boolean = false,
+)
 
 /**
  * Свести ответы по сущности (заказчик 2026-12-09: «нужно иметь одну запись на сущность в списке Общение Ответы для
@@ -86,7 +90,7 @@ data class ReplyGroup(val last: io.tima.domain.chat.CommentReplyRow, val count: 
  */
 fun groupReplies(replies: List<io.tima.domain.chat.CommentReplyRow>, seenMs: Long): List<ReplyGroup> =
     replies.groupBy { it.kind to it.entityId }.values
-        .map { list -> ReplyGroup(list.maxBy { it.atMs }, list.size, list.count { it.atMs > seenMs }) }
+        .map { list -> ReplyGroup(list.maxBy { it.atMs }, list.size, list.count { it.atMs > seenMs }, wall = list.any { it.wall }) }
         .sortedByDescending { it.last.atMs }
 
 /** Что это за ответ, одной строкой: на комментарий, новое в его ветке, в переписке группы или упоминание там (ПЛАН-(УО)). */
@@ -94,7 +98,15 @@ internal fun replyAbout(r: io.tima.domain.chat.CommentReplyRow, words: io.tima.c
     r.mention -> words.notices.mentionedYou
     r.inChat -> words.notices.repliedToYou
     r.branch -> words.comments.branchNews
+    r.wall -> words.wall.commentToYours
     else -> words.comments.replyToYou
+}
+
+/** Вторая строка в «Ответах»: один — что это за ответ, больше — сколько. */
+internal fun answersAbout(g: ReplyGroup, words: io.tima.core.words.Words): String = when {
+    g.count == 1 -> replyAbout(g.last, words)
+    g.wall -> words.wall.commentsTimes(g.count)
+    else -> words.socium.answeredTimes(g.count)
 }
 
 /** Строка «Ответов»: свёрнутые ответы под сообщением или переписка с сущностью. */
@@ -182,7 +194,7 @@ fun AnswersList(
                         val kind = EntityKind.entries.firstOrNull { it.wire == r.kind } ?: EntityKind.Channel
                         // Один ответ — «Ответ на ваш комментарий · имя»; больше — «Ответили N · имя последнего»: число
                         // в начале, чтобы его не срезал край строки.
-                        val about = (if (g.count > 1) w.answeredTimes(g.count) else replyAbout(r, Tima.words)) +
+                        val about = answersAbout(g, Tima.words) +
                             replyAuthor(r).let { if (it.isBlank()) "" else " · $it" }
                         EntityRow(
                             title = replyTitle(r),

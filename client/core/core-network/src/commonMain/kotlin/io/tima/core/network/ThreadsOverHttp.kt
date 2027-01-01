@@ -112,10 +112,11 @@ class ThreadsOverHttp(
      * Ответы на мои комментарии, новые сверху (ПЛАН-(КВ), решение 8); `null` — не дозвонились. По 200 последних —
      * предел сервера (2026-12-09, 1а): сводит по сообщениям и считает телефон, и ему нужно больше прежних 50.
      *
-     * `groups=1` — с ответами и упоминаниями в группах (ПЛАН-(УО) §4, 4); сервер старше параметра его не заметит.
+     * `groups=1` — с ответами и упоминаниями в группах (ПЛАН-(УО) §4, 4), `wall=1` — с комментариями к записям своей
+     * Стены (ПЛАН-(ОЛ) Р23); сервер старше параметра его не заметит.
      */
     suspend fun commentReplies(limit: Int = 200): List<io.tima.domain.chat.CommentReplyRow>? =
-        getJson("/api/v1/comments/replies?limit=$limit&groups=1&branches=1")?.get("replies")?.jsonArrayOrNull()?.mapNotNull { el ->
+        getJson("/api/v1/comments/replies?limit=$limit&groups=1&branches=1&wall=1")?.get("replies")?.jsonArrayOrNull()?.mapNotNull { el ->
             val o = el.jsonObjectOrNull() ?: return@mapNotNull null
             io.tima.domain.chat.CommentReplyRow(
                 kind = o.str("kind") ?: return@mapNotNull null,
@@ -129,6 +130,7 @@ class ThreadsOverHttp(
                 text = o.str("text").orEmpty(),
                 mention = o.bool("mention") ?: false,
                 branch = o.bool("branch") ?: false,
+                wall = o.bool("wall") ?: false,
             )
         }
 

@@ -57,7 +57,31 @@ interface WallWords {
     val publicGroup: String
     val open: String
     val ask: String
+    /** «Вступить» — у публичной группы; просьбу так же принимает админ. */
+    val join: String
     val asked: String
+    /** Под кнопками «Описания»: просьба ушла, что дальше. */
+    val askedAbout: String
+    /** Вопрос перед просьбой — с выключателем «Рассказать на Стене» (ОЛ15). */
+    val askSure: String
+    val joinSure: String
+
+    // Догрузка и поиск (ОЛ20, Р27).
+    val olderLooking: String
+    val wallSearchHint: String
+    val friendsSearchHint: String
+    val searchNothing: String
+    val searchNothingAbout: String
+
+    // Комментарии к моим записям — в «Общение → Ответы» (Р23).
+    val yourWall: String
+    val commentToYours: String
+    val commentsToYours: String
+    fun commentsTimes(count: Int): String
+
+    // Выбор нескольких.
+    fun deleteManySure(count: Int): String
+    val deleteManyAbout: String
 
     // Лента друзей.
     val wrote: String
@@ -116,6 +140,8 @@ interface WallWords {
     val tellOnWall: String
     val tellCreateAbout: String
     val tellJoinAbout: String
+    /** У просьбы: событие появится, когда её примут. */
+    val tellAskAbout: String
 
     // «Память и трафик» → «Ленты».
     val feedsSection: String

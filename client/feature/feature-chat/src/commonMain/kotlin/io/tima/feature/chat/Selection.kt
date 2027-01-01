@@ -97,6 +97,8 @@ fun SelectionBar(
     modifier: Modifier = Modifier,
     /** «На Стену» — каждое выбранное отдельной записью (ПЛАН-(ОЛ) §4); `null` — чипа нет. */
     onToWall: (() -> Unit)? = null,
+    /** Слово на удалении: у Стены — «Убрать со Стены» (§3.4); `null` — «Удалить». */
+    deleteLabel: String? = null,
 ) {
     val colors = Tima.colors
     val w = Tima.words.chat
@@ -134,7 +136,7 @@ fun SelectionBar(
                 onCopy?.let { Action(w.selectCopy, "copy", ChipKind.Quiet, it) }
                 onSave?.let { Action(w.fileSaveAs, "save", ChipKind.Quiet, it) }
                 onForward?.let { Action(w.selectForward, "forward", ChipKind.Quiet, it) }
-                onDelete?.let { Action(w.selectDelete, "delete", ChipKind.Selected, it) }
+                onDelete?.let { Action(deleteLabel ?: w.selectDelete, "delete", ChipKind.Selected, it) }
             }
         }
     }

@@ -126,9 +126,10 @@ class GroupsApi(
 
     /**
      * `POST /api/v1/groups/{id}/join-requests` — попроситься в группу. [announce] — «Рассказать на Стене» (ПЛАН-(ОЛ)
-     * ОЛ15): сервер помнит его с просьбой и пишет событие, когда её примут. По умолчанию включён.
+     * ОЛ15): сервер помнит его с просьбой и пишет событие, когда её примут. Без умолчания: человек, который
+     * выключателя не видел, на Стене не рассказывает.
      */
-    suspend fun askToJoin(groupId: String, announce: Boolean = true): AskResult {
+    suspend fun askToJoin(groupId: String, announce: Boolean): AskResult {
         val response = try {
             client.post(route.api("/api/v1/groups/$groupId/join-requests")) {
                 header("Authorization", "Bearer ${token()}")

@@ -606,20 +606,8 @@ private fun SecretLine(secret: Boolean, onSecret: (Boolean) -> Unit) {
 
 /** «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15): друзья увидят «Создал(а) группу». */
 @Composable
-private fun TellLine(on: Boolean, onTell: (Boolean) -> Unit) {
-    val words = Tima.words.wall
-    Row(
-        Modifier.fillMaxWidth().clickable { onTell(!on) }.testTag(WizardTags.TELL),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
-    ) {
-        io.tima.core.ui.CheckMark(on = on)
-        Column {
-            Caption(words.tellOnWall, fontSize = TimaType.sz5, weight = FontWeight.Bold)
-            Secondary(words.tellCreateAbout)
-        }
-    }
-}
+private fun TellLine(on: Boolean, onTell: (Boolean) -> Unit) =
+    TellOnWallRow(on, Tima.words.wall.tellCreateAbout, onTell, Modifier.testTag(WizardTags.TELL))
 
 /** Приглушение недоступной строки. Отдельной функцией, чтобы не плодить магию в разметке. */
 private fun Modifier.alphaOfUnavailable(): Modifier = this.background(Color.Transparent)

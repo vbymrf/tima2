@@ -58,3 +58,19 @@ object SystemBack {
     @Volatile
     var inner: (() -> Boolean)? = null
 }
+
+/**
+ * Пока [open], системная «Назад» зовёт [close], а не уводит из окна. Прежний перехват возвращается: под плашкой вопроса
+ * могут быть открыты поиск или выбор нескольких.
+ */
+@androidx.compose.runtime.Composable
+internal fun BackCloses(open: Boolean, close: () -> Unit) {
+    val now = androidx.compose.runtime.rememberUpdatedState(close)
+    androidx.compose.runtime.DisposableEffect(open) {
+        if (!open) return@DisposableEffect onDispose {}
+        val before = SystemBack.inner
+        val mine: () -> Boolean = { now.value(); true }
+        SystemBack.inner = mine
+        onDispose { if (SystemBack.inner === mine) SystemBack.inner = before }
+    }
+}

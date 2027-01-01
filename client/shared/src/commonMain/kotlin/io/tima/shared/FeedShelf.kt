@@ -11,6 +11,9 @@ import kotlinx.coroutines.withContext
  * с сервера добирается новое. **Что забрали — лежит у них** (заказчик 2026-12-31): удалённое у источника из чужой
  * Стены и из «Друзей» не вычищается; своя Стена — заменяется, что я убрал, того нет и у меня.
  *
+ * **Старое — страницами**: при открытии поднимаются последние [PAGE] записей, раньше них — прокруткой вверх ([older]),
+ * и только когда здесь кончилось — с сервера.
+ *
  * Уборка — по «Память и трафик» → «Ленты»: держать срок, но не больше объёма, лишнее — с самых старых (Р19:
  * по умолчанию 3 месяца и 300 МБ).
  */
@@ -18,14 +21,37 @@ internal class FeedShelf(private val cache: SqlSocialCache) {
 
     /** Разбор сотни записей — не на потоке окна: зовут его экраны, а на слабом телефоне это треть секунды. */
     suspend fun load(key: String): List<PageEntry> = withContext(Dispatchers.Default) {
-        storedPageEntries(cache.posts(PREFIX + key, LOAD_LIMIT).map { it.third })
+        storedPageEntries(cache.posts(PREFIX + key, PAGE).map { it.third })
     }
 
-    suspend fun keep(key: String, entries: List<PageEntry>, replace: Boolean) {
-        cache.keepFeed(PREFIX + key, entries.filter { it.raw.isNotEmpty() }.map { Triple(it.postId, it.atMs, it.raw) }, replace)
+    /** Сохранённое раньше [before], новые первыми. */
+    suspend fun older(key: String, before: Long): List<PageEntry> = withContext(Dispatchers.Default) {
+        storedPageEntries(cache.postsBefore(PREFIX + key, before, PAGE).map { it.third })
     }
 
-    suspend fun drop(key: String, postId: Long) = cache.dropFeedPost(PREFIX + key, postId)
+    /**
+     * Поиск по всему сохранённому (Р27), новые первыми. [namesOf] — имена людей записи, как на экране. Страницами:
+     * тысяча записей разом — это секунды разбора и вся лента в памяти.
+     */
+    suspend fun search(key: String, query: String, namesOf: (PageEntry) -> List<String>): List<PageEntry> = withContext(Dispatchers.Default) {
+        val words = io.tima.domain.chat.FeedSearch.words(query)
+        val found = mutableListOf<PageEntry>()
+        var page = if (words.isEmpty()) emptyList() else load(key)
+        while (page.isNotEmpty() && found.size < FOUND_MAX) {
+            found += page.filter { io.tima.domain.chat.FeedSearch.matches(it, words, namesOf(it)) }
+            page = older(key, page.minOf { it.postId })
+        }
+        found
+    }
+
+    /** Чужая Стена и «Друзья»: пришедшее — к прежнему. */
+    suspend fun keep(key: String, entries: List<PageEntry>) = cache.keepFeed(PREFIX + key, rows(entries))
+
+    /** Своя Стена: отрезок [from, to] — как на сервере; чего в нём не пришло, того на Стене больше нет. */
+    suspend fun replace(key: String, entries: List<PageEntry>, from: Long, to: Long) =
+        cache.putPosts(PREFIX + key, from, to, rows(entries))
+
+    private fun rows(entries: List<PageEntry>) = entries.filter { it.raw.isNotEmpty() }.map { Triple(it.postId, it.atMs, it.raw) }
 
     suspend fun bytes(): Long = cache.feedBytes()
 
@@ -51,7 +77,8 @@ internal class FeedShelf(private val cache: SqlSocialCache) {
         const val DEFAULT_DAYS = 90
         const val DEFAULT_MB = 300
 
-        private const val LOAD_LIMIT = 500
+        const val PAGE = 50
+        private const val FOUND_MAX = 200
         private const val DAY_MS = 86_400_000L
         private const val MB = 1024L * 1024L
     }

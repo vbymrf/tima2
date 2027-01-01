@@ -62,6 +62,24 @@ object RussianWallWords : WallWords {
     override val open = "Открыть"
     override val ask = "Попроситься"
     override val asked = "просьба ушла"
+    override val join = "Вступить"
+    override val askedAbout = "Просьба ушла. Примут — группа появится в «Социуме»."
+    override val askSure = "Попроситься в группу?"
+    override val joinSure = "Вступить в группу?"
+
+    override val olderLooking = "Смотрим, что было раньше…"
+    override val wallSearchHint = "Искать на Стене"
+    override val friendsSearchHint = "Искать в «Друзьях»"
+    override val searchNothing = "Ничего не нашлось"
+    override val searchNothingAbout = "Ищем в том, что лежит на устройстве. Чтобы нашлось старое, сначала долистайте до него."
+
+    override val yourWall = "Ваша Стена"
+    override val commentToYours = "Комментарий к вашей записи"
+    override val commentsToYours = "Комментарии к вашим записям"
+    override fun commentsTimes(count: Int) = "$count " + wallPlural(count, "комментарий", "комментария", "комментариев")
+
+    override fun deleteManySure(count: Int) = "Убрать со Стены: $count?"
+    override val deleteManyAbout = "У ваших собственных записей другой копии нет: со Стены они уйдут совсем. У тех, кто их уже получил, они останутся."
 
     override val wrote = "написал(а)"
     override val saved = "сохранил(а)"
@@ -115,6 +133,7 @@ object RussianWallWords : WallWords {
     override val tellOnWall = "Рассказать на Стене"
     override val tellCreateAbout = "друзья увидят «Создал(а) группу»"
     override val tellJoinAbout = "друзья увидят «Вступил(а) в группу»"
+    override val tellAskAbout = "друзья увидят «Вступил(а) в группу», когда просьбу примут"
 
     override val feedsSection = "Ленты"
     override val feedsAbout = "Стена и «Друзья» лежат на устройстве и при открытии заново не качаются. Удалённое у источника у вас остаётся."

@@ -90,14 +90,16 @@ class SocialStoreTest {
 
     @Test
     fun просьба_помечает_строку_а_не_весь_экран() = runTest {
-        val store = SocialStore(FakeGroups(), this)
+        val groups = FakeGroups()
+        val store = SocialStore(groups, this)
         store.refresh()
         runCurrent()
 
-        store.ask("g-2")
+        store.ask("g-2", tell = false)
         runCurrent()
 
         val state = store.state.value
+        assertEquals(listOf(false), groups.told, "выключателя не видел — на Стене не рассказываем")
         assertTrue("g-2" in state.asked, "ушедшая просьба должна быть видна на строке")
         assertTrue(state.asking.isEmpty(), "состояние «просим» не снялось")
         assertNull(state.trouble)
@@ -108,7 +110,7 @@ class SocialStoreTest {
         val store = SocialStore(FakeGroups(askAnswer = { AskStep.Refused("group_not_found") }), this)
         store.refresh()
         runCurrent()
-        store.ask("g-2")
+        store.ask("g-2", tell = true)
         runCurrent()
 
         val state = store.state.value
@@ -120,10 +122,11 @@ class SocialStoreTest {
     fun повторное_нажатие_не_шлёт_второй_запрос() = runTest {
         val groups = FakeGroups()
         val store = SocialStore(groups, this)
-        store.ask("g-2")
-        store.ask("g-2")
+        store.ask("g-2", tell = true)
+        store.ask("g-2", tell = false)
         runCurrent()
 
+        assertEquals(listOf(true), groups.told, "решает первое нажатие")
         assertEquals(1, groups.asks, "второе нажатие послало второй запрос")
     }
 
@@ -139,6 +142,7 @@ class SocialStoreTest {
         private val cardsDelayMs: Long = 0,
     ) : GroupRegistry {
         var asks = 0
+        val told = mutableListOf<Boolean>()
 
         override suspend fun create(title: String, kind: GroupKind, description: String) =
             GroupCreateStep.Created("g-1")
@@ -149,8 +153,9 @@ class SocialStoreTest {
             return cardsAnswer()
         }
 
-        override suspend fun askToJoin(groupId: String): AskStep {
+        override suspend fun askToJoin(groupId: String, announce: Boolean): AskStep {
             asks++
+            told += announce
             return askAnswer()
         }
 

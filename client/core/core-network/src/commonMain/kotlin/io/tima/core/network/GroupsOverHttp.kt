@@ -72,7 +72,7 @@ class GroupsOverHttp(private val api: GroupsApi) : GroupRegistry {
         is CardsResult.Refused -> CardsStep.Refused(answer.code)
     }
 
-    override suspend fun askToJoin(groupId: String): AskStep = when (val answer = api.askToJoin(groupId)) {
+    override suspend fun askToJoin(groupId: String, announce: Boolean): AskStep = when (val answer = api.askToJoin(groupId, announce)) {
         is AskResult.Asked -> AskStep.Asked(answer.state)
         is AskResult.NoConnection -> AskStep.Offline(answer.link.retryDelayMs)
         is AskResult.Refused -> AskStep.Refused(answer.code)

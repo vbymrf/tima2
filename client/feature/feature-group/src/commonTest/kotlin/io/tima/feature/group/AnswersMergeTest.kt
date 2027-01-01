@@ -29,6 +29,17 @@ class AnswersMergeTest {
     }
 
     @Test
+    fun комментарии_к_записям_моей_стены_названы_собой() {
+        // ПЛАН-(ОЛ) Р23: это не ответ на мой комментарий — я его там и не писал.
+        val words = io.tima.core.words.RussianWords
+        val one = reply("w", 7, 1, at = 100).copy(wall = true)
+        assertEquals("Комментарий к вашей записи", answersAbout(groupReplies(listOf(one), 0).single(), words))
+        val three = groupReplies(listOf(one, one.copy(commentId = 2, atMs = 200), reply("w", 7, 3, at = 300)), 0).single()
+        assertEquals("3 комментария", answersAbout(three, words), "ответ на мой комментарий под моей записью — тоже комментарий")
+        assertEquals("Ответили 2", answersAbout(groupReplies(listOf(reply("c", 1, 1, 1), reply("c", 1, 2, 2)), 0).single(), words))
+    }
+
+    @Test
     fun ответы_в_одной_сущности_сводятся_в_строку_с_последним_наверху() {
         val groups = groupReplies(
             listOf(

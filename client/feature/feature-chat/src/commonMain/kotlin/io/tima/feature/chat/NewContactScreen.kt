@@ -217,7 +217,8 @@ fun NewContactScreen(
                     // Ответили и не нашли — своё слово. «Ничего» на этом месте неотличимо
                     // от «сервер молчит», а это разные беды.
                     if (state.nobodyFound) Secondary(words.nobodyWithNickname)
-                    state.found.orEmpty().forEach { hit ->
+                    // Открыто со страницы человека без ника (ОЛ19) — строки «@» нет: кто это, сказано карточкой выше.
+                    state.found.orEmpty().filter { it.nickname.isNotBlank() }.forEach { hit ->
                         val chosen = hit.userId == state.picked
                         ListLine(
                             onClick = { onPickNick(hit.userId) },

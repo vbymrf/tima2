@@ -196,7 +196,7 @@ interface GroupRegistry {
     suspend fun cards(): CardsStep = CardsStep.Cards(emptyList())
 
     /** Попроситься в чужую личную группу — единственное действие с ней (ADR-0018 п. 7). */
-    suspend fun askToJoin(groupId: String): AskStep = AskStep.Refused("не реализовано")
+    suspend fun askToJoin(groupId: String, announce: Boolean = false): AskStep = AskStep.Refused("не реализовано")
 }
 
 /** Карточка чужой группы: чем она себя называет. */

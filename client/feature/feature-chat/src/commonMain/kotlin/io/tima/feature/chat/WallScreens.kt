@@ -30,9 +30,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +67,7 @@ import io.tima.domain.chat.MessageDisplay
 import io.tima.domain.chat.PageEntry
 import io.tima.domain.chat.WallFollower
 import io.tima.domain.chat.WallSettings
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -103,6 +107,13 @@ object WallTags {
     const val MENU_REMOVE = "wall:menu.remove"
     const val MENU_ORIGINAL = "wall:menu.original"
     const val MENU_GROUP = "wall:menu.group"
+    const val MENU_EDIT = "wall:menu.edit"
+    const val MENU_COMMENTS = "wall:menu.comments"
+    const val MENU_SHARE = "wall:menu.share"
+    const val MENU_PICK = "wall:menu.pick"
+    const val MENU_SAVE = "wall:menu.save"
+    const val MENU_CHOOSE = "wall:menu.choose"
+    const val OLDER = "wall:older"
     const val CONFIRM_DELETE = "wall:confirm.delete"
 }
 
@@ -122,10 +133,24 @@ internal fun chatLineOf(entry: PageEntry): ChatLine = ChatLine(
 )
 
 /**
+ * Выбор нескольких записей (§3.4): [chosen] — номера выбранных, [bar] — полоса с действиями под лентой. Пока выбор
+ * идёт, нажатие на запись ставит и снимает галочку.
+ */
+class WallSelection(
+    val chosen: Set<Long>,
+    val toggle: (PageEntry) -> Unit,
+    /** Событие о группе у чужой Стены выбирать не для чего: ни скопировать, ни сохранить. */
+    val canChoose: (PageEntry) -> Boolean = { true },
+    val bar: @Composable () -> Unit,
+)
+
+/**
  * Лента записей Стены или ленты друзей.
  *
  * @param mine своя Стена: у записей корзина и меню; у чужой и ленты друзей — нет.
  * @param friends лента друзей: над записью — строка владельца Стены.
+ * @param onOlder докрутили до самой старой из показанных — подгрузить ещё (ОЛ20); `null` — подгружать нечего.
+ * @param onGroupPage нажатие на карточку события — «Описание» группы (§7).
  */
 @Composable
 fun WallScreen(
@@ -150,6 +175,10 @@ fun WallScreen(
     asked: Set<String> = emptySet(),
     onOwner: (String) -> Unit = {},
     onPinned: (Long) -> Unit = {},
+    onGroupPage: ((PageEntry) -> Unit)? = null,
+    onOlder: (() -> Unit)? = null,
+    olderLoading: Boolean = false,
+    selection: WallSelection? = null,
 ) = ProvidePlace(TextPlace.LISTS) {
     val colors = Tima.colors
     val w = Tima.words.wall
@@ -203,6 +232,17 @@ fun WallScreen(
             if (added > 0 && listState.firstVisibleItemIndex <= added) listState.scrollToItem(0)
             last = newest
         }
+        if (onOlder != null) {
+            val more by rememberUpdatedState(onOlder)
+            val size by rememberUpdatedState(entries.size)
+            // Строка «Смотрим, что было раньше» в счёт не идёт: без сети она появлялась бы и пропадала, и каждый раз
+            // это был бы новый запрос. Так повтор — только когда прокрутили ещё раз.
+            LaunchedEffect(listState) {
+                snapshotFlow { minOf(listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0, size - 1) to size }
+                    .distinctUntilChanged()
+                    .collect { (lastSeen, count) -> if (count > 0 && lastSeen >= count - WALL_OLDER_AHEAD) more() }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // Новые — внизу, как в канале (Р2): список перевёрнут, свежая запись у нижнего края.
             LazyColumn(Modifier.fillMaxSize().testTag(WallTags.LIST), state = listState, reverseLayout = true) {
@@ -211,8 +251,12 @@ fun WallScreen(
                         entry = e, mine = mine, friends = friends, nameOf = nameOf,
                         onRemove = onRemove, onMenu = onMenu, onEmotions = onEmotions, onComments = onComments,
                         onOpenOriginal = onOpenOriginal, onOpenGroup = onOpenGroup, onAsk = onAsk,
-                        asked = e.eventGroupId in asked, onOwner = onOwner,
+                        asked = e.eventGroupId in asked, onOwner = onOwner, onGroupPage = onGroupPage,
+                        selection = selection?.takeIf { it.canChoose(e) },
                     )
+                }
+                if (olderLoading) item(key = WallTags.OLDER) {
+                    Tertiary(w.olderLooking, Modifier.padding(TimaSpacing.about4).testTag(WallTags.OLDER))
                 }
             }
             // Стрелка «вниз» — к последней записи, как в канале.
@@ -225,8 +269,12 @@ fun WallScreen(
                 ) { Caption("↓", fontSize = TimaType.sz3, weight = FontWeight.Bold) }
             }
         }
+        selection?.bar?.invoke()
     }
 }
+
+/** За сколько записей до самой старой начинать подгрузку: чтобы край не успел показаться. */
+private const val WALL_OLDER_AHEAD = 5
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -244,6 +292,8 @@ private fun WallRecord(
     onAsk: ((PageEntry) -> Unit)?,
     asked: Boolean,
     onOwner: (String) -> Unit,
+    onGroupPage: ((PageEntry) -> Unit)?,
+    selection: WallSelection?,
 ) {
     val colors = Tima.colors
     val w = Tima.words.wall
@@ -252,12 +302,12 @@ private fun WallRecord(
         Modifier.fillMaxWidth()
             .combinedClickable(
                 interactionSource = quiet, indication = null,
-                onClick = { if (entry.carriedBy.isNotEmpty()) onOpenOriginal(entry) },
-                onLongClick = { onMenu?.invoke(entry) },
+                onClick = { if (selection != null) selection.toggle(entry) else if (entry.carriedBy.isNotEmpty()) onOpenOriginal(entry) },
+                onLongClick = { if (selection != null) selection.toggle(entry) else onMenu?.invoke(entry) },
             )
             .testTag(WallTags.RECORD),
     ) {
-        RecordTimeLine(entry.atMs, isNew = false, mark = null) {}
+        RecordTimeLine(entry.atMs, isNew = false, mark = selection?.let { entry.postId in it.chosen }) { selection?.toggle?.invoke(entry) }
         Column(Modifier.fillMaxWidth().padding(start = TimaSpacing.about4, end = TimaSpacing.about4, top = 4.dp, bottom = 12.dp)) {
             if (friends && entry.wallOwner.isNotEmpty()) {
                 val who = nameOf(entry.wallOwner)
@@ -281,7 +331,7 @@ private fun WallRecord(
             when {
                 entry.isEvent -> {
                     if (!friends) Caption(if (entry.eventKind == "created") w.youCreated else w.youJoined, fontSize = TimaType.sz5, weight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                    EventCard(entry, mine = mine, asked = asked, onOpenGroup = onOpenGroup, onAsk = onAsk)
+                    EventCard(entry, mine = mine, asked = asked, onOpenGroup = onOpenGroup, onAsk = onAsk, onPage = onGroupPage)
                 }
                 else -> {
                     if (entry.carriedBy.isNotEmpty()) {
@@ -334,12 +384,15 @@ private fun EventCard(
     asked: Boolean,
     onOpenGroup: (PageEntry) -> Unit,
     onAsk: ((PageEntry) -> Unit)?,
+    onPage: ((PageEntry) -> Unit)?,
 ) {
     val colors = Tima.colors
     val w = Tima.words.wall
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.fillMaxWidth().border(1.dp, colors.line, shape).padding(12.dp).testTag(WallTags.EVENT),
+        Modifier.fillMaxWidth().border(1.dp, colors.line, shape)
+            .then(if (onPage == null) Modifier else Modifier.clip(shape).clickable { onPage(entry) })
+            .padding(12.dp).testTag(WallTags.EVENT),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -353,7 +406,8 @@ private fun EventCard(
         when {
             entry.eventViewerMember || mine -> Button(w.open, onClick = { onOpenGroup(entry) }, kind = ButtonKind.Quiet, modifier = Modifier.testTag(WallTags.EVENT_BUTTON))
             asked -> Chip(w.asked, kind = ChipKind.Neutral)
-            onAsk != null -> Button(w.ask, onClick = { onAsk(entry) }, modifier = Modifier.testTag(WallTags.EVENT_BUTTON))
+            // Публичная — «Вступить», личная — «Попроситься» (§5); просьбу в обе принимает админ.
+            onAsk != null -> Button(if (entry.eventGroupKind == "private") w.ask else w.join, onClick = { onAsk(entry) }, modifier = Modifier.testTag(WallTags.EVENT_BUTTON))
         }
     }
 }
@@ -448,34 +502,52 @@ fun WallShowToSheet(current: Int, onPick: (Int) -> Unit, onClose: () -> Unit) = 
     Tertiary(w.showAbout, Modifier.padding(TimaSpacing.about4))
 }
 
-/** Меню записи своей Стены (§3.4): по виду записи. */
+/**
+ * Меню записи (§3.4 — своя Стена, §7 — «Друзья»): порядок один, чего у записи нет — `null`, и пункта нет.
+ */
 @Composable
 fun WallRecordMenu(
     entry: PageEntry,
     pinned: Boolean,
     onClose: () -> Unit,
-    onPin: (() -> Unit)?,
-    onCopy: (() -> Unit)?,
-    onRemove: () -> Unit,
-    onOpenOriginal: () -> Unit,
-    onOpenGroup: () -> Unit,
+    onPin: (() -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+    onOpenOriginal: () -> Unit = {},
+    onOpenGroup: () -> Unit = {},
+    onEdit: (() -> Unit)? = null,
+    /** «Закрыть обсуждение» или «Открыть» — когда обсуждение Стены включено. */
+    onComments: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
+    /** «В указатели» — у сохранённого: указатель ведёт к оригиналу. */
+    onPick: (() -> Unit)? = null,
+    /** «Сохранить на Стену» — у чужой записи. */
+    onSave: (() -> Unit)? = null,
+    onChoose: (() -> Unit)? = null,
 ) = WallSheetFrame(onClose, WallTags.MENU) {
+    val chat = Tima.words.chat
     val w = Tima.words.wall
     SheetHead(entry.text?.take(80)?.let { "«$it»" } ?: entry.eventGroupTitle, onClose)
     if (entry.isEvent) {
         SheetItem(w.openGroup, null, WallTags.MENU_GROUP, onClick = onOpenGroup)
     } else {
         if (entry.carriedBy.isNotEmpty()) SheetItem(w.openOriginal, null, WallTags.MENU_ORIGINAL, onClick = onOpenOriginal)
+        onEdit?.let { SheetItem(chat.menuEdit, null, WallTags.MENU_EDIT, onClick = it) }
         onPin?.let { SheetItem(if (pinned) w.unpin else w.pin, null, WallTags.MENU_PIN, onClick = it) }
-        onCopy?.let { SheetItem(Tima.words.chat.menuCopy, null, WallTags.MENU_COPY, onClick = it) }
+        onComments?.let { SheetItem(if (entry.commentsClosed) Tima.words.page.openDiscussion else Tima.words.page.closeDiscussion, null, WallTags.MENU_COMMENTS, onClick = it) }
+        onShare?.let { SheetItem(chat.menuShare, null, WallTags.MENU_SHARE, onClick = it) }
+        onCopy?.let { SheetItem(chat.menuCopy, null, WallTags.MENU_COPY, onClick = it) }
+        onPick?.let { SheetItem(chat.menuPick, null, WallTags.MENU_PICK, onClick = it) }
+        onSave?.let { SheetItem(w.saveToWall, null, WallTags.MENU_SAVE, onClick = it) }
     }
-    SheetItem(w.removeFromWall, null, WallTags.MENU_REMOVE, onClick = onRemove)
+    onRemove?.let { SheetItem(w.removeFromWall, null, WallTags.MENU_REMOVE, onClick = it) }
+    onChoose?.let { SheetItem(Tima.words.socium.chooseMany, null, WallTags.MENU_CHOOSE, onClick = it) }
     Spacer(Modifier.height(TimaSpacing.about3))
 }
 
-/** «Удалить запись?» — у своей записи: другой копии нет (Р16). */
+/** «Удалить запись?» — у своей записи: другой копии нет (Р16). [count] — сколько выбрано, когда их несколько. */
 @Composable
-fun WallConfirmDelete(onCancel: () -> Unit, onDelete: () -> Unit) = io.tima.core.ui.ProvidePlace(io.tima.core.ui.TextPlace.MENU) {
+fun WallConfirmDelete(onCancel: () -> Unit, onDelete: () -> Unit, count: Int = 1) = io.tima.core.ui.ProvidePlace(io.tima.core.ui.TextPlace.MENU) {
     val w = Tima.words.wall
     Box(
         Modifier.fillMaxSize().background(Tima.colors.text.copy(alpha = 0.45f)).clickable(onClick = onCancel).testTag(WallTags.CONFIRM_DELETE),
@@ -483,7 +555,9 @@ fun WallConfirmDelete(onCancel: () -> Unit, onDelete: () -> Unit) = io.tima.core
     ) {
         Box(Modifier.padding(TimaSpacing.about4).clickable(enabled = false) {}) {
             ConfirmPlate(
-                title = w.deleteOwnSure, text = w.deleteOwnAbout, cancel = Tima.words.common.cancel, action = w.delete,
+                title = if (count > 1) w.deleteManySure(count) else w.deleteOwnSure,
+                text = if (count > 1) w.deleteManyAbout else w.deleteOwnAbout,
+                cancel = Tima.words.common.cancel, action = w.delete,
                 danger = true, onCancel = onCancel, onAction = onDelete,
             )
         }

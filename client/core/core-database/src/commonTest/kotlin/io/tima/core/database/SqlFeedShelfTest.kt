@@ -16,12 +16,12 @@ class SqlFeedShelfTest {
 
     @Test
     fun своя_заменяется_чужая_сливается() = runTest {
-        cache.keepFeed("feed:wall:me", listOf(Triple(1L, 10L, "{\"a\":1}"), Triple(2L, 20L, "{\"a\":2}")), replace = true)
-        cache.keepFeed("feed:wall:me", listOf(Triple(2L, 20L, "{\"a\":2}")), replace = true)
+        cache.putPosts("feed:wall:me", 1, Long.MAX_VALUE, listOf(Triple(1L, 10L, "{\"a\":1}"), Triple(2L, 20L, "{\"a\":2}")))
+        cache.putPosts("feed:wall:me", 1, Long.MAX_VALUE, listOf(Triple(2L, 20L, "{\"a\":2}")))
         assertEquals(listOf(2L), cache.posts("feed:wall:me", 10).map { it.first }, "убранное со своей Стены осталось")
 
-        cache.keepFeed("feed:friends", listOf(Triple(5L, 50L, "{\"b\":5}")), replace = false)
-        cache.keepFeed("feed:friends", listOf(Triple(6L, 60L, "{\"b\":6}")), replace = false)
+        cache.keepFeed("feed:friends", listOf(Triple(5L, 50L, "{\"b\":5}")))
+        cache.keepFeed("feed:friends", listOf(Triple(6L, 60L, "{\"b\":6}")))
         assertEquals(listOf(6L, 5L), cache.posts("feed:friends", 10).map { it.first }, "забранное из «Друзей» пропало")
 
         val raw = db.socialQueries.postsOf("feed:friends", 10).executeAsList().first().raw_enc
@@ -29,10 +29,22 @@ class SqlFeedShelfTest {
     }
 
     @Test
+    fun старое_страницами_а_замена_отрезка_остальное_не_трогает() = runTest {
+        cache.keepFeed("feed:friends", (1L..7L).map { Triple(it, it * 10, "{\"n\":$it}") })
+        cache.keepFeed("feed:wall:b", listOf(Triple(2L, 20L, "{}")))
+        assertEquals(listOf(4L, 3L), cache.postsBefore("feed:friends", before = 5, limit = 2).map { it.first }, "не те, что раньше пятой")
+        assertEquals(emptyList(), cache.postsBefore("feed:friends", before = 1, limit = 2))
+
+        // Своя Стена: последняя страница пришла с 5-й — чего в ней нет, того нет; старое страницы не касается.
+        cache.putPosts("feed:friends", 5, Long.MAX_VALUE, listOf(Triple(7L, 70L, "{}")))
+        assertEquals(listOf(7L, 4L, 3L, 2L, 1L), cache.posts("feed:friends", 20).map { it.first })
+    }
+
+    @Test
     fun уборка_по_сроку_и_объёму_лент_каналов_не_трогает() = runTest {
         cache.putPosts("ch-1", 1, 1, listOf(Triple(1L, 1L, "{\"старая запись канала\":1}")))
         val big = "x".repeat(1000)
-        cache.keepFeed("feed:friends", (1L..10L).map { Triple(it, it * 100, "{\"t\":\"$big\"}") }, replace = false)
+        cache.keepFeed("feed:friends", (1L..10L).map { Triple(it, it * 100, "{\"t\":\"$big\"}") })
 
         // Срок: старше 500 — прочь (записи 1…4).
         cache.pruneFeeds(olderThanMs = 500, maxBytes = 0)

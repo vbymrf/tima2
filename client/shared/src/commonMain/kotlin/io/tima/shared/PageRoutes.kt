@@ -1,5 +1,6 @@
 package io.tima.shared
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -80,13 +81,14 @@ internal fun AppCore.PersonRoute(current: Where.Person, bookDesk: BookDesk, call
         person = who,
         face = people.picture(current.userId),
         inContacts = entry != null,
-        // Номера не знаем — заводить контакт не из чего: книга держит
-        // человека по номеру, и пустая строка завела бы пустого.
-        onAddToContacts = who.phone?.let { phone ->
-            {
-                bookDesk.contacts.changedPhone(phone)
-                bookDesk.newContact = true
-            }
+        // Номера не знаем — контакт без номера (ПЛАН-(ОЛ) Р18, ОЛ19): человек уже выбран, остаются имя и раздел.
+        onAddToContacts = {
+            val phone = who.phone
+            if (phone != null) bookDesk.contacts.changedPhone(phone)
+            else bookDesk.contacts.startWith(current.userId, who.nick.orEmpty(), who)
+            Journal.note(LogCode.NAV, "в контакты со страницы", "по" to if (phone != null) "номеру" else "нику")
+            bookDesk.findPurpose = io.tima.feature.chat.FindPurpose.Contact
+            bookDesk.newContact = true
         },
         look = bookDesk.bookStateForChats.view.look(),
         friend = friend,
@@ -179,34 +181,27 @@ internal fun AppCore.WallFollowersRoute(wallDesk: WallDesk) {
 
 /** Подокно `Where.PersonWall` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.PersonWallRoute(current: Where.PersonWall, wallDesk: WallDesk) {
+internal fun AppCore.PersonWallRoute(current: Where.PersonWall, sociumDesk: SociumDesk, wallDesk: WallDesk) {
     // «Вся Стена» человека (ПЛАН-(ОЛ) §8): подокно стилем ленты канала; кнопок «Убрать» нет — Стена чужая.
     val wall = remember(current.userId) {
         PageStore(
             network.pages, scope, userId = current.userId, walls = network.walls,
             restore = { wallDesk.feedShelf.load(FeedShelf.wall(current.userId)) },
-            keep = { list -> wallDesk.feedShelf.keep(FeedShelf.wall(current.userId), list, replace = false) },
+            keep = { list, _, _ -> wallDesk.feedShelf.keep(FeedShelf.wall(current.userId), list) },
             mergeKept = true,
+            keptBefore = { before -> wallDesk.feedShelf.older(FeedShelf.wall(current.userId), before) },
         )
     }
     val st by wall.state.collectAsState()
     LaunchedEffect(current.userId) { wall.refresh() }
-    LaunchedEffect(st.entries) { people.want(st.entries.flatMap { listOf(it.authorId) }.filter { it.isNotBlank() }.distinct()) }
+    val pane = remember(current.userId) { WallPane() }
     Column(Modifier.fillMaxSize()) {
         io.tima.core.ui.SubwindowHeader(title = current.title, caption = Tima.words.tabs.wall, onBack = { where = Where.Nothing })
-        io.tima.feature.chat.WallScreen(
-            entries = st.entries,
-            loaded = st.loaded,
-            nameOf = { uid -> peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
-            trouble = st.trouble,
-            onCloseTrouble = wall::troubleDismissed,
-            onComments = if (st.commentsEnabled) ({ e -> if (st.channelId.isNotBlank()) where = Where.Comments(st.channelId, e.postId) }) else null,
-            onOpenOriginal = { e ->
-                where = if (e.refKind == "channel") Where.ChannelFeed(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
-                else Where.Chat(e.refContainerId, e.sourceTitle, jumpTo = e.refMessageId)
-            },
-            onOpenGroup = { e -> where = Where.Chat(e.eventGroupId, e.eventGroupTitle) },
-            onAsk = { e -> scope.launch { network.groups.askToJoin(e.eventGroupId) } },
-        )
+        Box(Modifier.weight(1f)) {
+            WallFeed(
+                pane, WallPlace.Person, FeedShelf.wall(current.userId), st.entries, st.loaded, st.trouble, wall::troubleDismissed,
+                st.olderLoading, wall::older, wallDesk, sociumDesk, channelId = st.channelId, commentsOn = st.commentsEnabled,
+            )
+        }
     }
 }

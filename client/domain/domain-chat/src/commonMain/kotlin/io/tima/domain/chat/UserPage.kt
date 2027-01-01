@@ -195,6 +195,12 @@ interface UserPages {
     suspend fun carry(kind: String, containerId: String, messageId: Long, level: Int): CarryStep
     suspend fun page(userId: String): PageStep
 
+    /**
+     * Старое — записи раньше [before], не больше [limit] (ПЛАН-(ОЛ) ОЛ20: «при прокрутке вверх, и только то, чего в базе
+     * нет»). Пришло меньше [limit] — раньше ничего нет.
+     */
+    suspend fun older(userId: String, before: Long, limit: Int): PageStep = PageStep.Page(emptyList())
+
     /** Убрать запись со своей страницы. Оригинала это не касается. */
     suspend fun remove(postId: Long): CarryStep
 }

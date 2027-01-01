@@ -30,8 +30,10 @@ internal fun PageEditor(
     linkColor: String = "",
     onLinkColor: (String) -> Unit = {},
 ) {
-    val model = remember { EditorModel(state.draft ?: ComposedDoc(), io.tima.core.encryption.TypedOverQuickMarkdown) }
+    val model = remember { EditorModel(state.editingDoc ?: state.draft ?: ComposedDoc(), io.tima.core.encryption.TypedOverQuickMarkdown) }
     val ew = Tima.words.editor
+    // Системная «Назад» — как стрелка редактора: написанное остаётся черновиком, окно — на месте.
+    BackCloses(true) { page.editorBack(model.doc) }
     var ask by remember { mutableStateOf<String?>(null) }
     val cards = remember { io.tima.core.network.LinkCardsOverHttp() }
     val noPlace = Tima.words.chat.placeNoAccess
@@ -42,7 +44,9 @@ internal fun PageEditor(
     }
     EditorScreen(
         model = model,
-        levels = MessageCircle.entries.filter { it != MessageCircle.Secret }.sortedBy { it.level },
+        // Правка уровня не меняет (ПЛАН-(ОЛ) §3.4): он у Стены общий.
+        levels = if (state.editing > 0) emptyList() else MessageCircle.entries.filter { it != MessageCircle.Secret }.sortedBy { it.level },
+        title = if (state.editing > 0) Tima.words.chat.editing else null,
         defaultLevel = LEVEL_PAGE,
         preview = io.tima.core.encryption.ComposedBodiesOverKodium::preview,
         problems = io.tima.core.encryption.ComposedBodiesOverKodium::problems,

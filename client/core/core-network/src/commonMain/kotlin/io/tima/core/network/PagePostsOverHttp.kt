@@ -47,4 +47,23 @@ class PagePostsOverHttp(
             PublishStep.Refused(json.codeOf())
         }
     }
+
+    override suspend fun edit(channelId: String, postId: Long, body: OpenBody): PublishStep {
+        val response = try {
+            client.patch(route.api("/api/v1/channels/$channelId/posts/$postId")) {
+                header("Authorization", "Bearer ${token()}")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    buildJsonObject {
+                        put("text", JsonPrimitive(body.text.ifBlank { " " }))
+                        put("nodes", JsonArray(body.nodes.map(::JsonPrimitive)))
+                        if (body.markup.isNotEmpty()) put("markup", JsonPrimitive(body.markup))
+                    }.toString(),
+                )
+            }
+        } catch (e: Throwable) {
+            return PublishStep.Offline(classifyFailure(e).retryDelayMs)
+        }
+        return if (response.status == HttpStatusCode.NoContent) PublishStep.Published(postId) else PublishStep.Refused(response.jsonBody().codeOf())
+    }
 }

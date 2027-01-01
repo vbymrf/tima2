@@ -127,18 +127,7 @@ fun InviteScreen(
                     Caption(invite.title, fontSize = TimaType.sz3, weight = FontWeight.ExtraBold)
                     Secondary(invite.type().words(words))
                     if (onTell != null && invite.kind == io.tima.domain.chat.EntityKind.Group && !invite.secret) {
-                        val wall = Tima.words.wall
-                        androidx.compose.foundation.layout.Row(
-                            Modifier.fillMaxWidth().clickable { onTell(!state.tell) }.testTag(InviteTags.TELL),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3),
-                        ) {
-                            io.tima.core.ui.CheckMark(on = state.tell)
-                            Column {
-                                Caption(wall.tellOnWall, fontSize = TimaType.sz5, weight = FontWeight.Bold)
-                                Secondary(wall.tellJoinAbout)
-                            }
-                        }
+                        TellOnWallRow(state.tell, Tima.words.wall.tellJoinAbout, onTell, Modifier.testTag(InviteTags.TELL))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about3)) {
                         Button(words.inviteAccept, onClick = onAccept, modifier = Modifier.testTag(InviteTags.ACCEPT), enabled = !state.busy)

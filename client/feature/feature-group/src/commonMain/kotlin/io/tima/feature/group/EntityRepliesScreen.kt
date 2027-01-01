@@ -52,6 +52,7 @@ fun EntityRepliesScreen(
         // В группе отвечают в самой переписке: «на ваши комментарии» там было бы неправдой (живая проверка УО, 2026-12-17).
         val caption = when {
             replies.orEmpty().any { it.inChat } -> w.socium.groupAnswersCaption
+            replies.orEmpty().any { it.wall } -> w.wall.commentsToYours
             replies.orEmpty().any { it.branch } -> w.socium.branchRepliesCaption
             else -> w.socium.entityRepliesCaption
         }

@@ -109,13 +109,16 @@ class SocialStore(
      *
      * Состояние просьбы держится по идентификатору группы: человек может попроситься в
      * несколько, и «попрошено» относится к строке, а не ко всему экрану.
+     *
+     * @param tell «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15): событие «вступил» напишет сервер, когда просьбу примут.
+     *   Выключателя человек не видел — `false`: без его слова на его Стене ничего не появляется.
      */
-    fun ask(groupId: String) {
+    fun ask(groupId: String, tell: Boolean) {
         if (_state.value.asking.contains(groupId)) return
         _state.value = _state.value.copy(asking = _state.value.asking + groupId, trouble = null)
 
         scope.launch {
-            val answer = groups.askToJoin(groupId)
+            val answer = groups.askToJoin(groupId, tell)
             val current = _state.value
             _state.value = when (answer) {
                 is AskStep.Asked -> current.copy(

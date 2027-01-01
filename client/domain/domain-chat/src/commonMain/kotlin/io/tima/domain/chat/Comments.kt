@@ -273,6 +273,8 @@ data class CommentReplyRow(
     val mention: Boolean = false,
     /** Не ответ, а новое в ветке комментариев, где я писал (ПЛАН-(КВ), решение 34). */
     val branch: Boolean = false,
+    /** Не ответ, а комментарий к записи моей Стены (ПЛАН-(ОЛ) Р23): [entityId] — канал Стены. */
+    val wall: Boolean = false,
 ) {
     /** Сообщение переписки группы, а не комментарий: [commentId] — его номер, корня нет. */
     val inChat: Boolean get() = kind == "group" && messageId == 0L

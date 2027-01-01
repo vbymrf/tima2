@@ -29,13 +29,20 @@ internal class WallKit(
     private val words: () -> Words = { CurrentWords.value },
 ) {
     /** «Сохранить на Стену» ссылкой (публичная группа, канал): каждое — отдельной записью; повтор — «Уже на Стене». */
-    suspend fun saveRefs(kind: String, container: String, lines: List<ChatLine>): String? {
+    suspend fun saveRefs(kind: String, container: String, lines: List<ChatLine>): String? =
+        carry(lines.map { Triple(kind, container, it.serverId) })
+
+    /** Сохранённое другом — к себе: кладётся оригинал, а не его ссылка (§7). */
+    suspend fun saveOriginals(entries: List<io.tima.domain.chat.PageEntry>): String? =
+        carry(entries.filter { it.refKind.isNotEmpty() }.map { Triple(it.refKind, it.refContainerId, it.refMessageId) })
+
+    private suspend fun carry(what: List<Triple<String, String, Long>>): String? {
         val w = words()
         var saved = 0
         var already = 0
         var failed: String? = null
-        for (l in lines) {
-            when (val r = network.pages.carry(kind, container, l.serverId, 1)) {
+        for ((kind, container, message) in what) {
+            when (val r = network.pages.carry(kind, container, message, 1)) {
                 is io.tima.domain.chat.CarryStep.Carried -> saved++
                 is io.tima.domain.chat.CarryStep.Refused -> if (r.reason == "already_carried") already++ else failed = r.reason
                 io.tima.domain.chat.CarryStep.CannotCarry -> failed = "cannot_carry"
@@ -43,7 +50,7 @@ internal class WallKit(
                 is io.tima.domain.chat.CarryStep.Offline -> failed = "offline"
             }
         }
-        Journal.note(LogCode.NAV, "сохранить на Стену ссылкой", "вид" to kind, "сохранено" to saved, "уже" to already)
+        Journal.note(LogCode.NAV, "сохранить на Стену ссылкой", "вид" to what.map { it.first }.distinct().joinToString(), "сохранено" to saved, "уже" to already)
         if (saved > 0) page.refresh()
         return when {
             saved > 0 -> w.wall.savedToWall
@@ -94,15 +101,14 @@ internal class WallDesk(val core: AppCore) : CoreNames by core {
         pinOf = { ch -> network.reactions.channelPin(ch) },
         setPin = { ch, post -> network.reactions.setChannelPin(ch, post) },
         restore = { feedShelf.load(FeedShelf.wall(session.userId)) },
-        keep = { list -> feedShelf.keep(FeedShelf.wall(session.userId), list, replace = true) },
+        keep = { list, from, to -> feedShelf.replace(FeedShelf.wall(session.userId), list, from, to) },
+        keptBefore = { before -> feedShelf.older(FeedShelf.wall(session.userId), before) },
     )
-    // Стена: лист, «Показывать», меню записи, «Удалить запись?», эмоции — состояние окна (ПЛАН-(ОЛ) ОЛ13).
+    // Стена: лист и «Показывать» — состояние окна (ПЛАН-(ОЛ) ОЛ13); поиск, меню записи, выбор, эмоции — [WallPane].
     var wallSheet by mutableStateOf(false)
     var wallShow by mutableStateOf(false)
-    var wallMenu by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
-    var wallConfirm by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
-    var wallRate by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
-    var friendsRate by mutableStateOf<io.tima.domain.chat.PageEntry?>(null)
+    val minePane = WallPane()
+    val friendsPane = WallPane()
     // «Сохранить на Стену» — WallKit.kt (вынесено из App: предел размера метода JVM).
     val wallKit = WallKit(network, page)
     val wallReactions = androidx.compose.runtime.mutableStateMapOf<Long, io.tima.domain.chat.Reactions>()
@@ -112,9 +118,9 @@ internal class WallDesk(val core: AppCore) : CoreNames by core {
         network.walls, scope,
         seenLoad = { runCatching { environment.settings.all().first()["friends.seen.${session.userId}"]?.toLongOrNull() }.getOrNull() ?: 0L },
         seenSave = { v -> environment.settings.put("friends.seen.${session.userId}", v.toString()) },
-        askToJoin = { gid -> network.groups.askToJoin(gid) is io.tima.core.network.AskResult.Asked },
         restore = { feedShelf.load(FeedShelf.FRIENDS) },
-        keep = { list -> feedShelf.keep(FeedShelf.FRIENDS, list, replace = false) },
+        keep = { list -> feedShelf.keep(FeedShelf.FRIENDS, list) },
+        keptBefore = { before -> feedShelf.older(FeedShelf.FRIENDS, before) },
     )
     private val friendsStateWarm = Warm(friendsFeed.state)
     val friendsState get() = friendsStateWarm.value

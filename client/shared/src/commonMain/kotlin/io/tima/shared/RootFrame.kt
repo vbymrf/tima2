@@ -279,13 +279,16 @@ internal fun AppCore.Frame(
             override suspend fun join(info: io.tima.feature.chat.EntityCardInfo): Boolean {
                 Journal.note(LogCode.NAV, "карточка сущности", "действие" to info.kind)
                 val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                // В группу — с вопросом и «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15); в секретную — сразу: событий о ней нет.
+                val group = cardFacts.values.firstOrNull { info.kind == "group" && it.first.id == info.id }?.first
+                if (group != null && !group.secret) {
+                    sociumDesk.joinAsk = JoinAsk(info.id, info.title, open = group.public, onCancel = { done.complete(false) }, onSent = { bad -> done.complete(bad == null) })
+                    return done.await()
+                }
                 scope.launch {
                     val ok = runCatching {
                         when (info.kind) {
-                            "group" -> {
-                                sociumDesk.social.ask(info.id)
-                                info.id in sociumDesk.social.state.first { info.id !in it.asking }.asked
-                            }
+                            "group" -> sociumDesk.askGroup(info.id, tell = false) == null
                             "community" -> network.communities.subscribe(info.id, true)
                             else -> network.channels.subscribe(info.id, true)
                         }
@@ -457,6 +460,7 @@ internal fun AppCore.Frame(
                     navDesk,
                     pointersDesk,
                     sociumDesk,
+                    wallDesk,
                     pointerLooks.lookUpPointers,
                     pointerLooks.openPointer,
                     pointerLooks.pointerAuthorOf,
@@ -644,7 +648,7 @@ internal fun AppCore.Frame(
             }
 
             is Where.PersonWall -> {
-                { PersonWallRoute(current, wallDesk) }
+                { PersonWallRoute(current, sociumDesk, wallDesk) }
             }
 
             Where.NewGroup -> {
@@ -681,6 +685,7 @@ internal fun AppCore.Frame(
             }
         },
     )
+    sociumDesk.JoinAskOverlay()
     // Уведомление внутри приложения — поверх содержимого, но под часами и замком (ПЛАН-(ВУ) §4).
     InsideLayer(
         inside = assembled.inside,

@@ -489,7 +489,7 @@ internal fun AppCore.ShowcaseRoute(
         },
         onJoin = {
             when (current.kind) {
-                "group" -> sociumDesk.social.ask(current.id)
+                "group" -> sociumDesk.social.ask(current.id, tell = false)
                 "community" -> scope.launch { network.communities.subscribe(current.id, true); sociumDesk.social.refresh() }
                 "channel" -> subscribeChannel(current.id, true)
             }
@@ -575,6 +575,10 @@ internal fun AppCore.ShowcaseRoute(
             // «Поделиться» без связи — строка под панелью (2026-12-09).
             var shareTrouble by remember(kind, id) { mutableStateOf<String?>(null) }
             val shareOfflineText = Tima.words.socium.shareOffline
+            // «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15) — под кнопкой «Вступить»; у секретной группы событий нет.
+            val asked = kind == "group" && id in sociumDesk.socialState.asked
+            val tellable = kind == "group" && !inside && !sociumDesk.typeOf(kind, id).secret
+            var tell by remember(kind, id) { mutableStateOf(true) }
             // Переписка с сущностью (СЦ16): заблокирована мной — пузырь говорит об этом.
             var threadBlocked by remember(kind, id) { mutableStateOf(false) }
             LaunchedEffect(kind, id) {
@@ -589,10 +593,10 @@ internal fun AppCore.ShowcaseRoute(
                 inside = inside,
                 group = kind == "group",
                 notify = if (muted) io.tima.feature.group.NotifyState.Off else io.tima.feature.group.NotifyState.On,
-                onJoin = if (inside) null else {
+                onJoin = if (inside || asked) null else {
                     {
                         when (kind) {
-                            "group" -> sociumDesk.social.ask(id)
+                            "group" -> scope.launch { shareTrouble = sociumDesk.askGroup(id, tell && tellable) }
                             "community" -> scope.launch { network.communities.subscribe(id, true); sociumDesk.social.refresh() }
                             "channel" -> subscribeChannel(id, true)
                         }
@@ -644,7 +648,14 @@ internal fun AppCore.ShowcaseRoute(
                 about = pageAbout,
                 note = shareTrouble,
                 // Звуковые чаты сообщества (2026-12-10) — закреплением папки и в «Управлении», не на «Описании».
-                extra = null,
+                extra = when {
+                    inside -> null
+                    asked -> ({ io.tima.core.ui.Secondary(Tima.words.wall.askedAbout, Modifier.testTag(io.tima.feature.group.JoinTags.ASKED)) })
+                    tellable -> ({
+                        io.tima.feature.group.TellOnWallRow(tell, Tima.words.wall.tellAskAbout, { tell = it }, Modifier.testTag(io.tima.feature.group.JoinTags.TELL))
+                    })
+                    else -> null
+                },
                 avatarPicture = sociumDesk.entityAvatars["$kind:$id"]?.let { "tima-media://$it" },
                 // «Показывать уровень сообщений» — в «Настройках» (§1.14, 2).
                 showLevels = null,

@@ -62,18 +62,28 @@ class PageStore(
     private val pinOf: (suspend (String) -> Long?)? = null,
     private val setPin: (suspend (String, Long?) -> Boolean)? = null,
     /**
-     * Лента на устройстве (ПЛАН-(ОЛ) ОЛ20): [restore] — сохранённое, показывается сразу; [keep] — пришедшее.
-     * [mergeKept] — чужая Стена: пришедшее сливается с прежним, удалённое у источника остаётся («что забрали —
-     * лежит у них»); своя — заменяется.
+     * Лента на устройстве (ПЛАН-(ОЛ) ОЛ20): [restore] — сохранённое, показывается сразу; [keep] — пришедший отрезок
+     * (записи, от какого номера и до какого). [mergeKept] — чужая Стена: пришедшее сливается с прежним, удалённое у
+     * источника остаётся («что забрали — лежит у них»); своя — отрезок заменяется: чего в нём нет, того на Стене нет.
      */
     private val restore: (suspend () -> List<PageEntry>)? = null,
-    private val keep: (suspend (List<PageEntry>) -> Unit)? = null,
+    private val keep: (suspend (entries: List<PageEntry>, from: Long, to: Long) -> Unit)? = null,
     private val mergeKept: Boolean = false,
+    /** Сохранённое раньше номера, новые первыми — при прокрутке вверх, прежде сервера (§3.6). */
+    private val keptBefore: (suspend (Long) -> List<PageEntry>)? = null,
 ) {
+
+    private var restoring: kotlinx.coroutines.Job? = null
+
+    /** С какого номера лежит последняя страница сервера; правка записи раньше него читает её отдельно. */
+    private var pageFrom = 1L
+
+    /** На сервере раньше показанного ничего нет. */
+    private var serverEnd = false
 
     init {
         restore?.let { r ->
-            scope.launch {
+            restoring = scope.launch {
                 val saved = runCatching { r() }.getOrNull().orEmpty()
                 if (saved.isNotEmpty() && !_state.value.loaded) _state.value = _state.value.copy(entries = saved, loaded = true)
             }
@@ -102,18 +112,28 @@ class PageStore(
     /** Открыть редактор; недописанное в этот заход — на месте. */
     fun openEditor() {
         if (!canWrite) return
-        _state.value = _state.value.copy(editorOpen = true, trouble = null)
+        _state.value = _state.value.copy(editorOpen = true, editing = 0, editingDoc = null, trouble = null)
+    }
+
+    /** «Изменить» свою запись (ПЛАН-(ОЛ) §3.4) — тем же редактором; черновик новой записи при этом не трогается. */
+    fun editEntry(postId: Long, doc: io.tima.domain.chat.ComposedDoc) {
+        if (!canWrite) return
+        _state.value = _state.value.copy(editorOpen = true, editing = postId, editingDoc = doc, editorNotice = null, trouble = null)
     }
 
     /** «Назад» из редактора: документ остаётся до следующего открытия. */
     fun editorBack(doc: io.tima.domain.chat.ComposedDoc) {
+        if (_state.value.editing > 0) {
+            _state.value = _state.value.copy(editorOpen = false, editing = 0, editingDoc = null)
+            return
+        }
         _state.value = _state.value.copy(editorOpen = false, draft = doc.takeUnless { it.isEmpty })
         keepDraft(doc)
     }
 
     /** Редактор открыт, документ поменялся — черновик пишется сразу: уход из приложения его не теряет. */
     fun editorDraft(doc: io.tima.domain.chat.ComposedDoc) {
-        if (!_state.value.editorOpen) return
+        if (!_state.value.editorOpen || _state.value.editing > 0) return
         _state.value = _state.value.copy(draft = doc.takeUnless { it.isEmpty })
         keepDraft(doc)
     }
@@ -124,13 +144,17 @@ class PageStore(
         val channel = _state.value.channelId
         if (channel.isBlank() || _state.value.publishing) return
         _state.value = _state.value.copy(publishing = true)
+        val editing = _state.value.editing
         scope.launch {
-            val result = w.write(channel, doc, LEVEL_PAGE)
+            val result = if (editing > 0) w.edit(channel, editing, doc) else w.write(channel, doc, LEVEL_PAGE)
+            val done = result is io.tima.domain.chat.PageWriteResult.Published
             val ew = words().editor
             _state.value = _state.value.copy(
                 publishing = false,
-                editorOpen = result !is io.tima.domain.chat.PageWriteResult.Published && _state.value.editorOpen,
-                draft = if (result is io.tima.domain.chat.PageWriteResult.Published) null else doc,
+                editorOpen = !done && _state.value.editorOpen,
+                editing = if (done) 0 else editing,
+                editingDoc = if (done || editing == 0L) null else doc,
+                draft = if (editing > 0) _state.value.draft else if (done) null else doc,
                 editorNotice = when (result) {
                     is io.tima.domain.chat.PageWriteResult.Published -> null
                     io.tima.domain.chat.PageWriteResult.Empty -> null
@@ -141,8 +165,8 @@ class PageStore(
                     is io.tima.domain.chat.PageWriteResult.Refused -> words().trouble.refused(result.reason)
                 },
             )
-            keepDraft(if (result is io.tima.domain.chat.PageWriteResult.Published) null else doc)
-            if (result is io.tima.domain.chat.PageWriteResult.Published) refresh()
+            if (editing == 0L) keepDraft(if (done) null else doc)
+            if (done) changed(editing)
         }
     }
 
@@ -157,10 +181,19 @@ class PageStore(
     val state: StateFlow<PageState> = _state.asStateFlow()
 
     fun refresh() {
-        scope.launch {
-            _state.value = when (val outcome = read.page(userId)) {
+        scope.launch { readAgain() }
+    }
+
+    private suspend fun readAgain() {
+        run {
+            val outcome = read.page(userId)
+            // Сохранённое — раньше пришедшего: по нему видно, нет ли между ними пропуска.
+            restoring?.join()
+            val entries = if (outcome is PageStep.Page) lastPages(outcome.entries) else emptyList()
+            _state.value = when (outcome) {
                 is PageStep.Page -> _state.value.copy(
-                    entries = keptOf(outcome.entries),
+                    entries = entries,
+                    olderEnd = false,
                     channelId = outcome.channelId,
                     commentsEnabled = outcome.commentsEnabled,
                     loaded = true,
@@ -180,16 +213,71 @@ class PageStore(
         }
     }
 
-    /** Пришедшее с сервера — с прежним (чужая Стена) или вместо него (своя); и на устройство. */
-    private fun keptOf(fresh: List<PageEntry>): List<PageEntry> {
-        val entries = if (mergeKept) {
-            val byId = LinkedHashMap<Long, PageEntry>()
-            for (e in _state.value.entries) byId[e.postId] = e
-            for (e in fresh) byId[e.postId] = e
-            byId.values.sortedByDescending { it.postId }
-        } else fresh
-        keep?.let { k -> scope.launch { runCatching { k(entries) } } }
-        return entries
+    /**
+     * Последняя страница — к прежнему. Новых больше страницы — добираем следующие, пока не дойдём до известного: иначе
+     * между ними остался бы пропуск, который прокрутка уже не найдёт.
+     */
+    private suspend fun lastPages(first: List<PageEntry>): List<PageEntry> {
+        val known = _state.value.entries.maxOfOrNull { it.postId } ?: 0L
+        var fresh = first
+        var full = first.size >= FEED_PAGE
+        var turns = 0
+        while (full && known > 0 && fresh.minOf { it.postId } > known && turns++ < GAP_PAGES) {
+            val more = (pages.older(userId, fresh.minOf { it.postId }, FEED_PAGE) as? PageStep.Page)?.entries ?: break
+            fresh = fresh + more
+            full = more.size >= FEED_PAGE
+        }
+        pageFrom = if (full) fresh.minOf { it.postId } else 1L
+        serverEnd = !full
+        return put(fresh, pageFrom, Long.MAX_VALUE)
+    }
+
+    /** Отрезок [from, to] с сервера — с прежним (чужая Стена) или вместо него (своя); и на устройство. */
+    private fun put(fresh: List<PageEntry>, from: Long, to: Long): List<PageEntry> {
+        val came = fresh.associateBy { it.postId }
+        val rest = _state.value.entries.filter { it.postId !in came && (mergeKept || it.postId < from || it.postId > to) }
+        keep?.let { k -> scope.launch { runCatching { k(fresh, from, to) } } }
+        return (rest + came.values).sortedByDescending { it.postId }
+    }
+
+    /**
+     * Старое — при прокрутке вверх (ПЛАН-(ОЛ) ОЛ20): сначала сохранённое на устройстве, и только когда там кончилось —
+     * с сервера. Без сети остаётся как есть: прокрутят ещё раз — спросим ещё раз.
+     */
+    fun older() {
+        val s = _state.value
+        val before = s.entries.minOfOrNull { it.postId } ?: return
+        if (s.olderLoading || s.olderEnd) return
+        _state.value = s.copy(olderLoading = true)
+        scope.launch {
+            val saved = runCatching { keptBefore?.invoke(before) }.getOrNull().orEmpty()
+            if (saved.isNotEmpty()) {
+                val shown = _state.value.entries.map { it.postId }.toSet()
+                _state.value = _state.value.copy(
+                    entries = (_state.value.entries + saved.filter { it.postId !in shown }).sortedByDescending { it.postId }, olderLoading = false,
+                )
+                return@launch
+            }
+            val page = if (serverEnd) PageStep.Page(emptyList()) else pages.older(userId, before, FEED_PAGE)
+            _state.value = if (page is PageStep.Page) {
+                serverEnd = page.entries.size < FEED_PAGE
+                val from = if (serverEnd) 1L else page.entries.minOf { it.postId }
+                val entries = if (page.entries.isEmpty()) _state.value.entries else put(page.entries, from, before - 1)
+                _state.value.copy(entries = entries, olderLoading = false, olderEnd = serverEnd)
+            } else {
+                _state.value.copy(olderLoading = false)
+            }
+        }
+    }
+
+    /** Запись изменилась: последняя страница перечитывается вся, старая запись — одна. */
+    private suspend fun changed(postId: Long) {
+        if (postId in 1..<pageFrom) {
+            val page = pages.older(userId, postId + 1, 1) as? PageStep.Page ?: return
+            _state.value = _state.value.copy(entries = put(page.entries.filter { it.postId == postId }, postId, postId))
+        } else {
+            readAgain()
+        }
     }
 
     /**
@@ -225,14 +313,19 @@ class PageStore(
     }
 
     /** Убрать запись со своей страницы. Оригинала это не касается. */
-    fun remove(postId: Long) {
+    fun remove(postId: Long) = remove(listOf(postId))
+
+    /** Убрать выбранные. Записи на сервере уже нет — её нет и здесь: убрали с другого устройства. */
+    fun remove(postIds: List<Long>) {
         scope.launch {
-            when (val outcome = pages.remove(postId)) {
-                is CarryStep.Carried -> refresh()
-                is CarryStep.Refused ->
-                    _state.value = _state.value.copy(trouble = words().trouble.refused(outcome.reason))
-                else -> _state.value = _state.value.copy(trouble = words().page.couldNotRemove)
+            for (id in postIds) {
+                when (val outcome = pages.remove(id)) {
+                    is CarryStep.Carried, CarryStep.NotFound -> _state.value = _state.value.copy(entries = put(emptyList(), id, id))
+                    is CarryStep.Refused -> _state.value = _state.value.copy(trouble = words().trouble.refused(outcome.reason))
+                    else -> _state.value = _state.value.copy(trouble = words().page.couldNotRemove)
+                }
             }
+            if (_state.value.trouble == null) readAgain()
         }
     }
 
@@ -268,7 +361,7 @@ class PageStore(
         if (channelId.isBlank()) return
         scope.launch {
             when (val outcome = SwitchComments(switch).post(channelId, postId, closed)) {
-                SwitchStep.Switched -> refresh()
+                SwitchStep.Switched -> changed(postId)
                 SwitchStep.NotAllowed ->
                     _state.value = _state.value.copy(trouble = words().page.ownerOrModeratorCloses)
 
@@ -386,6 +479,12 @@ data class PageState(
     val draft: io.tima.domain.chat.ComposedDoc? = null,
     /** Запись уходит: второе нажатие не шлёт вторую. */
     val publishing: Boolean = false,
+    /** Правится записанное: номер записи и её документ; 0 — пишется новая. */
+    val editing: Long = 0,
+    val editingDoc: io.tima.domain.chat.ComposedDoc? = null,
+    /** Старое подгружается; раньше показанного ничего нет (ПЛАН-(ОЛ) ОЛ20). */
+    val olderLoading: Boolean = false,
+    val olderEnd: Boolean = false,
     /** Одно предложение в разделителе редактора — почему не ушло. */
     val editorNotice: String? = null,
     /**
@@ -422,6 +521,12 @@ data class PageState(
     val canFollow: Boolean = false,
     val followersCount: Int? = null,
 )
+
+/** Страница ленты — столько отдаёт сервер за раз; пришло меньше — дальше ничего нет. */
+const val FEED_PAGE = 50
+
+/** Сколько страниц добирать, когда новых больше одной: дальше — пропуск честнее, чем минута ожидания. */
+internal const val GAP_PAGES = 10
 
 /** Уровень записи страницы по умолчанию — «всем» (ADR-0019): страница для того и есть. */
 const val LEVEL_PAGE = 1

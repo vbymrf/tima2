@@ -113,6 +113,15 @@ class NewContactStore(
         }.copy(foundUserId = null, foundPerson = null, trouble = null)
     }
 
+    /**
+     * Человек уже известен, а номера нет (ПЛАН-(ОЛ) Р18, ОЛ19): «Добавить в контакты» с его страницы. Он сразу выбран —
+     * искать нечего, остаются имя и раздел. Ника может не быть тоже: книга держит такого по `user_id`.
+     */
+    fun startWith(userId: String, nick: String, person: ChatPerson?) {
+        _state.value = _state.value.startedWith(userId, nick, person)
+        if (person == null) loadPerson(userId)
+    }
+
     fun changedCountryCode(text: String) {
         _state.value = _state.value.copy(countryCode = text, checked = null, foundUserId = null, foundPerson = null)
         recompose()
@@ -321,6 +330,12 @@ class NewContactStore(
         scope.launch { book.addSection(name.trim()) }
     }
 }
+
+/** Состояние с уже выбранным человеком — [NewContactStore.startWith]. */
+internal fun NewContactState.startedWith(userId: String, nick: String, person: ChatPerson?): NewContactState = copy(
+    by = AddBy.Nick, nick = nick, found = listOf(NicknameHit(userId, nick)), picked = userId,
+    phone = "", normalized = null, checked = null, foundUserId = userId, foundPerson = person, trouble = null,
+)
 
 /** Чем ищут в подокне «Новый контакт» — одно из двух, не оба сразу. */
 enum class AddBy { Phone, Nick }

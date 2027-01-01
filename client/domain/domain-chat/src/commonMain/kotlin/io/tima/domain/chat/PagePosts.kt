@@ -6,9 +6,12 @@ package io.tima.domain.chat
  */
 data class OpenBody(val text: String, val nodes: List<String>, val markup: String)
 
-/** Порт: опубликовать запись на своей странице (её канал). */
+/** Порт: опубликовать запись на своей странице (её канал) и исправить её. */
 fun interface PagePosts {
     suspend fun publish(channelId: String, body: OpenBody, level: Int): PublishStep
+
+    /** Исправить свою запись (ПЛАН-(ОЛ) §3.4): время и отклики остаются, правка доходит до тех, у кого запись лежит (Р21). */
+    suspend fun edit(channelId: String, postId: Long, body: OpenBody): PublishStep = PublishStep.Refused("не реализовано")
 }
 
 sealed interface PublishStep {
@@ -35,16 +38,23 @@ sealed interface PageWriteResult {
  */
 class WriteToPage(private val posts: PagePosts, private val bodies: ComposedBodies) {
 
-    suspend fun write(channelId: String, doc: ComposedDoc, level: Int): PageWriteResult {
+    suspend fun write(channelId: String, doc: ComposedDoc, level: Int): PageWriteResult =
+        send(doc) { body -> posts.publish(channelId, body, doc.level ?: level) }
+
+    /** «Изменить» — те же проверки, что у новой. */
+    suspend fun edit(channelId: String, postId: Long, doc: ComposedDoc): PageWriteResult =
+        send(doc) { body -> posts.edit(channelId, postId, body) }
+
+    private suspend fun send(doc: ComposedDoc, step: suspend (OpenBody) -> PublishStep): PageWriteResult {
         if (doc.isEmpty) return PageWriteResult.Empty
         if (TableFit.tooWide(doc).isNotEmpty()) return PageWriteResult.TableTooWide(TableFit.maxColumns())
         val problems = bodies.problems(doc)
         if (problems.isNotEmpty()) return PageWriteResult.Invalid(problems)
         val body = bodies.open(doc) ?: return PageWriteResult.HasFiles
-        return when (val step = posts.publish(channelId, body, doc.level ?: level)) {
-            is PublishStep.Published -> PageWriteResult.Published(step.postId)
+        return when (val done = step(body)) {
+            is PublishStep.Published -> PageWriteResult.Published(done.postId)
             is PublishStep.Offline -> PageWriteResult.Offline
-            is PublishStep.Refused -> PageWriteResult.Refused(step.reason)
+            is PublishStep.Refused -> PageWriteResult.Refused(done.reason)
         }
     }
 }

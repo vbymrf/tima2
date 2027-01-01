@@ -64,8 +64,13 @@ class UserPagesOverHttp(
         }
     }
 
-    override suspend fun page(userId: String): PageStep {
-        val path = if (userId == "me") "/api/v1/users/me/feed" else "/api/v1/users/$userId/feed"
+    override suspend fun page(userId: String): PageStep = pageOf(userId, "")
+
+    override suspend fun older(userId: String, before: Long, limit: Int): PageStep =
+        pageOf(userId, "?before=$before&limit=$limit")
+
+    private suspend fun pageOf(userId: String, query: String): PageStep {
+        val path = (if (userId == "me") "/api/v1/users/me/feed" else "/api/v1/users/$userId/feed") + query
         val response = try {
             client.get(route.api(path)) { header("Authorization", "Bearer ${token()}") }
         } catch (e: Throwable) {
@@ -167,6 +172,14 @@ internal fun pageEntriesOf(body: JsonObject?, codec: MessageBodyCodec): List<Pag
             )
         }
     }
+}
+
+/** Узлы и разметка своей записи — из строки JSON сервера ([PageEntry.raw]): «Изменить» открывает их редактором. */
+fun openBodyOfEntry(raw: String): Pair<List<String>, String>? {
+    val row = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(raw) }.getOrNull()?.jsonObjectOrNull() ?: return null
+    val nodes = runCatching { row["nodes"]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.content } }.getOrNull().orEmpty()
+    val markup = row["markup"]?.let { m -> (m as? JsonPrimitive)?.content ?: m.toString() }?.takeIf { it != "null" }.orEmpty()
+    return if (nodes.isEmpty()) null else nodes to markup
 }
 
 /**

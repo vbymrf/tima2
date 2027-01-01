@@ -42,6 +42,18 @@ class NewContactNicknameTest {
     }
 
     @Test
+    fun со_страницы_человека_без_номера_он_уже_выбран() {
+        // ПЛАН-(ОЛ) Р18, ОЛ19: искать нечего — остаются имя и раздел. Ника может не быть тоже.
+        for (nick in listOf("anna_kovaleva", "")) {
+            val state = NewContactState(by = AddBy.Phone, phone = "9990000101", normalized = "+79990000101", checked = false)
+                .startedWith("u-9", nick, null)
+            assertEquals("u-9", state.pickedHit?.userId)
+            assertEquals("", state.phone, "номер прошлого набора остался в форме")
+            assertTrue(state.canSave, "человек без номера не сохраняется: ник «$nick»")
+        }
+    }
+
+    @Test
     fun заблокированный_в_выдаче_помечен_а_не_спрятан() {
         // Спрятать нельзя: сервер о наших списках не знает и отбирать по ним не может.
         // Значит честнее показать и сказать, где он у нас, — иначе человек заведёт

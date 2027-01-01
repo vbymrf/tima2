@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -258,6 +259,7 @@ data class HelpLabels(val does: String, val result: String, val ok: String)
  * Плашка подтверждения на месте нажатого пункта: итог, что будет, «Отмена» и действие.
  *
  * @param danger раздел «Аккаунт» — красная, действие красной кнопкой; иначе спокойная.
+ * @param extra между текстом и кнопками — выключатель, который решается вместе с вопросом; `null` — ничего.
  */
 @Composable
 fun ConfirmPlate(
@@ -269,6 +271,7 @@ fun ConfirmPlate(
     onCancel: () -> Unit,
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val colors = Tima.colors
     val accent = if (danger) colors.alarm else colors.activity
@@ -289,12 +292,19 @@ fun ConfirmPlate(
         ) {
             Caption(title, fontSize = TimaType.sz4, weight = FontWeight.ExtraBold, color = if (danger) colors.alarm else colors.text)
             Caption(text, fontSize = TimaType.sz5, color = colors.text)
+            extra?.invoke()
             Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
-                Button(label = cancel, onClick = onCancel, kind = ButtonKind.Quiet, modifier = Modifier.weight(1f))
-                Button(label = action, onClick = onAction, kind = if (danger) ButtonKind.Dangerous else ButtonKind.Action, modifier = Modifier.weight(1f))
+                Button(label = cancel, onClick = onCancel, kind = ButtonKind.Quiet, modifier = Modifier.weight(1f).testTag(ConfirmTags.CANCEL))
+                Button(label = action, onClick = onAction, kind = if (danger) ButtonKind.Dangerous else ButtonKind.Action, modifier = Modifier.weight(1f).testTag(ConfirmTags.ACT))
             }
         }
     }
+}
+
+/** Метки плашки подтверждения — одни во всех окнах. */
+object ConfirmTags {
+    const val CANCEL = "confirm:cancel"
+    const val ACT = "confirm:act"
 }
 
 /** Слой поверх экрана — для подокна «?». */

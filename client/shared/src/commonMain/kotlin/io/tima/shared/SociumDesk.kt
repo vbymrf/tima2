@@ -33,6 +33,8 @@ internal class SociumDesk(val core: AppCore, sociumWords: SociumWords) : CoreNam
     var forwardItems by mutableStateOf<Pair<String, List<io.tima.feature.chat.Forwarded>>?>(null)
     // Сообщение «Описания», открытое ради комментариев и оценки (ПЛАН-(СЦ) §1.18, 11): верх окна комментариев.
     var showcaseOpen by mutableStateOf<Pair<io.tima.domain.chat.ShowcaseLine, io.tima.domain.chat.ShowcaseExtra?>?>(null)
+    /** Вопрос «Вступить в группу?» с «Рассказать на Стене» — JoinAskHost.kt. */
+    var joinAsk by mutableStateOf<JoinAsk?>(null)
     // Основное сообщение окна комментариев: плашка с оценками и аватар в шапке (ПЛАН-(КВ), решения 3, 4, 11).
     var commentsTop by mutableStateOf<CommentsTop?>(null)
     // Окно 2 «Социум»: свои группы и карточки, которые открыли контакты. Списки живут

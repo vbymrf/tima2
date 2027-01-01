@@ -32,6 +32,9 @@ INSERT OR REPLACE INTO channel_post(channel_id, post_id, at_ms, raw_enc) VALUES 
 postsOf:
 SELECT * FROM channel_post WHERE channel_id = ? ORDER BY post_id DESC LIMIT ?;
 
+postsBefore:
+SELECT * FROM channel_post WHERE channel_id = ? AND post_id < ? ORDER BY post_id DESC LIMIT ?;
+
 postsAfter:
 SELECT * FROM channel_post WHERE channel_id = ? AND post_id > ? ORDER BY post_id ASC;
 
@@ -58,9 +61,6 @@ INSERT OR REPLACE INTO content_scan(entity_key, up_to) VALUES (?, ?);
 
 dropPost:
 DELETE FROM channel_post WHERE channel_id = ? AND post_id = ?;
-
-dropFeed:
-DELETE FROM channel_post WHERE channel_id = ?;
 
 feedBytes:
 SELECT CAST(COALESCE(SUM(length(raw_enc)), 0) AS INTEGER) FROM channel_post WHERE channel_id LIKE 'feed:%';

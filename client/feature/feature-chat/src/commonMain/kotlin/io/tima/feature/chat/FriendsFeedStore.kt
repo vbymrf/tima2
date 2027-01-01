@@ -30,22 +30,24 @@ class FriendsFeedStore(
     private val seenSave: suspend (Long) -> Unit = {},
     private val restore: (suspend () -> List<PageEntry>)? = null,
     private val keep: (suspend (List<PageEntry>) -> Unit)? = null,
-    private val askToJoin: (suspend (String) -> Boolean)? = null,
     private val words: () -> Words = { CurrentWords.value },
+    /** Сохранённое раньше номера, новые первыми — при прокрутке вверх, прежде сервера (§3.6). */
+    private val keptBefore: (suspend (Long) -> List<PageEntry>)? = null,
 ) {
     private val _state = MutableStateFlow(FriendsFeedState())
     val state: StateFlow<FriendsFeedState> = _state.asStateFlow()
 
     private var seen: Long = -1
 
-    init {
-        scope.launch {
-            seen = runCatching { seenLoad() }.getOrDefault(0L)
-            val saved = runCatching { restore?.invoke() }.getOrNull().orEmpty()
-            if (saved.isNotEmpty()) {
-                _state.update { s -> s.copy(entries = merge(s.entries, saved), loaded = true) }
-                recount()
-            }
+    /** На сервере раньше показанного ничего нет. */
+    private var serverEnd = false
+
+    private val restoring = scope.launch {
+        seen = runCatching { seenLoad() }.getOrDefault(0L)
+        val saved = runCatching { restore?.invoke() }.getOrNull().orEmpty()
+        if (saved.isNotEmpty()) {
+            _state.update { s -> s.copy(entries = merge(s.entries, saved), loaded = true) }
+            recount()
         }
     }
 
@@ -55,24 +57,56 @@ class FriendsFeedStore(
         if (_state.value.loading) return
         _state.update { it.copy(loading = true) }
         scope.launch {
+            restoring.join()
             val newest = _state.value.entries.maxOfOrNull { it.postId } ?: 0L
             // Последняя страница — всегда: у недавних записей доходят правки (Р21), числа эмоций и выключатель
             // обсуждения. Новее сохранённого, если не уместилось в страницу, — отдельно «после»; старое не качается.
-            val outcome = w.friendsFeed(limit = 50)
+            val outcome = w.friendsFeed(limit = FEED_PAGE)
             when (outcome) {
                 is WallStep.Ok -> {
                     var fresh = outcome.value
                     val oldestFresh = fresh.minOfOrNull { it.postId } ?: 0L
-                    if (newest > 0 && fresh.size >= 50 && oldestFresh > newest) {
-                        (w.friendsFeed(after = newest, limit = 100) as? WallStep.Ok)?.let { fresh = fresh + it.value }
+                    if (newest == 0L) serverEnd = fresh.size < FEED_PAGE
+                    var from = newest
+                    var turns = 0
+                    while (from > 0 && outcome.value.size >= FEED_PAGE && oldestFresh > from && turns++ < GAP_PAGES) {
+                        val more = (w.friendsFeed(after = from, limit = AFTER_PAGE) as? WallStep.Ok)?.value ?: break
+                        fresh = fresh + more
+                        if (more.size < AFTER_PAGE) break
+                        from = more.maxOf { it.postId }
                     }
-                    _state.update { s -> s.copy(entries = merge(s.entries, fresh), loaded = true, loading = false, trouble = null) }
-                    runCatching { keep?.invoke(_state.value.entries) }
+                    _state.update { s -> s.copy(entries = merge(s.entries, fresh), loaded = true, loading = false, olderEnd = false, trouble = null) }
+                    // На устройство — только пришедшее: прежнее там уже лежит.
+                    runCatching { keep?.invoke(fresh) }
                 }
                 is WallStep.Offline -> _state.update { it.copy(loaded = true, loading = false, trouble = words().trouble.offline) }
                 is WallStep.Refused -> _state.update { it.copy(loaded = true, loading = false, trouble = words().trouble.refused(outcome.reason)) }
             }
             recount()
+        }
+    }
+
+    /** Старое — при прокрутке вверх: сначала сохранённое на устройстве, кончилось — с сервера (ОЛ20). */
+    fun older() {
+        val w = walls ?: return
+        val s = _state.value
+        val before = s.entries.minOfOrNull { it.postId } ?: return
+        if (s.olderLoading || s.olderEnd) return
+        _state.update { it.copy(olderLoading = true) }
+        scope.launch {
+            val saved = runCatching { keptBefore?.invoke(before) }.getOrNull().orEmpty()
+            if (saved.isNotEmpty()) {
+                _state.update { it.copy(entries = merge(saved, it.entries), olderLoading = false) }
+                return@launch
+            }
+            val page = if (serverEnd) WallStep.Ok(emptyList()) else w.friendsFeed(before = before, limit = FEED_PAGE)
+            if (page is WallStep.Ok) {
+                serverEnd = page.value.size < FEED_PAGE
+                _state.update { it.copy(entries = merge(it.entries, page.value), olderLoading = false, olderEnd = serverEnd) }
+                if (page.value.isNotEmpty()) runCatching { keep?.invoke(page.value) }
+            } else {
+                _state.update { it.copy(olderLoading = false) }
+            }
         }
     }
 
@@ -100,18 +134,6 @@ class FriendsFeedStore(
         scope.launch { runCatching { seenSave(newest) } }
     }
 
-    /** «Попроситься» в группу из события; просьба помнится до конца запуска. */
-    fun ask(groupId: String) {
-        val a = askToJoin ?: return
-        if (groupId in _state.value.asked) return
-        _state.update { it.copy(asked = it.asked + groupId) }
-        scope.launch {
-            if (!runCatching { a(groupId) }.getOrDefault(false)) {
-                _state.update { it.copy(asked = it.asked - groupId, trouble = words().trouble.offline) }
-            }
-        }
-    }
-
     fun troubleDismissed() = _state.update { it.copy(trouble = null) }
 
     private fun recount() {
@@ -128,12 +150,17 @@ class FriendsFeedStore(
     }
 }
 
+/** «После последнего» сервер отдаёт до ста за раз. */
+private const val AFTER_PAGE = 100
+
 /** Что видно в ленте друзей. */
 data class FriendsFeedState(
     val entries: List<PageEntry> = emptyList(),
     val loaded: Boolean = false,
     val loading: Boolean = false,
+    /** Старое подгружается; раньше показанного ничего нет (ОЛ20). */
+    val olderLoading: Boolean = false,
+    val olderEnd: Boolean = false,
     val newCount: Int = 0,
-    val asked: Set<String> = emptySet(),
     val trouble: String? = null,
 )
