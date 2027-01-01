@@ -44,7 +44,11 @@ internal class SociumDesk(val core: AppCore, sociumWords: SociumWords) : CoreNam
         channels = {
             network.channels.mine()?.also { l -> assembled.liveStates?.listed("channel", l.map { it.channelId }.toSet()) }
         },
-        restore = { SocialSnapshot.decode(runCatching { environment.settings.all().first()[SocialSnapshot.key(session.userId)] }.getOrNull()) },
+        restore = {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                SocialSnapshot.decode(runCatching { environment.settings.all().first()[SocialSnapshot.key(session.userId)] }.getOrNull())
+            }
+        },
         keep = { s ->
             environment.settings.put(SocialSnapshot.key(session.userId), SocialSnapshot.encode(s))
             assembled.liveStates?.listed("group", s.mine.map { it.groupId }.toSet())

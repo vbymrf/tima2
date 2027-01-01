@@ -1,11 +1,8 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -28,7 +25,7 @@ class NewsOverHttp(
         if (response.status != HttpStatusCode.OK) {
             null
         } else {
-            Json.parseToJsonElement(response.bodyAsText()).jsonObject["messages"]?.jsonPrimitive?.int
+            response.parsedBody().jsonObject["messages"]?.jsonPrimitive?.int
         }
     } catch (e: Throwable) {
         null

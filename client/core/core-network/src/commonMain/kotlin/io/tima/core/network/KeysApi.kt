@@ -1,15 +1,11 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.http.contentType
 import io.ktor.http.ContentType
 import io.ktor.client.request.setBody
-import io.ktor.client.request.put
-import io.ktor.client.request.post
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -53,7 +49,7 @@ class KeysApi(
             return DeviceKeysResult.Offline(classifyFailure(e))
         }
 
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         if (response.status != HttpStatusCode.OK) {
             return DeviceKeysResult.Refused(
                 response.status.value,
@@ -191,7 +187,7 @@ class KeysApi(
         }
         if (response.status == HttpStatusCode.NoContent) return "off"
         if (response.status != HttpStatusCode.OK) return null
-        return runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject["state"]?.jsonPrimitive?.content }.getOrNull()
+        return runCatching { response.parsedBody().jsonObject["state"]?.jsonPrimitive?.content }.getOrNull()
     }
 
     /** Заверить своё другое устройство — `PUT /devices/{id}/certificate` (ДУ2). */
@@ -211,7 +207,7 @@ class KeysApi(
             return TrustCallResult.Offline(classifyFailure(e))
         }
         if (response.status.value in 200..299) return TrustCallResult.Done
-        val code = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject["code"]?.jsonPrimitive?.content }
+        val code = runCatching { response.parsedBody().jsonObject["code"]?.jsonPrimitive?.content }
             .getOrNull() ?: "без кода"
         return TrustCallResult.Refused(response.status.value, code)
     }

@@ -2,9 +2,7 @@ package io.tima.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -51,7 +49,7 @@ class ContactsOverHttp(
             error("discover: сервер ответил ${response.status.value}")
         }
         val matches = runCatching {
-            Json.parseToJsonElement(response.bodyAsText()).jsonObject["matches"]?.jsonObject
+            response.parsedBody().jsonObject["matches"]?.jsonObject
         }.getOrNull().orEmpty()
 
         // В ответе только найденные. Ненайденные возвращаются с null явно: иначе книга

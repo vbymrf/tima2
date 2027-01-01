@@ -1,11 +1,8 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.patch
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -42,7 +39,7 @@ class ProfileOverHttp(
         if (response.status != HttpStatusCode.OK) {
             null
         } else {
-            val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            val body = response.parsedBody().jsonObject
             fun text(key: String) = body[key]?.jsonPrimitive?.content?.takeIf { it != "null" } ?: ""
             Me(
                 phone = text("phone"),
@@ -79,7 +76,7 @@ class ProfileOverHttp(
             // говорит о границах, а не о занятости.
             null
         } else {
-            Json.parseToJsonElement(response.bodyAsText()).jsonObject["free"]?.jsonPrimitive?.content == "true"
+            response.parsedBody().jsonObject["free"]?.jsonPrimitive?.content == "true"
         }
     } catch (_: Throwable) {
         null
@@ -106,7 +103,7 @@ class ProfileOverHttp(
             // 409 двух видов: место занято (nickname_taken) и попытка занята (nickname_locked).
             HttpStatusCode.Conflict -> {
                 val code = runCatching {
-                    Json.parseToJsonElement(response.bodyAsText()).jsonObject["code"]?.jsonPrimitive?.content
+                    response.parsedBody().jsonObject["code"]?.jsonPrimitive?.content
                 }.getOrNull()
                 if (code == "nickname_locked") NickStep.Locked else NickStep.Busy
             }

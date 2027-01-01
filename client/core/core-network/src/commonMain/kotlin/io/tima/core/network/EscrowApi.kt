@@ -1,13 +1,10 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlinx.datetime.Instant
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -50,7 +47,7 @@ class EscrowApi(
             return EscrowKeyResult.Offline(classifyFailure(e))
         }
 
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         val code = body?.get("code")?.jsonPrimitive?.content
 
         if (response.status != HttpStatusCode.OK) {

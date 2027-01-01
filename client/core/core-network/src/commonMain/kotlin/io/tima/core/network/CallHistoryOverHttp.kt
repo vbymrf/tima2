@@ -1,6 +1,5 @@
 package io.tima.core.network
 
-import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.http.HttpStatusCode
 import io.tima.domain.chat.CallHistory
@@ -26,7 +25,10 @@ class CallHistoryOverHttp(
     private val token: () -> String,
 ) : CallHistory {
 
-    override suspend fun page(beforeMs: Long, limit: Int): CallHistoryPage? {
+    /** Целиком не на потоке окна: в странице полсотни строк по четыре времени, и разбор их дольше самого запроса. */
+    override suspend fun page(beforeMs: Long, limit: Int): CallHistoryPage? = offScreen { ask(beforeMs, limit) }
+
+    private suspend fun ask(beforeMs: Long, limit: Int): CallHistoryPage? {
         val query = buildString {
             append("/api/v1/calls?limit=").append(limit)
             // Групповые — тоже: вкладка рисует их строкой с «ГЗ» (заказчик 2026-10-08). Сервер,

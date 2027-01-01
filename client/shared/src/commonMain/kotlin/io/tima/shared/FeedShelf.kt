@@ -3,6 +3,8 @@ package io.tima.shared
 import io.tima.core.database.SqlSocialCache
 import io.tima.core.encryption.TextBodyCodec
 import io.tima.domain.chat.PageEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Ленты Стены и «Друзей» в базе устройства (ПЛАН-(ОЛ) ОЛ20): при открытии показываются сразу и заново не качаются —
@@ -14,8 +16,10 @@ import io.tima.domain.chat.PageEntry
  */
 internal class FeedShelf(private val cache: SqlSocialCache) {
 
-    suspend fun load(key: String): List<PageEntry> =
+    /** Разбор сотни записей — не на потоке окна: зовут его экраны, а на слабом телефоне это треть секунды. */
+    suspend fun load(key: String): List<PageEntry> = withContext(Dispatchers.Default) {
         storedPageEntries(cache.posts(PREFIX + key, LOAD_LIMIT).map { it.third })
+    }
 
     suspend fun keep(key: String, entries: List<PageEntry>, replace: Boolean) {
         cache.keepFeed(PREFIX + key, entries.filter { it.raw.isNotEmpty() }.map { Triple(it.postId, it.atMs, it.raw) }, replace)

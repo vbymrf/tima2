@@ -2,15 +2,12 @@ package io.tima.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.tima.core.outbox.SendOutcome
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
@@ -77,7 +74,7 @@ class HttpMessageTransport(
     }
 
     private suspend fun outcomeOf(response: HttpResponse): SendOutcome {
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }
+        val body = runCatching { response.parsedBody().jsonObject }
             .getOrNull()
         val messageId = body?.longField("message_id")
         // Время приёма сервером (2026-10-29); старый сервер его не шлёт — 0.

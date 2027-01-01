@@ -1,11 +1,8 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -42,7 +39,7 @@ class VirtualsOverHttp(
         if (response.status != HttpStatusCode.OK) {
             null
         } else {
-            val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            val body = response.parsedBody().jsonObject
             body["identity_pubs"]?.jsonArray?.mapNotNull { decodeBase64Url(it.jsonPrimitive.content) }.orEmpty()
         }
     } catch (e: Throwable) {
@@ -71,7 +68,7 @@ class VirtualsOverHttp(
                 }.toString(),
             )
         }
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         when (response.status) {
             HttpStatusCode.Created -> {
                 val userId = body?.get("user_id")?.jsonPrimitive?.content
@@ -108,7 +105,7 @@ class VirtualsOverHttp(
         if (response.status != HttpStatusCode.OK) {
             null
         } else {
-            Json.parseToJsonElement(response.bodyAsText()).jsonObject["virtuals"]
+            response.parsedBody().jsonObject["virtuals"]
                 ?.jsonArray.orEmpty()
                 .mapNotNull { row ->
                     val obj = row.jsonObject

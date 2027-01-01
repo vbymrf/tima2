@@ -1,8 +1,6 @@
 package io.tima.core.network
 
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * угодно, включая страницу прокси, и `null` в этом месте честнее падения.
  */
 internal suspend fun HttpResponse.jsonBody(): JsonObject? =
-    runCatching { Json.parseToJsonElement(bodyAsText()) as JsonObject }.getOrNull()
+    runCatching { parsedBody() as JsonObject }.getOrNull()
 
 /** Код ошибки сервера. Тела нет или он не назван — так и говорим, а не молчим. */
 internal fun JsonObject?.codeOf(): String = this?.str("code") ?: "без кода"

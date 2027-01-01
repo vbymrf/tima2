@@ -1,11 +1,8 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -75,7 +72,7 @@ class MediaOverHttp(
         if (init.status != HttpStatusCode.Created) {
             null
         } else {
-            val body = Json.parseToJsonElement(init.bodyAsText()).jsonObject
+            val body = init.parsedBody().jsonObject
             val mediaId = body["media_id"]?.jsonPrimitive?.content
             val url = body["upload_urls"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
             if (mediaId == null || url == null) {
@@ -111,7 +108,7 @@ class MediaOverHttp(
             )
         }
         if (init.status != HttpStatusCode.Created && init.status != HttpStatusCode.OK) return null
-        val body = Json.parseToJsonElement(init.bodyAsText()).jsonObject
+        val body = init.parsedBody().jsonObject
         val mediaId = body["media_id"]?.jsonPrimitive?.content ?: return null
         // Дедупликация: тот же файл уже лежит — заливать нечего, объект готов.
         if (body["dedup"]?.jsonPrimitive?.content == "true") return mediaId
@@ -140,7 +137,7 @@ class MediaOverHttp(
             }
             gone = meta.status == HttpStatusCode.Gone
             if (meta.status != HttpStatusCode.OK) null
-            else Json.parseToJsonElement(meta.bodyAsText()).jsonObject["urls"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
+            else meta.parsedBody().jsonObject["urls"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
         }
         when {
             gone -> Media.MediaFetch.Gone
@@ -168,7 +165,7 @@ class MediaOverHttp(
             header("Authorization", "Bearer ${token()}")
         }
         val url = if (reopen.status == HttpStatusCode.OK) {
-            Json.parseToJsonElement(reopen.bodyAsText()).jsonObject["upload_urls"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
+            reopen.parsedBody().jsonObject["upload_urls"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.content
         } else null
         if (url == null) {
             false
@@ -188,7 +185,7 @@ class MediaOverHttp(
             header("Authorization", "Bearer ${token()}")
         }
         if (resp.status != HttpStatusCode.OK) null
-        else Json.parseToJsonElement(resp.bodyAsText()).jsonObject.mapValues { (_, v) ->
+        else resp.parsedBody().jsonObject.mapValues { (_, v) ->
             // Список запретов — через запятую: разбор правил выше не знает JSON.
             runCatching { v.jsonArray.joinToString(",") { it.jsonPrimitive.content } }.getOrElse { v.jsonPrimitive.content }
         }

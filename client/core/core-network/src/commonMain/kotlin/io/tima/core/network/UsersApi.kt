@@ -1,12 +1,9 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -52,7 +49,7 @@ class UsersApi(
         } catch (e: Throwable) {
             return UserLookup.Offline(classifyFailure(e).retryDelayMs)
         }
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         val code = body?.get("code")?.jsonPrimitive?.content
         return when (response.status) {
             HttpStatusCode.OK -> body?.get("user_id")?.jsonPrimitive?.content
@@ -84,7 +81,7 @@ class UsersApi(
             return null
         }
         if (response.status != HttpStatusCode.OK) return null
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull() ?: return null
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull() ?: return null
         val found = body["found"] as? JsonArray ?: return emptyList()
         return found.mapNotNull { row ->
             val obj = row as? JsonObject ?: return@mapNotNull null
@@ -110,7 +107,7 @@ class UsersApi(
             return null
         }
         if (response.status != HttpStatusCode.OK) return null
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull() ?: return null
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull() ?: return null
         fun map(key: String): Map<String, String> =
             (body[key] as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }?.filterValues { it.isNotBlank() } ?: emptyMap()
         val names = map("names")
@@ -133,7 +130,7 @@ class UsersApi(
             return UserLookup.Offline(classifyFailure(e).retryDelayMs)
         }
 
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         val code = body?.get("code")?.jsonPrimitive?.content
         when (response.status) {
             HttpStatusCode.OK -> Unit
@@ -176,7 +173,7 @@ class UsersApi(
             return null
         }
         if (response.status != HttpStatusCode.OK) return null
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         return body?.get("names")?.let { (it as? JsonObject) }
             ?.get(userId)?.jsonPrimitive?.content
             ?.takeIf { it.isNotBlank() }
@@ -196,7 +193,7 @@ class UsersApi(
             return null
         }
         if (response.status != HttpStatusCode.OK) return null
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         return body?.get(map)?.let { (it as? JsonObject) }
             ?.get(userId)?.jsonPrimitive?.content
             ?.takeIf { it.isNotBlank() }
@@ -214,7 +211,7 @@ class UsersApi(
             return null
         }
         if (response.status != HttpStatusCode.OK) return null
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         return body?.get("phones")?.let { (it as? JsonObject) }
             ?.get(userId)?.jsonPrimitive?.content
             ?.takeIf { it.isNotBlank() }
@@ -236,7 +233,7 @@ class UsersApi(
             return null
         }
         if (response.status != HttpStatusCode.OK) return null
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull() ?: return null
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull() ?: return null
         val map = body["identities"] as? JsonObject ?: return emptyMap()
         return map.mapNotNull { (id, el) ->
             val o = el as? JsonObject ?: return@mapNotNull null
@@ -262,7 +259,7 @@ class UsersApi(
             return null
         }
         if (response.status != HttpStatusCode.OK) return null
-        return runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject["challenge_token"]?.jsonPrimitive?.content }.getOrNull()
+        return runCatching { response.parsedBody().jsonObject["challenge_token"]?.jsonPrimitive?.content }.getOrNull()
     }
 
     /**
@@ -280,7 +277,7 @@ class UsersApi(
             return TrustCallResult.Offline(classifyFailure(e))
         }
         if (response.status.value in 200..299) return TrustCallResult.Done
-        val code = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject["code"]?.jsonPrimitive?.content }.getOrNull() ?: "без кода"
+        val code = runCatching { response.parsedBody().jsonObject["code"]?.jsonPrimitive?.content }.getOrNull() ?: "без кода"
         return TrustCallResult.Refused(response.status.value, code)
     }
 

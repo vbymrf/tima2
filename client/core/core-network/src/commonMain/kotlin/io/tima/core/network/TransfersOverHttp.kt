@@ -1,11 +1,8 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.delete
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -37,7 +34,7 @@ class TransfersOverHttp(
         val response = client.post(route.api("/api/v1/users/me/virtuals/$virtualUserId/transfer")) {
             header("Authorization", "Bearer ${token()}")
         }
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         when (response.status) {
             HttpStatusCode.Created -> {
                 val code = body?.get("code")?.jsonPrimitive?.content
@@ -88,7 +85,7 @@ class TransfersOverHttp(
                 }.toString(),
             )
         }
-        val body = runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
+        val body = runCatching { response.parsedBody().jsonObject }.getOrNull()
         when (response.status) {
             HttpStatusCode.OK -> {
                 val userId = body?.get("user_id")?.jsonPrimitive?.content

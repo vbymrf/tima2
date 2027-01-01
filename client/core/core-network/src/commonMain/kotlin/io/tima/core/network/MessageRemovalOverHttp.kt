@@ -1,7 +1,6 @@
 package io.tima.core.network
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.http.HttpStatusCode
 import io.tima.domain.chat.DeleteStep
