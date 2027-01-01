@@ -382,20 +382,26 @@ class CallHost(
      * **Сторож стоит у обеих сторон.** У звонящего он кончает набор, у принимающего —
      * снимает вызов, который некому больше показывать. Второму хватило бы и слова
      * сервера, но слово это приходит от первого, и если первый умер, ждать его нечего.
+     *
+     * **«Принять» ставит срок заново** ([accept]): дальше ждут не человека, а комнату. До 2027-01-01 считался
+     * прежний: групповой приняли на 43-й секунде, на 45-й окно сказало «завершён», а телефон остался в комнате с
+     * включённым микрофоном; личный в ту же минуту клал трубку сразу после ответа.
      */
     private fun watch() {
         watchdog?.cancel()
         watchdog = scope.launch {
             delay(RINGING_LIMIT_MS)
             if (!active || state.stage == CallStage.Connected || state.stage == CallStage.Ended) return@launch
+            val accepted = incoming && callId.isNotEmpty() && acceptedCall == callId
             Journal.note(
                 LogCode.CALL,
-                "никто не ответил — кладу трубку",
+                if (accepted) "приняли, а в комнату не вошли — кладу трубку" else "никто не ответил — кладу трубку",
                 "звонок" to callId.take(8),
                 "ждали" to RINGING_LIMIT_MS / 1000,
             )
-            note(if (incoming) words().call.missedCall else words().call.noAnswer)
-            if (incoming && group != null) {
+            if (!accepted) note(if (incoming) words().call.missedCall else words().call.noAnswer)
+            // Принятый кончается как любой другой — с выходом из комнаты: вход в неё мог уже начаться.
+            if (incoming && group != null && !accepted) {
                 // Групповой вызов не «отклонён», а пропущен: `/end` сказал бы серверу
                 // «отказался», и пропущенного у человека не осталось бы. Звонок у
                 // остальных идёт, и войти в него можно и позже.
@@ -511,6 +517,8 @@ class CallHost(
         // а окно рисовалось групповым (отчёт 2FDW, 2026-10-02).
         forgetGroup()
         this.callId = callId
+        // Позвали заново в тот же групповой — «Принять» снова живое: пометка была о прошлом вызове.
+        acceptedCall = ""
         this.video = video
         peerId = fromId
         peer = fromName
@@ -545,6 +553,7 @@ class CallHost(
                 return@withAccess
             }
             acceptedCall = callId
+            watch()
             val mine = ++turn
             scope.launch {
                 // Групповой — вход в звонок группы, а не ответ: отвечать некому (ГЗ3).

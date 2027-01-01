@@ -663,6 +663,83 @@ class CallHostTest {
         assertEquals(CallStage.Connected, host.state.stage, "вошли снова, а ведущий считает звонок законченным")
     }
 
+    // ── ПРИНЯЛИ НА ПОСЛЕДНИХ СЕКУНДАХ ВЫЗОВА (2027-01-01) ───────────────────────
+
+    /**
+     * Живой случай на Samsung 2027-01-01: групповой приняли на 43-й секунде, на 45-й сработал срок вызова — окно
+     * сказало «завершён», а телефон остался в комнате с включённым микрофоном.
+     */
+    @Test
+    fun групповой_приняли_на_последней_секунде_срок_вызова_его_не_кончает() = runTest {
+        val calls = SlowCalls()
+        val engine = FakeEngine()
+        val host = host(calls = calls, engine = engine)
+
+        host.ringGroup("г1", "группа", "Планёрка", fromId = "u-1", video = false)
+        advanceTimeBy(43_000)
+        host.accept()
+        calls.doors.single().complete(door("г1"))
+        advanceTimeBy(5_000)
+
+        assertEquals(CallStage.Connecting, host.state.stage, "окно сказало «завершён», а телефон в комнате")
+        engine.say(CallState(stage = CallStage.Connected, callId = "г1"))
+        advanceTimeBy(90_000)
+        assertEquals(CallStage.Connected, host.state.stage, "разговор кончился сроком вызова")
+        assertTrue(calls.ended.isEmpty(), "серверу сказали конец живого разговора: ${calls.ended}")
+    }
+
+    /** То же у личного: трубку клало сразу после ответа. */
+    @Test
+    fun личный_приняли_на_последней_секунде_трубку_не_кладёт() = runTest {
+        val calls = SlowCalls()
+        val engine = FakeEngine()
+        val host = host(calls = calls, engine = engine)
+
+        host.ring(callId = "первый", fromId = "u-1", fromName = "Аня", video = false)
+        advanceTimeBy(43_000)
+        host.accept()
+        advanceTimeBy(5_000)
+        calls.doors.single().complete(door("первый"))
+        engine.say(CallState(stage = CallStage.Connected, callId = "первый"))
+
+        assertEquals(CallStage.Connected, host.state.stage, "принятый звонок кончился сроком вызова")
+        assertTrue(calls.ended.isEmpty(), "серверу сказали конец принятого звонка: ${calls.ended}")
+    }
+
+    /** Обратная сторона: приняли, а комната так и не открылась — звонок кончается и из комнаты выходят. */
+    @Test
+    fun приняли_а_в_комнату_не_вошли_звонок_кончается_с_выходом() = runTest {
+        val calls = SlowCalls()
+        val engine = FakeEngine()
+        val host = host(calls = calls, engine = engine)
+
+        host.ringGroup("г1", "группа", "Планёрка", fromId = "u-1", video = false)
+        advanceTimeBy(1_000)
+        host.accept()
+        calls.doors.single().complete(door("г1"))
+        advanceTimeBy(46_000)
+
+        assertEquals(CallStage.Ended, host.state.stage, "«соединение» висит вечно")
+        assertEquals(1, engine.left, "окно закончено, а из комнаты не вышли — микрофон живой")
+    }
+
+    /** Вышли из группового, и нас позвали в него снова: «Принять» обязано сработать второй раз. */
+    @Test
+    fun позвали_в_тот_же_групповой_снова_принять_работает() = runTest {
+        val calls = SlowCalls()
+        val host = host(calls = calls, engine = FakeEngine())
+
+        host.ringGroup("г1", "группа", "Планёрка", fromId = "u-1", video = false)
+        host.accept()
+        calls.doors.single().complete(door("г1"))
+        host.hangUp()
+        host.close()
+
+        host.ringGroup("г1", "группа", "Планёрка", fromId = "u-1", video = false)
+        host.accept()
+        assertEquals(2, calls.doors.size, "второе «Принять» пропущено как повторное нажатие")
+    }
+
     // ── ПОЛОЖИЛИ РАНЬШЕ, ЧЕМ ОТВЕТИЛ СЕРВЕР (2027-01-01) ────────────────────────
 
     /** Сигналинг, который отвечает, когда скажут: сеть медленная, человек быстрый. */
@@ -837,7 +914,13 @@ class CallHostTest {
         /** Как включали и выключали камеру. */
         val camera = mutableListOf<Boolean>()
         override suspend fun connect(door: CallDoor, publish: PublishPreset?) = onConnect()
-        override suspend fun disconnect() = Unit
+
+        /** Сколько раз вышли из комнаты. */
+        var left = 0
+        override suspend fun disconnect() {
+            left++
+        }
+
         override suspend fun setMicrophone(on: Boolean) = Unit
         override suspend fun setCamera(on: Boolean) {
             camera += on
