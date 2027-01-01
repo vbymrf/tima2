@@ -36,6 +36,9 @@ class StoreRegistry<T : Any>(
     /** Сколько экранов держат store [key]; 0 — простаивает или его нет. */
     fun refs(key: String): Int = entries[key]?.refs ?: 0
 
+    /** Живой store переписки, если он есть, — без счёта ссылок: сказать ему о том, что записано мимо него. */
+    fun alive(key: String): T? = entries[key]?.store?.takeUnless(isStopped)
+
     /** Взять store переписки: живой — тот же, нет — заводится [create]. */
     fun acquire(key: String, create: () -> T): T {
         val found = entries[key]

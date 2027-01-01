@@ -102,6 +102,25 @@ class EditorInChatStoreTest {
         assertEquals("**в** редактор", (s.openEditor()!!.items.single() as ComposedItem.Text).source)
     }
 
+    /** Живьём 331 (2027-01-01): карточка-приглашение и любой черновик личной переписки пропадали после перезапуска. */
+    @Test
+    fun черновик_с_диска_не_затирается_тем_что_догрузилось_позже() = runTest {
+        saved["chat-1"] = "Приглашение: Двор"
+        val s = ChatStore(
+            io = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+            chatId = "chat-1",
+            observe = ObserveChat(ChatFeed { _, _ -> stream }),
+            send = SendMessage(queue, codec, DedupKeys { "d-${sent.size}" }),
+            scope = backgroundScope,
+            drafts = drafts,
+            lostKeys = { kotlinx.coroutines.delay(50); setOf(9L) },
+        )
+        testScheduler.advanceTimeBy(200)
+        runCurrent()
+        assertEquals("Приглашение: Двор", s.state.value.draft)
+        assertEquals(setOf(9L), s.state.value.lostKeys)
+    }
+
     @Test
     fun набранное_переезжает_в_редактор_и_возвращается_чипом() = runTest {
         val s = store(backgroundScope)

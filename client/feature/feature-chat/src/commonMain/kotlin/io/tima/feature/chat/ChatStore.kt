@@ -387,14 +387,23 @@ class ChatStore(
             }
         }
         // Потерянное помечается сразу, а не после первой просьбы: «запросить» у него быть не должно.
-        lostKeys?.let { load -> scope.launch { _state.value = _state.value.copy(lostKeys = load()) } }
+        // Сначала дождаться, потом брать снимок: `copy(x = ждущая())` берёт его до ожидания и пишет поверх всего, что
+        // пришло за это время, — так после перезапуска пропадал черновик (живьём 331, 2027-01-01).
+        lostKeys?.let { load ->
+            scope.launch {
+                val lost = load()
+                _state.value = _state.value.copy(lostKeys = lost)
+            }
+        }
         peopleChanges?.onEach { who ->
             if (who !in _state.value.names) return@onEach
             names?.let { directory ->
-                _state.value = _state.value.copy(names = _state.value.names + (who to directory.person(who)))
+                val person = directory.person(who)
+                _state.value = _state.value.copy(names = _state.value.names + (who to person))
             }
             faces?.let { album ->
-                _state.value = _state.value.copy(faces = _state.value.faces + (who to album.face(who)?.let(::decodeImage)))
+                val face = album.face(who)?.let(::decodeImage)
+                _state.value = _state.value.copy(faces = _state.value.faces + (who to face))
             }
         }?.launchIn(watching)
         // Список приходит потоком: обновление от самой базы, а не по нажатию. Значит
@@ -447,7 +456,10 @@ class ChatStore(
                 ) {
                     autoAsked = true
                     scope.launch {
-                        lostKeys?.let { _state.value = _state.value.copy(lostKeys = it()) }
+                        lostKeys?.let { load ->
+                            val lost = load()
+                            _state.value = _state.value.copy(lostKeys = lost)
+                        }
                         // В личной — только если есть что вернуть: потерянное просить незачем.
                         val worth = requestKeys != null || keys.askable().isNotEmpty()
                         if (worth && autoAskAllowed?.invoke() == true && !_state.value.expectKey) {

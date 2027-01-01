@@ -54,7 +54,8 @@ internal fun ShowcaseWindow(
 ) {
     var state by remember(of) { mutableStateOf(ShowcaseState()) }
     var reload by remember(of) { mutableIntStateOf(0) }
-    LaunchedEffect(of, reload) {
+    // Вступил — записи заново: до этого закрытый канал их не отдавал.
+    LaunchedEffect(of, reload, member) {
         val page = runCatching { source.page(of) }.getOrNull()
         state = ShowcaseState(loading = false, page = page, failed = page == null)
         if (page == null) {

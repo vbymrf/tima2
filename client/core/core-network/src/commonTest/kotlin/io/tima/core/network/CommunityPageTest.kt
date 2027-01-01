@@ -38,6 +38,14 @@ class CommunityPageTest {
     }
 
     @Test
+    fun закрытый_канал_не_подписчику_пуст_а_не_без_связи() = runTest {
+        fun showcase(status: HttpStatusCode) = ShowcaseOverHttp(route, HttpClient(MockEngine { respond("{}", status) }) { timaDefaults() }) { "t" }
+        val of = ShowcaseOf("channel", "к1")
+        assertEquals(0, showcase(HttpStatusCode.Forbidden).page(of)?.open?.size)
+        assertEquals(null, showcase(HttpStatusCode.InternalServerError).page(of))
+    }
+
+    @Test
     fun страница_знает_что_группа_личная_и_тому_кого_в_ней_нет() = runTest {
         val invites = InvitesOverHttp(route, client, token = { "t" })
         assertEquals(EntityFacts("о доме", personal = true), invites.facts(EntityKind.Group, "г1"))

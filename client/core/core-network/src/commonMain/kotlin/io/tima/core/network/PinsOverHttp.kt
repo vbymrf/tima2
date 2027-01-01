@@ -149,6 +149,8 @@ class ShowcaseOverHttp(
         } catch (e: Throwable) {
             return null
         }
+        // Закрытый канал тому, кто не подписан (из папки сообщества, ADR-0054): ему записей нет — и это не «нет связи».
+        if (response.status == HttpStatusCode.Forbidden) return Raw(0L, emptyList(), emptyList())
         if (response.status != HttpStatusCode.OK) return null
         val body = response.jsonBody() ?: return null
         val superId = body.long("super") ?: 0L

@@ -157,12 +157,10 @@ internal suspend fun AppCore.inviteByCard(
     if (step is InviteStep.Sent) {
         val card = peopleCards[userId]
         val chatId = bookDesk.openPersonalChat(userId, card?.name, card?.phone, "invite")
-        runCatching {
-            environment.drafts.save(
-                chatId,
-                sociumDesk.wordsNowSocium.inviteCard(title ?: step.invite.title) + "\n" + EntityInvites.inviteLink(step.invite.inviteId),
-            )
-        }
+        val text = sociumDesk.wordsNowSocium.inviteCard(title ?: step.invite.title) + "\n" + EntityInvites.inviteLink(step.invite.inviteId)
+        LoggedDrafts(environment.drafts).save(chatId, text)
+        // Переписку смотрели только что — её store жив и черновик с диска второй раз не прочтёт.
+        io.tima.feature.chat.ChatStores.registry.alive("${session.userId}/$chatId")?.draftChanged(text)
         where = Where.Chat(chatId, card?.name)
     }
     return step

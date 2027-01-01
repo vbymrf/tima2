@@ -118,6 +118,23 @@ func TestПапкаУТогоКтоЕстьВнутри(t *testing.T) {
 	if code != 200 || len(items) != 3 || !items[w.private].Personal || items[w.private].Mine || items[w.secretGroup].ID != "" || items[w.secretChannel].ID != "" {
 		t.Fatalf("папка глазами постороннего: %d %+v", code, items)
 	}
+	// Закрытый канал так и назван: «публичным» он звался у всех, кто не подписан (живая проверка 331).
+	if items[w.channel].Personal {
+		t.Fatal("открытый канал назван закрытым")
+	}
+	var closed struct {
+		ChannelID string `json:"channel_id"`
+	}
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/channels", map[string]any{"title": "Закрытый", "is_public": false}, &closed); code != 201 {
+		t.Fatalf("закрытый канал: %d", code)
+	}
+	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/communities/"+w.community+"/items",
+		map[string]any{"kind": "channel", "id": closed.ChannelID}, nil); code != 201 {
+		t.Fatalf("внести закрытый канал: %d", code)
+	}
+	if _, items := folderOf(t, ts, stranger, w.community); !items[closed.ChannelID].Personal {
+		t.Fatal("закрытый канал назван публичным")
+	}
 	if code := postAuthed(t, ts, stranger.token, "POST", "/api/v1/groups/"+w.private+"/join-requests", nil, nil); code != 201 {
 		t.Fatalf("«Попроситься» в личную из папки: %d", code)
 	}

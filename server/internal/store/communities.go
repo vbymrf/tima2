@@ -174,7 +174,7 @@ func (s *Store) CommunityItems(ctx context.Context, communityID, viewerID string
 			         WHERE pm.target_type = 'group' AND pm.target_id = g.group_id AND pm.left_at IS NULL) AS members
 			  FROM groups g WHERE g.community_id = $1 AND g.deleted_at IS NULL
 			UNION ALL
-			SELECT 'channel', c.channel_id::text, c.title, FALSE, c.hidden, c.community_pos,
+			SELECT 'channel', c.channel_id::text, c.title, NOT c.is_public, c.hidden, c.community_pos,
 			       `+insideOf(channelReach("c.channel_id"), "$2::uuid")+`,
 			       (SELECT count(*) FROM channel_subscriptions ps WHERE ps.channel_id = c.channel_id)
 			  FROM channels c WHERE c.community_id = $1 AND c.deleted_at IS NULL

@@ -186,7 +186,10 @@ internal class ChatKeys(
     /** Признак «запрос в пути» ставит вызывающий — до запуска, чтобы второе нажатие его видело. */
     suspend fun askKeysNow(words: List<String>?, quiet: Boolean) {
         val outcome = requestKeys?.request(chatId, words) ?: askChatKeys?.invoke(words, askable()) ?: return
-        lostKeys?.let { _state.value = _state.value.copy(lostKeys = it()) }
+        lostKeys?.let { load ->
+            val lost = load()
+            _state.value = _state.value.copy(lostKeys = lost)
+        }
         val needs = outcome == RequestKeysStep.NeedsSecretPhrase
         _state.value = _state.value.copy(
             // Отказ по подписи — в открытом окне сразу поле фразы (КК4): «Открыть» подпишет просьбу ею же.
