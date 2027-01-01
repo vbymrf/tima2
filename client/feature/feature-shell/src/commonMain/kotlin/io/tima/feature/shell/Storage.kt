@@ -2,6 +2,8 @@ package io.tima.feature.shell
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -180,7 +182,7 @@ fun StorageScreen(
         right = { Secondary(calls.rows(callLogRows)) },
     )
     Caption(words.keep, fontSize = TimaType.sz5, weight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+    Choices {
         KeepUnit.entries.forEach { unit ->
             Button(
                 label = if (unit == KeepUnit.Weeks) words.weeks else words.months,
@@ -207,7 +209,7 @@ fun StorageScreen(
         )
     }
     Caption(words.butNoMore, fontSize = TimaType.sz5, weight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+    Choices {
         CALL_LOG_ROWS.forEach { rows ->
             Button(
                 label = calls.rows(rows),
@@ -228,7 +230,7 @@ fun StorageScreen(
     )
 
     Caption(words.keep, fontSize = TimaType.sz5, weight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+    Choices {
         KeepUnit.entries.forEach { unit ->
             Button(
                 label = if (unit == KeepUnit.Weeks) words.weeks else words.months,
@@ -257,7 +259,7 @@ fun StorageScreen(
     Tertiary(words.olderThan(limits.keep.words(words)))
 
     Caption(words.butNoMore, fontSize = TimaType.sz5, weight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+    Choices {
         SIZES.forEach { size ->
             Button(
                 label = words.megabytes(size),
@@ -276,6 +278,17 @@ fun StorageScreen(
     )
 }
 
+/**
+ * Ряд вариантов: что не поместилось — встаёт на следующую строку. Обычный `Row` отдавал последней кнопке остаток
+ * ширины, и на узком realme «5120 МБ» вставало столбиком (замечено 2026-12-31).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Choices(content: @Composable () -> Unit) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+    verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2),
+) { content() }
+
 /** Раздел папки медиа: занимает, держать (недели, месяцы, «Всегда»), не больше, очистить. */
 @Composable
 private fun MediaKindSection(
@@ -289,7 +302,7 @@ private fun MediaKindSection(
 ) {
     title?.let { Caption(it, fontSize = TimaType.sz5, weight = FontWeight.Bold) }
     ListLine(middle = { Name(words.occupies) }, right = { Secondary(megabytes(m.occupied, words)) })
-    Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+    Choices {
         KeepUnit.entries.forEach { unit ->
             Button(
                 label = if (unit == KeepUnit.Weeks) words.weeks else words.months,
@@ -311,7 +324,7 @@ private fun MediaKindSection(
         }
     }
     Caption(words.butNoMore, fontSize = TimaType.sz5, weight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+    Choices {
         MEDIA_SIZES.forEach { size ->
             Button(
                 label = words.megabytes(size),
