@@ -472,8 +472,11 @@ internal fun AppCore.SocialWindowRoute(
     // Тот же журнал уведомлений, что у строк (ЖУ2), — не `unread` базы.
     val freshInCatalog: (String) -> Int = { key ->
         val id = if (key == COMMON_SECTION) "" else key
-        val everyone = key.isEmpty() || key == ALL_SECTION
-        chatsDesk.listState.groups.count { chatsDesk.noticeCounts.chat(it.chatId, null) > 0 && (everyone || it.sectionId == id) }
+        catalogNews(
+            sociumDesk.socialState, chatsDesk.noticeCounts,
+            sectionOf = { row -> if (row.startsWith("group:")) sectionOfGroup(row.removePrefix("group:")) else sociumDesk.entitySections[row].orEmpty() },
+            section = id.takeIf { key.isNotEmpty() && key != ALL_SECTION },
+        )
     }
     val catalogTabs = sectionTabs(catalogDesk.communityShelves, catalogDesk.communityCommon, Tima.words.book)
     // Поиск сущностей (ПЛАН-(СЦ) §1.22; заказчик 2026-12-09: «П1 а, П2 а, П3 а, П4 а»): кнопка поиска шапки —

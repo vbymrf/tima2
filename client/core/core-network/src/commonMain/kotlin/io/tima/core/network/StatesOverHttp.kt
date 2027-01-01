@@ -56,9 +56,10 @@ class StatesOverHttp(
     private val client: HttpClient,
     private val token: () -> String,
 ) {
-    suspend fun page(after: Long): StatesPage? = try {
+    /** [connected] — канал связи только что поднялся: к строкам ленты — все мои каналы с числом нового (ПЛАН-(ДС) §5). */
+    suspend fun page(after: Long, connected: Boolean = false): StatesPage? = try {
         // `preview=0` — текст последнего не нужен (ПЛАН-(ВС) 9): строка Социума его не показывает, пока не войдёшь.
-        val response = client.get(route.api("/api/v1/users/me/states?after=$after&preview=0")) {
+        val response = client.get(route.api("/api/v1/users/me/states?after=$after&preview=0${if (connected) "&channels=1" else ""}")) {
             header("Authorization", "Bearer ${token()}")
         }
         if (response.status != HttpStatusCode.OK) {
@@ -103,17 +104,37 @@ class StatesOverHttp(
     suspend fun notify(kind: String, entityId: String, off: Boolean): Boolean =
         putJson("/api/v1/users/me/notify", """{"kind":"$kind","entity_id":"$entityId","off":$off}""")
 
-    /** Устройство умеет «зашли, забрали»: открытые группы — вершиной, а не телом (ОУ4). */
-    suspend fun declareTops(): Boolean = putJson("/api/v1/devices/me/delivery", """{"mode":"tops"}""")
+    /**
+     * Что умеет устройство: новое в группах — номером, а не телом (ОУ4), новое в каналах — сигналом самого канала
+     * (ПЛАН-(ДС) §5). Сервер постарше второго не знает и отказывает — заявляем первое. Возвращает принятое; `null` —
+     * не дошло.
+     */
+    suspend fun declareDelivery(): String? {
+        for (mode in listOf(DELIVERY_CHANNELS, DELIVERY_TOPS)) {
+            when (putStatus("/api/v1/devices/me/delivery", """{"mode":"$mode"}""")) {
+                HttpStatusCode.NoContent -> return mode
+                HttpStatusCode.BadRequest -> continue
+                else -> return null
+            }
+        }
+        return null
+    }
 
-    private suspend fun putJson(path: String, body: String): Boolean = try {
+    private suspend fun putJson(path: String, body: String): Boolean = putStatus(path, body) == HttpStatusCode.NoContent
+
+    private suspend fun putStatus(path: String, body: String): HttpStatusCode? = try {
         client.put(route.api(path)) {
             header("Authorization", "Bearer ${token()}")
             contentType(ContentType.Application.Json)
             setBody(body)
-        }.status == HttpStatusCode.NoContent
+        }.status
     } catch (e: Throwable) {
-        false
+        null
+    }
+
+    companion object {
+        const val DELIVERY_TOPS = "tops"
+        const val DELIVERY_CHANNELS = "channels"
     }
 
     /** Прочитал сообщения собеседника, написанные до [upToMs]. `true` — сервер принял. */

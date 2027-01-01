@@ -93,14 +93,11 @@ internal fun AppCore.CommunityRoute(
     }
     Box(Modifier.fillMaxSize()) {
     // Закрепление «Звуковые чаты» (2026-12-10): чаты сообщества — при входе, при входе и выходе из чата и
-    // раз в 10 с; прежний список грузился раз при открытии, и вышедший оставался «внутри» (беда 2026-12-10).
+    // раз в 10 с, пока приложение на экране; прежний список грузился раз при открытии, и вышедший оставался «внутри» (беда 2026-12-10).
     var folderRooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>?>(null) }
     if (voiceDesk.voice != null) {
         LaunchedEffect(current, voiceDesk.voiceState?.inside, voiceDesk.voiceState?.chat?.roomId) {
-            while (true) {
-                network.voiceChats.list(current.communityId)?.let { folderRooms = it }
-                kotlinx.coroutines.delay(10_000)
-            }
+            whileShown(10_000) { network.voiceChats.list(current.communityId)?.let { folderRooms = it } }
         }
     }
     val myRoomHere = voiceDesk.voiceState?.takeIf { it.inside }?.chat?.takeIf { it.communityId == current.communityId }

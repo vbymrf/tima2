@@ -110,15 +110,19 @@ class FriendsFeedStore(
         }
     }
 
-    /** Число новых — без самих записей: на вкладке «Друзья» (11а). */
-    fun pollCount() {
+    /**
+     * Число новых — без самих записей: на вкладке «Друзья» (11а). Тем же ответом приходит число новых подписчиков своей
+     * Стены — [onFollowers] (ПЛАН-(ДС) §6: один запрос вместо двух).
+     */
+    fun pollCount(onFollowers: (Int) -> Unit = {}) {
         val w = walls ?: return
         scope.launch {
             if (seen < 0) seen = runCatching { seenLoad() }.getOrDefault(0L)
             val newest = maxOf(seen, _state.value.entries.maxOfOrNull { it.postId } ?: 0L)
-            val fresh = w.friendsNewCount(newest) ?: return@launch
+            val fresh = w.news(newest) ?: return@launch
             val local = _state.value.entries.count { it.postId > seen }
-            _state.update { it.copy(newCount = local + fresh) }
+            _state.update { it.copy(newCount = local + fresh.friends) }
+            fresh.followers?.let(onFollowers)
         }
     }
 

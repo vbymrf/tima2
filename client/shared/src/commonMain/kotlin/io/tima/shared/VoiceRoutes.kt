@@ -93,15 +93,14 @@ internal fun AppCore.VoiceRoute(current: Where.Voice, sociumDesk: SociumDesk, vo
 /** Подокно `Where.VoiceRooms` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
 internal fun AppCore.VoiceRoomsRoute(current: Where.VoiceRooms, voiceDesk: VoiceDesk) {
-    // Список звуковых чатов (2026-12-10, 3а): при входе, при входе и выходе из чата и раз в 5 с.
+    // Список звуковых чатов (2026-12-10, 3а): при входе, при входе и выходе из чата и раз в 5 с, пока приложение на экране.
     var rooms by remember(current) { mutableStateOf<List<io.tima.core.network.VoiceChatInfo>?>(null) }
     var loaded by remember(current) { mutableStateOf(false) }
     LaunchedEffect(current, voiceDesk.voiceState?.inside, voiceDesk.voiceState?.chat?.roomId) {
-        while (true) {
+        whileShown(5_000) {
             val got = network.voiceChats.list(current.communityId)
             if (got != null || !loaded) rooms = got
             loaded = true
-            kotlinx.coroutines.delay(5_000)
         }
     }
     val mine = voiceDesk.voiceState?.takeIf { it.inside }?.chat?.roomId

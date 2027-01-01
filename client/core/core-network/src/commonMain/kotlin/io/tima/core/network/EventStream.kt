@@ -114,6 +114,8 @@ class EventStream(
          * По умолчанию ничего: канал обязан работать и там, где состояний нет (проверки).
          */
         onStateTop: suspend (Long) -> Unit = {},
+        /** Новое в канале — кадр `channel.poke` (ПЛАН-(ДС) §5): в нём уже всё, за чем раньше ходили в ленту. */
+        onChannelNews: suspend (EventStreamProtocol.Decision.ChannelPoke) -> Unit = {},
         /**
          * Кадры, которые приложение шлёт само: «печатает», «в сети», «смотрю переписку».
          * Пишутся, пока соединение живо; не дошедшие — пропадают, и это правильно: устаревшее
@@ -379,6 +381,8 @@ class EventStream(
                             onCallsTop(decision.cts)?.let { send(Frame.Text(protocol.callAckFrame(it))) }
 
                         is EventStreamProtocol.Decision.StatePoke -> onStateTop(decision.rev)
+
+                        is EventStreamProtocol.Decision.ChannelPoke -> onChannelNews(decision)
                     }
                 }
                 writer?.cancel()

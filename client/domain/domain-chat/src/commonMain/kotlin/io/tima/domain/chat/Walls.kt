@@ -39,12 +39,15 @@ interface Walls {
      */
     suspend fun friendsFeed(before: Long = 0, after: Long = 0, limit: Int = 50): WallStep<List<PageEntry>>
 
-    /** Сколько записей в ленте друзей новее [after]; `null` — не узнали. */
-    suspend fun friendsNewCount(after: Long): Int?
+    /** Сколько нового: записей в ленте друзей новее [after] и подписчиков своей Стены; `null` — не узнали. */
+    suspend fun news(after: Long): WallNews?
 
     /** «Рассказать на Стене» о группе, которую сам создал (`created`) или куда вступил (`joined`) — ОЛ15. */
     suspend fun announce(groupId: String, kind: String): Boolean
 }
+
+/** Числа «Друзей» и «Страницы» одним ответом (ПЛАН-(ДС) §6). [followers] — `null`: сервер о них промолчал. */
+data class WallNews(val friends: Int, val followers: Int? = null)
 
 /** Лист Стены. */
 data class WallSettings(

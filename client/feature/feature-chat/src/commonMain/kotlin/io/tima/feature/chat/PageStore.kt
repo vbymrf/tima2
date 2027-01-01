@@ -394,6 +394,12 @@ class PageStore(
         }
     }
 
+    /** Новых подписчиков Стены — из ответа, который раз в минуту считает новое в «Друзьях». */
+    fun followersNew(count: Int) {
+        val wall = _state.value.wall ?: io.tima.domain.chat.WallSettings()
+        if (wall.followersNew != count) _state.value = _state.value.copy(wall = wall.copy(followersNew = count))
+    }
+
     /** «Показывать»: никому, друзьям, друзьям и подписчикам. */
     fun showTo(choice: Int) = updateWall(showTo = choice)
 

@@ -131,6 +131,12 @@ class EventStreamProtocol {
          */
         data class StatePoke(val rev: Long) : Decision
 
+        /**
+         * «В канале новое до №[topId]» (ПЛАН-(ДС) §5): [count] записей, обычно одна. Один сигнал сервера на всех
+         * подписчиков, и спрашивать следом нечего. Пропущенное — ответом ленты состояний при подключении.
+         */
+        data class ChannelPoke(val channelId: String, val topId: Long, val atMs: Long, val count: Int) : Decision
+
         /** Сервер сообщил о своей беде. Не наша: повторить позже. */
         data class ServerTrouble(val code: String) : Decision
 
@@ -631,6 +637,20 @@ class EventStreamProtocol {
             "state.poke" -> json["rev"]?.jsonPrimitive?.longOrNull
                 ?.let { Decision.StatePoke(it) }
                 ?: Decision.Skip("state.poke без rev", null)
+
+            "channel.poke" -> {
+                val channelId = json.string("channel_id")
+                val topId = json["top_id"]?.jsonPrimitive?.longOrNull
+                if (channelId == null || topId == null) {
+                    Decision.Skip("channel.poke без channel_id и top_id", null)
+                } else {
+                    Decision.ChannelPoke(
+                        channelId, topId,
+                        atMs = json["at_ms"]?.jsonPrimitive?.longOrNull ?: 0,
+                        count = json["count"]?.jsonPrimitive?.intOrNull ?: 1,
+                    )
+                }
+            }
 
             "call.poke" -> json["cts"]?.jsonPrimitive?.longOrNull
                 ?.let { Decision.CallsPoke(it) }

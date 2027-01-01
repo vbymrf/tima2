@@ -625,6 +625,7 @@ class Receiver(
                 onCall = { decision -> aboutCall(decision) },
                 onCallsTop = { top -> callsTop(top) },
                 onStateTop = { top -> liveStates?.top(top) },
+                onChannelNews = { news -> liveStates?.channelNews(news.channelId, news.topId, news.atMs, news.count) },
                 outgoing = liveStates?.frames,
                 onHeard = {
                     heard++

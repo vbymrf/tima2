@@ -11,6 +11,7 @@ import io.tima.domain.chat.MessageBodyCodec
 import io.tima.domain.chat.PageEntry
 import io.tima.domain.chat.WallFollower
 import io.tima.domain.chat.WallFriend
+import io.tima.domain.chat.WallNews
 import io.tima.domain.chat.WallSettings
 import io.tima.domain.chat.WallStep
 import io.tima.domain.chat.Walls
@@ -145,11 +146,12 @@ class WallsOverHttp(
         return r?.status == HttpStatusCode.NoContent
     }
 
-    override suspend fun friendsNewCount(after: Long): Int? {
+    override suspend fun news(after: Long): WallNews? {
         val (r, _) = call {
             client.get(route.api("/api/v1/users/me/feed/friends?count=1&after=$after")) { header("Authorization", "Bearer ${token()}") }
         }
         if (r?.status != HttpStatusCode.OK) return null
-        return r.jsonBody()?.int("count")
+        val body = r.jsonBody() ?: return null
+        return WallNews(friends = body.int("count") ?: return null, followers = body.int("followers_new"))
     }
 }

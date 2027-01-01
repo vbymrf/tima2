@@ -192,16 +192,16 @@ internal fun WallDesk.ShelfJobs() {
 
 /**
  * Опрос раз в минуту: число новых в «Друзьях» — на вкладке, новых подписчиков своей Стены (Р13) — на окне
- * «Страница».
+ * «Страница». Одним запросом и только пока приложение на экране (ПЛАН-(ДС) §6): вернулись — сразу.
  */
 @Composable
 internal fun WallDesk.FeedJobs() {
     val feed = friendsFeed
+    // Лист Стены — один раз: «Показывать», «Обсуждение записей» меняются здесь же.
+    LaunchedEffect(feed) { page.refreshWall() }
     LaunchedEffect(feed) {
-        while (true) {
-            feed.pollCount()
-            page.refreshWall()
-            kotlinx.coroutines.delay(60_000)
-        }
+        whileShown(FEED_EVERY_MS) { feed.pollCount(page::followersNew) }
     }
 }
+
+private const val FEED_EVERY_MS = 60_000L

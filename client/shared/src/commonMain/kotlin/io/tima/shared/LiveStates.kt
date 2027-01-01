@@ -27,7 +27,8 @@ import kotlinx.coroutines.sync.withLock
  *
  * ── ЧТО ПРИХОДИТ ────────────────────────────────────────────────────────────
  *
- * Сервер даёт сигнал `state.poke {rev}`; здесь забирается лента после своего номера, и каждая
+ * Новое в канале — кадром `channel.poke`, в нём уже номер и число ([channelNews]). Об остальном
+ * сервер даёт сигнал `state.poke {rev}`; здесь забирается лента после своего номера, и каждая
  * строка заменяет прежнюю правду: отметки переписки (хранятся — переживают перезапуск),
  * «печатает» и «в сети» (живут в памяти: через минуту они ложь).
  *
@@ -198,13 +199,17 @@ class LiveStates(
         if (signal < 0) {
             if (visible) frames.trySend(protocol.presenceFrame(true))
             watched?.let { frames.trySend(protocol.watchFrame(it, true)) }
-            // «Зашли, забрали» умеем — серверу один раз за процесс (ОУ4); не дошло — повторим на
+            // Что умеет устройство — серверу один раз за процесс (ОУ4, ПЛАН-(ДС) §5); не дошло — повторим на
             // следующем подъёме канала.
-            if (!declared) declared = api.declareTops()
+            if (!declared) {
+                val mode = api.declareDelivery()
+                declared = mode != null
+                if (mode != null) Journal.note(LogCode.STATES, "способ доставки", "принят" to mode)
+            }
         }
         lock.withLock {
             if (signal in 0..rev) return
-            val page = api.page(maxOf(rev, 0)) ?: return
+            val page = api.page(maxOf(rev, 0), connected = signal < 0) ?: return
             val shift = if (page.nowMs > 0) now() - page.nowMs else 0
             val again = rev <= 0
             for (row in page.rows) apply(row, shift)
@@ -213,6 +218,21 @@ class LiveStates(
                 runCatching { settings.put(REV, rev.toString()) }
             }
             if (again) runCatching { settings.put(TOPS_AGAIN, "1") }
+        }
+    }
+
+    /**
+     * «В канале новое до №…» (ПЛАН-(ДС) §5): число прибавляется здесь, в ленту за ним не ходим. Записи, уже посчитанные
+     * при подключении, второй раз не считаются — их номер не больше известного.
+     */
+    suspend fun channelNews(channelId: String, topId: Long, atMs: Long, count: Int) {
+        loadJob.join()
+        lock.withLock {
+            val key = CHANNEL + channelId
+            val was = _tops.value[key]
+            if (topId <= (was?.topId ?: 0)) return
+            store(key, Top(topId, minOf((was?.unread ?: 0) + maxOf(count, 1), UNREAD_MOST), atMs, was?.preview.orEmpty()))
+            if (key !in _muted.value) onTopRaised?.invoke("channel", channelId, topId)
         }
     }
 
@@ -369,6 +389,9 @@ class LiveStates(
         const val RECEIPT = "states.receipt."
         const val TOP = "states.top."
         const val CHANNEL = "channel:"
+
+        /** Непрочитанного сервер считает не больше — и сигналом не насчитаем больше. */
+        const val UNREAD_MOST = 100
 
         /** Лента с начала уже перечитана — см. загрузку сохранённого. */
         const val TOPS_AGAIN = "states.tops.again"

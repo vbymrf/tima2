@@ -194,6 +194,7 @@ class ReceiveHarness(private val inbox: Inbox) {
             // Лента звонков харнессу не нужна: он проверяет доставку сообщений.
             is EventStreamProtocol.Decision.CallsPoke,
             is EventStreamProtocol.Decision.StatePoke,
+            is EventStreamProtocol.Decision.ChannelPoke,
             -> Unit
         }
     }

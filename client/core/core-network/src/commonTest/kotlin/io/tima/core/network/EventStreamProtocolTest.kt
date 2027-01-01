@@ -117,6 +117,16 @@ class EventStreamProtocolTest {
     fun лента_состояний_и_свои_кадры() {
         // ПЛАН-(ОП): сигнал ленты состояний — без номера события и без подтверждения.
         assertEquals(EventStreamProtocol.Decision.StatePoke(9), protocol.decide("""{"event":"state.poke","rev":9}"""))
+        // ПЛАН-(ДС) §5: новое в канале — кадром, в котором уже всё; `count` могло и не прийти.
+        assertEquals(
+            EventStreamProtocol.Decision.ChannelPoke("к", 12, 7, 3),
+            protocol.decide("""{"event":"channel.poke","channel_id":"к","top_id":12,"at_ms":7,"count":3}"""),
+        )
+        assertEquals(
+            EventStreamProtocol.Decision.ChannelPoke("к", 12, 0, 1),
+            protocol.decide("""{"event":"channel.poke","channel_id":"к","top_id":12}"""),
+        )
+        assertTrue(protocol.decide("""{"event":"channel.poke","top_id":12}""") is EventStreamProtocol.Decision.Skip)
         assertEquals("""{"event":"typing","chat_id":"c","to":"u","on":true}""", protocol.typingFrame("c", "u", true))
         assertEquals("""{"event":"presence","on":false}""", protocol.presenceFrame(false))
         assertEquals("""{"event":"unwatch","user_id":"u"}""", protocol.watchFrame("u", false))

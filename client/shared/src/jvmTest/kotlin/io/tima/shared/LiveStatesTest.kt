@@ -3,6 +3,7 @@ package io.tima.shared
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
@@ -129,6 +130,67 @@ class LiveStatesTest {
         live.top(3)
         assertEquals(listOf("channel:канал"), raised, "вторая запись Стены уведомила")
         assertEquals(1, asked, "список каналов спрашивается на каждую запись Стены")
+    }
+
+    /**
+     * ПЛАН-(ДС) §5: новое в канале приходит кадром самого канала — прибавляется здесь, в сеть за ним не ходим. Посчитанное
+     * при подключении второй раз не считается, отключённый канал число копит молча.
+     */
+    @Test
+    fun новое_в_канале_прибавляется_без_похода_в_сеть() = runTest {
+        val settings = Memory()
+        settings.put("states.top.channel:к1", "10:2:5:")
+        settings.put("states.muted.channel:к2", "1")
+        val raised = mutableListOf<Triple<String, String, Long>>()
+        var asked = 0
+        val live = LiveStates(
+            api = api { asked++; """{"rev":1,"states":[]}""" },
+            settings = settings,
+            scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+        )
+        live.onTopRaised = { kind, id, top -> raised += Triple(kind, id, top) }
+        live.channelNews("к1", topId = 10, atMs = 5, count = 1)
+        assertEquals(2, live.tops.value["channel:к1"]?.unread, "посчитанное при подключении посчитано дважды")
+        live.channelNews("к1", topId = 13, atMs = 9, count = 3)
+        assertEquals(LiveStates.Top(13, 5, 9), live.tops.value["channel:к1"])
+        live.channelNews("к1", topId = 400, atMs = 10, count = 300)
+        assertEquals(100, live.tops.value["channel:к1"]?.unread, "больше, чем считает сервер")
+        live.channelNews("к2", topId = 1, atMs = 9, count = 1)
+        assertEquals(1, live.tops.value["channel:к2"]?.unread)
+        assertEquals(listOf(Triple("channel", "к1", 13L), Triple("channel", "к1", 400L)), raised)
+        assertEquals(0, asked, "за новым в канале сходили в сеть")
+    }
+
+    /** Подъём канала связи: способ доставки — один раз за процесс, страница — со всеми каналами; сигнал — без них. */
+    @Test
+    fun при_подключении_спрашивает_каналы_и_называет_способ_доставки() = runTest {
+        for (older in listOf(false, true)) {
+            val sent = mutableListOf<String>()
+            val client = HttpClient(MockEngine { request ->
+                if (request.method == HttpMethod.Put) {
+                    val mode = request.body.toByteArray().decodeToString()
+                    sent += mode
+                    // Сервер постарше способа `channels` не знает.
+                    respond("", if (older && "channels" in mode) HttpStatusCode.BadRequest else HttpStatusCode.NoContent)
+                } else {
+                    sent += request.url.encodedPathAndQuery.substringAfter("states")
+                    respond("""{"rev":4,"states":[]}""", HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
+                }
+            }) { timaDefaults() }
+            val live = LiveStates(
+                api = StatesOverHttp(route, client, token = { "t" }),
+                settings = Memory(),
+                scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            )
+            live.top(-1)
+            live.top(-1)
+            live.top(9)
+            val modes = listOf("""{"mode":"channels"}""") + if (older) listOf("""{"mode":"tops"}""") else emptyList()
+            assertEquals(
+                modes + listOf("?after=0&preview=0&channels=1", "?after=4&preview=0&channels=1", "?after=4&preview=0"),
+                sent, "сервер постарше: $older",
+            )
+        }
     }
 
     /** Уведомление, заведённое до починки: приходит список каналов — и оно снимается само, с верным «почему». */

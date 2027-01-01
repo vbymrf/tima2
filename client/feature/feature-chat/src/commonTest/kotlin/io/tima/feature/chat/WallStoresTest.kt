@@ -185,7 +185,7 @@ class WallStoresTest {
             val fit = page.filter { it.postId > after && (before == 0L || it.postId < before) }
             return io.tima.domain.chat.WallStep.Ok(if (after > 0) fit.sortedBy { it.postId }.take(limit) else fit.sortedByDescending { it.postId }.take(limit))
         }
-        override suspend fun friendsNewCount(after: Long): Int? = 0
+        override suspend fun news(after: Long) = io.tima.domain.chat.WallNews(friends = 0, followers = 0)
         override suspend fun announce(groupId: String, kind: String) = false
     }
 
