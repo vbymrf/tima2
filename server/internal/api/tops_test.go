@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 )
 
 // «Зашли, забрали» и уведомления по настройке на сервере (ПЛАН-(ОУ)).
@@ -222,6 +223,9 @@ func TestНепрочитанноеГруппыСоВступленияБезУ�
 	if code := jsonAuth(t, ts, "POST", "/api/v1/groups/"+g+"/members", owner.token, map[string]any{"user_id": late.userID}, nil); code != 201 && code != 200 {
 		t.Fatalf("участник: %d", code)
 	}
+	// Время приёма берёт программа, время вступления — база, а часы Go в Windows стоят до 15 мс: без паузы сообщение
+	// «после» получало время раньше вступления (7 раз из 60, замер 2027-01-01). На Linux такого шага нет.
+	time.Sleep(40 * time.Millisecond)
 	if code := jsonAuth(t, ts, "PUT", "/api/v1/devices/me/delivery", late.token, map[string]any{"mode": "tops"}, nil); code != 204 {
 		t.Fatalf("способ доставки: %d", code)
 	}
