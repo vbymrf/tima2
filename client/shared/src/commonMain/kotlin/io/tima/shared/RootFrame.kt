@@ -107,7 +107,7 @@ internal fun AppCore.Frame(
 ) {
     // Ширины полос, выставленные мышью (заказчик 2026-09-27), — в настройках устройства:
     // у другого ПК свой экран, синхронизировать тут нечего.
-    var stageStored by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var stageStored by remember { mutableStateOf(settingsAtStart) }
     LaunchedEffect(Unit) { environment.settings.all().collect { stageStored = it } }
 
     // Полоса звонка, увеличение и фильтры своего видео — ниже цепочки окон, как и раньше.
@@ -303,9 +303,9 @@ internal fun AppCore.Frame(
     // Ссылка снаружи (ПЛАН-(СЦ) §1.21): система отдала `https://tim-a.ru/e/<код>` — открываем, когда цепочки
     // восстановлены и замок снят, как нажатие уведомления.
     val linkTap by LinkTaps.pending.collectAsState()
-    LaunchedEffect(linkTap, navDesk.navRestored, locked) {
+    LaunchedEffect(linkTap, navDesk.startPlace.done, locked) {
         val url = linkTap ?: return@LaunchedEffect
-        if (!navDesk.navRestored || locked) return@LaunchedEffect
+        if (!navDesk.startPlace.done || locked) return@LaunchedEffect
         LinkTaps.pending.value = null
         Journal.note(LogCode.NAV, "ссылка снаружи")
         timaLink(url)

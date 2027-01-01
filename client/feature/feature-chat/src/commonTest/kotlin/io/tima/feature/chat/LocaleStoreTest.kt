@@ -41,6 +41,7 @@ class LocaleStoreTest {
     private class FakeSettings : Settings {
         val values = MutableStateFlow(mapOf<String, String>())
         override fun all(): Flow<Map<String, String>> = values
+        override fun now(): Map<String, String> = values.value
         override suspend fun put(name: String, value: String) {
             values.value = values.value + (name to value)
         }

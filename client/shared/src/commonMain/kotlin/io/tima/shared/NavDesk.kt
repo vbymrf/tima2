@@ -23,7 +23,6 @@ import io.tima.feature.shell.item
 import io.tima.feature.shell.label
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -36,41 +35,38 @@ import kotlinx.coroutines.launch
  */
 @Stable
 internal class NavDesk(val core: AppCore) : CoreNames by core {
+    // Начальные значения — из настроек, прочитанных до первого кадра: раскладка не перестраивается на глазах.
+    private val atStart = core.settingsAtStart
+
     // Вид главного окна (ПЛАН-(ВО)): панель перехода — показана, пока настройка не сказала «0» (Р2).
-    private val layoutNavWarm = Warm(environment.settings.all().map { it[MainLayoutKeys.NAV] != "0" }.distinctUntilChanged(), true)
+    private val layoutNavWarm =
+        Warm(environment.settings.all().map { it[MainLayoutKeys.NAV] != "0" }.distinctUntilChanged(), atStart[MainLayoutKeys.NAV] != "0")
     val layoutNav get() = layoutNavWarm.value
     // Раскладка главного окна (ПЛАН-(ВО) ВО4): где вкладки, разделы и панель перехода относительно списка.
-    private val layoutOrderWarm = Warm(environment.settings.all().map { io.tima.feature.shell.layoutOf(it[MainLayoutKeys.ORDER]) }.distinctUntilChanged(), io.tima.feature.shell.DEFAULT_LAYOUT)
+    private val layoutOrderWarm = Warm(environment.settings.all().map { io.tima.feature.shell.layoutOf(it[MainLayoutKeys.ORDER]) }.distinctUntilChanged(), io.tima.feature.shell.layoutOf(atStart[MainLayoutKeys.ORDER]))
     val layoutOrder get() = layoutOrderWarm.value
     // Настройка «Переходы» (ПЛАН-(МП) М5): куда ведёт вход в окно каждым способом.
     private val arriveStoredWarm = Warm(
         environment.settings.all().map { all -> all.filterKeys { it.startsWith(MainLayoutKeys.ARRIVE) } }.distinctUntilChanged(),
-        emptyMap(),
+        atStart.filterKeys { it.startsWith(MainLayoutKeys.ARRIVE) },
     )
     val arriveStored get() = arriveStoredWarm.value
-    // Цепочки переходов переживают перезапуск (ПЛАН-(МП) М6, М19): читаются один раз — после снятия замка, чтобы
-    // переписка не мелькнула до пин-кода (М13), и только если человек ещё никуда не перешёл (ссылка, уведомление).
-    // Пишутся при каждой смене, с выдержкой: уход в фон и выход из окна записи не теряют.
-    var navStored by mutableStateOf<String?>(null)
-    var navRestored by mutableStateOf(false)
-    // Подсказка к панели перехода (ВО8) показана? `null` — ещё не прочли настройки: не мигать подсказкой.
-    private val navTipSeenWarm = Warm(environment.settings.all().map { it[MainLayoutKeys.NAV_TIP] == "1" }.distinctUntilChanged(), null)
+    // Подсказка к панели перехода (ВО8) показана?
+    private val navTipSeenWarm =
+        Warm(environment.settings.all().map { it[MainLayoutKeys.NAV_TIP] == "1" }.distinctUntilChanged(), atStart[MainLayoutKeys.NAV_TIP] == "1")
     val navTipSeen get() = navTipSeenWarm.value
     // Буферы переходов (ПЛАН-(БП)): на устройстве, в настройках; читаются один раз — дальше живут здесь.
-    var jumpStored by mutableStateOf<Map<String, String>?>(null)
-    private val jumpBuffersMemo = Keyed<io.tima.feature.chat.JumpBuffers?>()
-    val jumpBuffers: io.tima.feature.chat.JumpBuffers?
-        get() = jumpBuffersMemo.get(jumpStored != null) {
-            jumpStored?.let { stored ->
-                io.tima.feature.chat.JumpBuffers(stored) { k, v -> scope.launch { runCatching { environment.settings.put(k, v) } } }
-            }
-        }
+    val jumpBuffers =
+        io.tima.feature.chat.JumpBuffers(atStart) { k, v -> scope.launch { runCatching { environment.settings.put(k, v) } } }
     /** Вкладка Социума — здесь, чтобы пережить подокно «Вид» (оно перестраивает окно). */
     // «Социум» открывается на «Каталоге» — он первый (заказчик 2026-10-05).
     // Вкладки окон — правило состава журнала («открытие окна, вкладки»); до 2026-10-08 их не
     // было, и «открыл Звонки» приходилось угадывать по запросу `calls/seen`.
     // Вкладки всех окон — одно место (беда 2026-10-08); у «Социума» и «Телефона» — оно же.
     val windowTabs = io.tima.feature.shell.WindowTabs()
+    // Цепочки переходов переживают перезапуск (ПЛАН-(МП) М6, М19): место встаёт в первом же кадре — [StartPlace].
+    // Пишутся при каждой смене, с выдержкой: уход в фон и выход из окна записи не теряют.
+    val startPlace = StartPlace(navigator, windowTabs, atStart)
     // Нажали строку уведомления (ПЛАН-(МП) М8): одна переписка — в неё, несколько — на вкладку; «откуда» запоминается.
     // Ждём восстановления цепочек и снятия замка: иначе восстановленное перекрыло бы переход.
     private val noticeTapWarm = Warm(NoticeTaps.pending)
@@ -181,35 +177,20 @@ internal fun rememberNavDesk(core: AppCore): NavDesk {
     return desk
 }
 
-/** Куда ведёт вход в окно, восстановление цепочек после запуска и их запись, буфер переходов по сообщениям. */
+/** Куда ведёт вход в окно, место при запуске и запись цепочек. Стоит в `App` выше всех, кто читает место. */
 @Composable
 internal fun NavDesk.RestoreJobs(locked: Boolean) {
     // Значение читается в композиции, а не внутри SideEffect: иначе смена настройки «Переходы» функцию не
     // перерисует, и вход в окно остался бы прежним до другой причины.
     val arrive = arriveStored
     SideEffect { navigator.arriveBy = arriveFrom(arrive) }
-    LaunchedEffect(Unit) {
-        navStored = runCatching { environment.settings.all().first()[MainLayoutKeys.CHAINS] }.getOrNull().orEmpty()
-    }
-    LaunchedEffect(navStored, locked) {
-        val text = navStored ?: return@LaunchedEffect
-        if (navRestored || locked) return@LaunchedEffect
-        navRestored = true
-        if (text.isNotEmpty() && navigator.untouched) {
-            val (chains, origins) = NavStore.decode(text)
-            navigator.restore(chains, origins)
-            Journal.note(LogCode.NAV, "восстановлено", "окон" to chains.count { it.value.isNotEmpty() }, "откуда" to origins.size)
-        }
-    }
-    LaunchedEffect(navRestored) {
-        if (!navRestored) return@LaunchedEffect
+    startPlace.Open(locked, noticeTap)
+    LaunchedEffect(startPlace.done) {
+        if (!startPlace.done) return@LaunchedEffect
         @OptIn(kotlinx.coroutines.FlowPreview::class)
         snapshotFlow { navigator.stored() }.distinctUntilChanged().debounce(600).collect { text ->
             runCatching { environment.settings.put(MainLayoutKeys.CHAINS, text) }
         }
-    }
-    LaunchedEffect(Unit) {
-        jumpStored = runCatching { environment.settings.all().first() }.getOrDefault(emptyMap())
     }
 }
 
@@ -231,17 +212,11 @@ internal fun NavDesk.PlaceJournal() {
 /** Нажатие на системное уведомление, системная «Назад», журнал вкладки «Социума». */
 @Composable
 internal fun NavDesk.TapJobs(locked: Boolean, accountsDesk: AccountsDesk) {
-    LaunchedEffect(noticeTap, navRestored, locked) {
+    LaunchedEffect(noticeTap, startPlace.done, locked) {
         val code = noticeTap ?: return@LaunchedEffect
-        if (!navRestored || locked) return@LaunchedEffect
+        if (!startPlace.done || locked) return@LaunchedEffect
         NoticeTaps.pending.value = null
-        val (tab, entity) = NoticeTaps.parse(code) ?: return@LaunchedEffect
-        val target = noticeWindowOf(tab)
-        navigator.enter(target, Via.SystemNotice)
-        windowTabs.choose(target, windowTabOf(tab))
-        if (entity != null && (tab == io.tima.domain.chat.NoticeTab.Chats || tab == io.tima.domain.chat.NoticeTab.Groups)) {
-            navigator.open(Where.Chat(entity, null), Via.SystemNotice)
-        }
+        startPlace.tapped(code)
     }
     // Системная «Назад» (ПЛАН-(МП) М7): сначала закрыть переключатель окон, потом — по цепочке переходов.
     DisposableEffect(navigator) {

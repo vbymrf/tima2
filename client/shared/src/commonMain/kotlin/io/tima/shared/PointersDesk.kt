@@ -247,7 +247,7 @@ internal fun PointersDesk.rememberPointerLooks(
     // Переход по указателю: в буфер сущности — «из Указателей» и «куда» (ПЛАН-(БП)), переписку — открыть.
     val openPointer: (io.tima.domain.chat.Pointer) -> Unit = { p ->
         pointerLast = p
-        navDesk.jumpBuffers?.let { buffers ->
+        navDesk.jumpBuffers.let { buffers ->
             buffers.of(p.level).jumped(
                 io.tima.domain.chat.JumpPoint("", 0, io.tima.domain.chat.JumpKind.POINTERS),
                 io.tima.domain.chat.JumpPoint(p.chatId, p.serverId, io.tima.domain.chat.JumpKind.TO),

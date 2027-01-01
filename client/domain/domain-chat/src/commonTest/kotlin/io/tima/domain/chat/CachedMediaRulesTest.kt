@@ -13,6 +13,7 @@ class CachedMediaRulesTest {
     private class MemorySettings : Settings {
         val map = MutableStateFlow<Map<String, String>>(emptyMap())
         override fun all(): Flow<Map<String, String>> = map
+        override fun now(): Map<String, String> = map.value
         override suspend fun put(name: String, value: String) {
             map.value = map.value + (name to value)
         }

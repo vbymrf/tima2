@@ -80,6 +80,9 @@ internal class AppCore(
     override val network: Network get() = assembled.network
     override val session: Session get() = assembled.session
 
+    /** Настройки, какими они были до первого кадра: вид и место встают сразу, а не кадром позже. */
+    val settingsAtStart: Map<String, String> = assembled.environment.firstFrameSettings()
+
     private val peopleCardsWarm = Warm(people.cards)
     override val peopleCards: Map<String, ChatPerson> get() = peopleCardsWarm.value
     private val peopleHuesWarm = Warm(people.hues)

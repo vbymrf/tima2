@@ -103,7 +103,7 @@ internal fun AppCore.ChatRoute(
             Journal.note(LogCode.NAV, "комментарии: шапка", "к" to "переписке")
             where = Where.Chat(current.chatId, current.name, jumpTo = root)
         },
-        jumpPlace = navDesk.jumpBuffers?.let { buffers ->
+        jumpPlace = navDesk.jumpBuffers.let { buffers ->
             val mineGroup = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }
             val isGroup = mineGroup != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
             val home = mineGroup?.communityId?.ifBlank { null }

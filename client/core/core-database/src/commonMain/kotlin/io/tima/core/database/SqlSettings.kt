@@ -6,6 +6,7 @@ import io.tima.domain.chat.Settings
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -24,6 +25,12 @@ class SqlSettings(
     override fun all(): Flow<Map<String, String>> =
         db.settingsQueries.all().asFlow().mapToList(io)
             .map { rows -> rows.associate { it.name to it.value_ } }
+            // И сборка пар — на фоновом потоке: при запуске окно подписывается на настройки десятками мест, и каждое
+            // собирало их на главном (Redmi, 2027-01-01).
+            .flowOn(io)
+
+    override fun now(): Map<String, String> =
+        db.settingsQueries.all().executeAsList().associate { it.name to it.value_ }
 
     override suspend fun put(name: String, value: String): Unit = withContext(io) {
         db.transaction {

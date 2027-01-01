@@ -25,6 +25,7 @@ class BenchSpeakerOffTest {
     private class Memory : Settings {
         val values = MutableStateFlow<Map<String, String>>(emptyMap())
         override fun all(): Flow<Map<String, String>> = values
+        override fun now(): Map<String, String> = values.value
         override suspend fun put(name: String, value: String) {
             values.value = values.value + (name to value)
         }

@@ -931,7 +931,7 @@ private fun App(
 
     // Очередь событий: её состояние создаётся здесь, ниже порога обновления, — как и раньше.
     val eventsDesk = rememberEventsDesk(updateDesk, trustDesk)
-    if (eventsDesk.EventsOverlay(callDesk.callHost, accountsDesk.windowSwitcher, place)) return
+    if (eventsDesk.EventsOverlay(callDesk.callHost, accountsDesk.windowSwitcher, locked, place)) return
 
     if (accountsDesk.SwitcherOverlay(
             accounts, newsOf, cardOf, lostOf, unsent, onSwitchAccount, onLeave, onExit,

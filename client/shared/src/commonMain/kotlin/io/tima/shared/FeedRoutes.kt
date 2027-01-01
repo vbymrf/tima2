@@ -360,7 +360,7 @@ internal fun AppCore.ChannelFeedRoute(
             onEditorClosed = { editor = null },
             notice = said,
             jumpPlace = current.jumpTo?.let { target ->
-                navDesk.jumpBuffers?.let { buffers ->
+                navDesk.jumpBuffers.let { buffers ->
                     val chat = "channel:" + current.channelId
                     io.tima.feature.chat.JumpPlace(
                         buffers = buffers,

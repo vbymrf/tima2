@@ -834,6 +834,21 @@ class Environment private constructor(
     /** Настройки экранов: вид списка и что показывать (Д5). */
     val settings: Settings = SqlSettings(db)
 
+    /**
+     * Настройки — первому кадру окна, без ожидания (заказчик 2027-01-01: «переход должен быть сразу»). При запуске их
+     * читают заранее, вместе со сборкой, на фоновом потоке — [prepareFirstFrame]; прочитанное отдаётся один раз. Окно,
+     * которое система пересоздала позже, читает свежие само.
+     */
+    fun firstFrameSettings(): Map<String, String> =
+        prepared?.also { prepared = null } ?: runCatching { settings.now() }.getOrDefault(emptyMap())
+
+    fun prepareFirstFrame() {
+        prepared = runCatching { settings.now() }.getOrNull()
+    }
+
+    @kotlin.concurrent.Volatile
+    private var prepared: Map<String, String>? = null
+
     /** Каким устройствам собеседников доверять (ДУ3): ключи личности, запомненные при встрече. */
     val trustGate: DeviceTrustGate = DeviceTrustGate(settings)
 

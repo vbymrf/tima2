@@ -176,7 +176,7 @@ fun assemble(
     if (made == null) {
         LaunchedEffect(device) {
             val started = TimeSource.Monotonic.markNow()
-            val done = withContext(Dispatchers.Default) { collect() }
+            val done = withContext(Dispatchers.Default) { collect().also { it.environment.prepareFirstFrame() } }
             Journal.note(LogCode.APP_START, "состав собран — каркас сменяется окном", "ждали мс" to started.elapsedNow().inWholeMilliseconds)
             // Второй кадр значит, что первый нарисован. Со сроком: окно могут открыть свёрнутым, кадров тогда нет.
             withTimeoutOrNull(FRAME_WAIT_MS) { repeat(2) { withFrameNanos { } } }

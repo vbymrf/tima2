@@ -50,6 +50,7 @@ class InsideRecomposeTest {
 
     private val settings = object : Settings {
         override fun all() = flowOf(emptyMap<String, String>())
+        override fun now() = emptyMap<String, String>()
         override suspend fun put(name: String, value: String) = Unit
     }
 

@@ -260,7 +260,7 @@ internal fun rememberEventsDesk(updateDesk: UpdateDesk, trustDesk: TrustDesk): E
  * @return `true` — событие на экране, и корень дальше не рисуется.
  */
 @Composable
-internal fun EventsDesk.EventsOverlay(callHost: CallHost, windowSwitcher: Boolean, place: String): Boolean {
+internal fun EventsDesk.EventsOverlay(callHost: CallHost, windowSwitcher: Boolean, locked: Boolean, place: String): Boolean {
     DisposableEffect(Unit) {
         BackgroundWatch.onCheck = { bgFacts = it }
         onDispose { BackgroundWatch.onCheck = null }
@@ -339,10 +339,11 @@ internal fun EventsDesk.EventsOverlay(callHost: CallHost, windowSwitcher: Boolea
     // закрыло, а поверх переписки — оторвало бы от неё. Нельзя — очередь просто ждёт.
     // Панель «Переключение окон» тоже ждём (заказчик 2026-09-27): человек в ней выбирает,
     // куда идти, и событие, закрывшее её собой, отняло бы этот выбор.
+    // И замок (2027-01-01): событие, показанное до пин-кода, тут же сменялось замком, а потом местом, где человек был.
     val eventView = EventQueue.view(
         eventPresence,
         eventMemory,
-        allowed = !callHost.active && where == Where.Nothing && !windowSwitcher,
+        allowed = !callHost.active && where == Where.Nothing && !windowSwitcher && !locked,
     )
     // Журнал: состав очереди — при каждом изменении; «показано» — когда на экране.
     LaunchedEffect(eventView.waiting) {
