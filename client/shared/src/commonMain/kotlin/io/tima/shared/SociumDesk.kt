@@ -242,7 +242,7 @@ internal fun rememberSociumDesk(core: AppCore): SociumDesk {
 @Composable
 internal fun SociumDesk.Effects(wallDesk: WallDesk) {
     LaunchedEffect(assembled) {
-        assembled.groupEvents.collect { (_, state) -> if (state == JOIN_ANSWERED) social.refresh() }
+        assembled.groupEvents.collect { (groupId, state) -> if (state == JOIN_ANSWERED) social.answered(groupId) }
     }
     LaunchedEffect(commentPing) {
         if (commentPing != 0L) wallDesk.page.refresh()

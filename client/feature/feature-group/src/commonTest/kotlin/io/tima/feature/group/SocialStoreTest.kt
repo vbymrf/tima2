@@ -106,6 +106,23 @@ class SocialStoreTest {
     }
 
     @Test
+    fun после_ответа_на_просьбу_попроситься_можно_снова() = runTest {
+        val groups = FakeGroups()
+        val store = SocialStore(groups, this)
+        store.ask("g-2", tell = true)
+        store.ask("g-3", tell = true)
+        runCurrent()
+        store.answered("g-2")
+        runCurrent()
+
+        assertEquals(setOf("g-3"), store.state.value.asked, "снята только та просьба, на которую ответили")
+        store.ask("g-2", tell = false)
+        runCurrent()
+        assertEquals(listOf(true, true, false), groups.told)
+        assertTrue("g-2" in store.state.value.asked)
+    }
+
+    @Test
     fun отказ_по_просьбе_называется_словами() = runTest {
         val store = SocialStore(FakeGroups(askAnswer = { AskStep.Refused("group_not_found") }), this)
         store.refresh()
