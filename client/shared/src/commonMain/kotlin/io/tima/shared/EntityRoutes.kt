@@ -78,6 +78,12 @@ internal fun AppCore.CommunityRoute(
     LaunchedEffect(current) { store.refresh() }
     LaunchedEffect(communityState.items) {
         for (item in communityState.items) if (item.personal) sociumDesk.personalElsewhere["${item.kind}:${item.id}"] = true
+        // Папка пришла только что, списки «Социума» — раньше: вошёл или исключён без меня — списки заново, иначе
+        // исключённому открывалась пустая переписка вместо «Описания» (живая проверка 331).
+        if (folderDisagrees(communityState.items, sociumDesk.insideOf)) {
+            Journal.note(LogCode.NAV, "папка: списки заново")
+            sociumDesk.social.refresh()
+        }
     }
     // «⋮» сообщества (ПЛАН-(ВС) 15): раздел каталога. Уведомлений у папки нет — они у её групп и каналов (ADR-0054).
     var communityMenu by remember(current) { mutableStateOf(false) }

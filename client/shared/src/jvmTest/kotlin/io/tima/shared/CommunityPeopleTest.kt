@@ -34,6 +34,14 @@ class CommunityPeopleTest {
     }
 
     @Test
+    fun папка_знает_что_меня_исключили_раньше_списков() {
+        val items = listOf(news, yard, council)
+        assertEquals(false, folderDisagrees(items) { _, id -> id != "г2" })
+        assertEquals(true, folderDisagrees(items) { _, _ -> true }, "исключён из «Совета дома», а списки его ещё держат")
+        assertEquals(true, folderDisagrees(items) { _, id -> id == "к1" }, "вошёл во «Двор», а списки о нём не знают")
+    }
+
+    @Test
     fun одна_сущность_не_ответила_списка_нет() = runTest {
         // Короткий список читался бы как полный: «исключить» искали бы того, кого в нём не видно.
         assertNull(folderPeople(listOf(news, yard)) { if (it.id == "к1") listOf("анна") else null })

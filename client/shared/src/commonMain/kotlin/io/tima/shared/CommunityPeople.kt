@@ -145,6 +145,10 @@ internal fun AppCore.CommunityPeopleRoute(current: Where.Subscribers, sociumDesk
     }
 }
 
+/** Папка и мои списки расходятся в том, где я есть: [CommunityItem.mine] сказал сервер только что, [insideOf] — списки телефона. */
+internal fun folderDisagrees(items: List<CommunityItem>, insideOf: (kind: String, id: String) -> Boolean): Boolean =
+    items.any { it.mine != insideOf(it.kind, it.id) }
+
 /**
  * Позвать приглашением (СЦ2): приглашение на сервере и черновик-карточка в личной переписке с приглашённым — отправляет её
  * сам пригласивший; заблокировал его получатель — не дойдёт, как любое его сообщение. Вышло — переписка открыта.
