@@ -29,11 +29,14 @@ import java.io.File
  */
 fun desktopDatabaseDriver(file: File): SqlDriver {
     file.parentFile?.mkdirs()
-    return JdbcSqliteDriver(
-        // busy_timeout — ждать освобождения базы, а не падать сразу (отчёт SG9S, 2026-10-14):
-        // `sqlite-jdbc` берёт соединение под операцию, и два соединения одного процесса тоже
-        // спорят за запись. 10 с — с запасом над любой нашей транзакцией.
-        "jdbc:sqlite:${file.absolutePath}?secure_delete=true&foreign_keys=true&busy_timeout=10000",
+    return ImmediateDriver(
+        JdbcSqliteDriver(
+            // busy_timeout — ждать освобождения базы, а не падать сразу (отчёт SG9S, 2026-10-14):
+            // `sqlite-jdbc` берёт соединение под операцию, и два соединения одного процесса тоже
+            // спорят за запись. 10 с — с запасом над любой нашей транзакцией. Одного ожидания мало:
+            // в транзакции «прочитал — записал» оно не действует, за это отвечает [ImmediateDriver].
+            "jdbc:sqlite:${file.absolutePath}?secure_delete=true&foreign_keys=true&busy_timeout=10000",
+        ),
     )
 }
 
