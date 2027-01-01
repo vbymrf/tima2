@@ -245,8 +245,10 @@ internal fun PointersDesk.rememberPointerLooks(
         }
     }.sortedByDescending { e -> e.pointers.maxOf { it.atMs } }
     // Подпись над сообщением указателя: автор; у сообщества — ещё и группа (ПЛАН-(УК) УК3).
+    // У записи Стены — то же имя, что в лентах и в заголовке, а не «Вид» сообществ.
+    val wallPlaces = pointerList.filter { it.level.startsWith(WALL_LEVEL) }.associate { it.chatId to it.level.removePrefix(WALL_LEVEL) }
     val pointerAuthorOf: (ChatLine) -> String? = { line ->
-        val who = line.senderId?.let { peopleCards[it] }?.line(catalogDesk.communityView.look(), PERSON_FIRST_LINE)
+        val who = wallPlaces[line.chatId]?.let(wallTitle) ?: line.senderId?.let { peopleCards[it] }?.line(catalogDesk.communityView.look(), PERSON_FIRST_LINE)
         val group = sociumDesk.socialState.mine.firstOrNull { it.groupId == line.chatId }?.takeIf { it.communityId != null }?.title
         listOfNotNull(if (line.outgoing) null else who, group).joinToString(" · ").ifBlank { null }
     }

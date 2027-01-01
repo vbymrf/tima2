@@ -39,6 +39,16 @@ class WallCopyMenuTest {
         }
     }
 
+    /** На чужой Стене событие читалось «Вы создали группу» — тем, кто её открыл. */
+    @Test
+    fun событие_на_чужой_стене_подписано_именем() {
+        val w = io.tima.core.words.RussianWallWords
+        val event = entry.copy(text = null, eventKind = "created", eventGroupId = "g")
+        assertEquals("Вы создали группу", eventTitle(event, mine = true, w) { "Анна" })
+        assertEquals("Анна создал(а) группу", eventTitle(event, mine = false, w) { "Анна" })
+        assertEquals("Анна вступил(а) в группу", eventTitle(event.copy(eventKind = "joined"), mine = false, w) { "Анна" })
+    }
+
     @Test
     fun копия_предупреждает_красной_строкой() {
         assertTrue(alarmPixels("копией, как ваша запись — сообщение увидят другие") > 20, "красной строки под пунктом нет")

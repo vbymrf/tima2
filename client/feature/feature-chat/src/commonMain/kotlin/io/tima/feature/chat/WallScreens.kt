@@ -67,6 +67,7 @@ import io.tima.domain.chat.MessageDisplay
 import io.tima.domain.chat.PageEntry
 import io.tima.domain.chat.WallFollower
 import io.tima.domain.chat.WallSettings
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -231,6 +232,13 @@ fun WallScreen(
         val newest = entries.maxOf { it.postId }
         var last by remember { mutableLongStateOf(newest) }
         var marked by remember { mutableLongStateOf(0L) }
+        // Подсветка — коротко, как в переписке; место держится и после неё.
+        var lit by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(lit) {
+            if (lit == 0L) return@LaunchedEffect
+            delay(FeedJumps.FLASH_MS)
+            lit = 0L
+        }
         LaunchedEffect(newest) {
             val added = entries.count { it.postId > last }
             // Пришли к записи и стоим на ней — новое снизу с неё не уводит.
@@ -243,6 +251,7 @@ fun WallScreen(
             val at = entries.sortedByDescending { it.postId }.indexOfFirst { it.postId == to }
             if (at < 0) return@LaunchedEffect
             marked = to
+            lit = to
             listState.scrollToItem(at)
             onJumped()
         }
@@ -266,7 +275,7 @@ fun WallScreen(
                         onRemove = onRemove, onMenu = onMenu, onEmotions = onEmotions, onComments = onComments,
                         onOpenOriginal = onOpenOriginal, onOpenGroup = onOpenGroup, onAsk = onAsk,
                         asked = e.eventGroupId in asked, onOwner = onOwner, onGroupPage = onGroupPage,
-                        selection = selection?.takeIf { it.canChoose(e) }, marked = e.postId == marked,
+                        selection = selection?.takeIf { it.canChoose(e) }, lit = e.postId == lit,
                     )
                 }
                 if (olderLoading) item(key = WallTags.OLDER) {
@@ -308,7 +317,7 @@ private fun WallRecord(
     onOwner: (String) -> Unit,
     onGroupPage: ((PageEntry) -> Unit)?,
     selection: WallSelection?,
-    marked: Boolean,
+    lit: Boolean,
 ) {
     val colors = Tima.colors
     val w = Tima.words.wall
@@ -321,7 +330,7 @@ private fun WallRecord(
                 onLongClick = { if (selection != null) selection.toggle(entry) else onMenu?.invoke(entry) },
             )
             // Сюда перешли — видно, на какой записи стоим.
-            .then(if (marked) Modifier.background(colors.activity.copy(alpha = 0.16f)) else Modifier)
+            .then(if (lit) Modifier.background(colors.activity.copy(alpha = 0.22f)) else Modifier)
             .testTag(WallTags.RECORD),
     ) {
         RecordTimeLine(entry.atMs, isNew = false, mark = selection?.let { entry.postId in it.chosen }) { selection?.toggle?.invoke(entry) }
@@ -347,7 +356,7 @@ private fun WallRecord(
             }
             when {
                 entry.isEvent -> {
-                    if (!friends) Caption(if (entry.eventKind == "created") w.youCreated else w.youJoined, fontSize = TimaType.sz5, weight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                    if (!friends) Caption(eventTitle(entry, mine, w, nameOf), fontSize = TimaType.sz5, weight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
                     EventCard(entry, mine = mine, asked = asked, onOpenGroup = onOpenGroup, onAsk = onAsk, onPage = onGroupPage)
                 }
                 else -> {
@@ -453,6 +462,13 @@ private fun SheetHead(title: String, onClose: () -> Unit) {
         Caption(title, fontSize = TimaType.sz4, weight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
         IconButton(glyph = "✕", onClick = onClose)
     }
+}
+
+/** «Вы создали группу» — только на своей Стене: на чужой событие было подписано «Вы» тому, кто её читает (2027-01-01). */
+internal fun eventTitle(e: PageEntry, mine: Boolean, w: io.tima.core.words.WallWords, nameOf: (String) -> String): String {
+    val created = e.eventKind == "created"
+    if (mine) return if (created) w.youCreated else w.youJoined
+    return nameOf(e.authorId) + " " + if (created) w.created else w.joined
 }
 
 @Composable
