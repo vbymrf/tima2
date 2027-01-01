@@ -144,6 +144,8 @@ object RussianSociumWords : SociumWords {
     override val manageRolesAbout = "назначить и снять"
     override val manageRequests = "Заявки"
     override val manageRequestsAbout = "просят вступить"
+    override val joinAsksNone = "Заявок на вступление нет"
+    override val joinAskDecline = "Отклонить"
     override val manageAccess = "Доступ"
     override val manageAccessAbout = "уровень 3 и сроки"
     override val manageMessages = "Сообщения"

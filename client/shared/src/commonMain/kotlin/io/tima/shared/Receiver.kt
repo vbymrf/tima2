@@ -346,6 +346,13 @@ class Receiver(
                 wipeGroup(decision.groupId)
                 onGroupEvent(decision.groupId, "deleted")
             }
+            // На мою просьбу ответили: приняли — группа встаёт в списки сейчас, а не при следующем входе в «Социум»
+            // (realme, 2027-01-01: переписку открыли с события Стены, а группы в приложении ещё не было).
+            is EventStreamProtocol.Decision.JoinAnswered -> {
+                Journal.note(LogCode.GROUPS_SYNC, "ответ на мою заявку", "принят" to decision.accepted, "группа" to decision.groupId.take(8))
+                if (decision.accepted) syncGroups()
+                onGroupEvent(decision.groupId, JOIN_ANSWERED)
+            }
             is EventStreamProtocol.Decision.IdentityReplaced -> {
                 Journal.trouble(LogCode.DEVICE_TRUST, "с номера аккаунта начали заново", "новая" to decision.newUserId.take(8))
                 onIdentityReplaced()
@@ -2136,3 +2143,6 @@ internal fun missedBeforeDevice(atMs: Long, since: Long): Boolean = atMs in 1 un
 /** Вид сохранённого ответа сервера по номеру (ПЛАН-(УК) УК1): кадр группы или открытая запись. */
 private const val REF_FRAME = "frame"
 private const val REF_OPEN = "open"
+
+/** Событие группы «на мою просьбу ответили» — для `groupEvents`: списки «Социума» перечитываются. */
+internal const val JOIN_ANSWERED = "join_answered"

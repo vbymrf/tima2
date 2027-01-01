@@ -22,10 +22,7 @@ import io.tima.domain.chat.EntityReach
 import io.tima.domain.chat.FeedSearch
 import io.tima.domain.chat.MessagePicks
 import io.tima.domain.chat.PageEntry
-import io.tima.domain.chat.PersonLook
 import io.tima.domain.chat.PickResult
-import io.tima.domain.chat.line
-import io.tima.feature.chat.PERSON_FIRST_LINE
 import io.tima.feature.chat.PageStore
 import io.tima.feature.chat.SelectionBar
 import io.tima.feature.chat.WallConfirmDelete
@@ -102,6 +99,7 @@ internal fun AppCore.WallFeed(
     onOlder: () -> Unit,
     wallDesk: WallDesk,
     sociumDesk: SociumDesk,
+    bookDesk: BookDesk,
     channelId: String = "",
     commentsOn: Boolean = true,
     page: PageStore? = null,
@@ -111,7 +109,7 @@ internal fun AppCore.WallFeed(
     val youWord = w.socium.you
     val nameOf: (String) -> String = { uid ->
         if (uid == session.userId) youWord
-        else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+        else bookDesk.feedNameOf(uid)?.takeIf { it.isNotBlank() } ?: w.chat.nameless
     }
     val channelOf: (PageEntry) -> String = { e -> channelId.ifBlank { e.channelId } }
     val shown = (pane.found ?: entries).map { e -> wallDesk.wallReactions[e.postId]?.let { e.copy(reactions = it) } ?: e }

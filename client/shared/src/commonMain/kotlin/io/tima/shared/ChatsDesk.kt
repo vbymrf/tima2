@@ -32,6 +32,10 @@ internal class ChatsDesk(
     private val listStateWarm = Warm(list.state)
     val listState get() = listStateWarm.value
 
+    /** Переписка открытого окна; пустой личной в списке нет — она по собеседнику из базы. */
+    fun opened(chatId: String): io.tima.domain.chat.ChatSummary? =
+        io.tima.domain.chat.openedChat(listState.chats, chatId, environment.chatFacts)
+
     /** Название группы для звонка и приглашения; неизвестной — «Групповой звонок». */
     fun groupTitleOf(groupId: String): String =
         listState.chats.firstOrNull { it.chatId == groupId }?.title?.takeIf { it.isNotBlank() }

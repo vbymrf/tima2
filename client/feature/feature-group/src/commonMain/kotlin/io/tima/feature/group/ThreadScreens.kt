@@ -198,7 +198,7 @@ fun AnswersList(
                             replyAuthor(r).let { if (it.isBlank()) "" else " · $it" }
                         EntityRow(
                             title = replyTitle(r),
-                            type = type(r.kind, r.entityId) ?: EntityType(kind, EntityReach.Public),
+                            type = if (g.wall) null else type(r.kind, r.entityId) ?: EntityType(kind, EntityReach.Public),
                             role = null,
                             look = RowLook(about = about, atMs = r.atMs, time = time(r.atMs), fresh = g.fresh),
                             onClick = { onReply(r) },

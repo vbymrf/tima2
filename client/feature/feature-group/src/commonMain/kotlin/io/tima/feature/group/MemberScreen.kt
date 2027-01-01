@@ -84,6 +84,9 @@ fun MemberScreen(
     /** Заявки новых личностей (ДУ6, Р9) — только у владельца и модераторов. */
     claims: List<IdentityClaimLine> = emptyList(),
     onConfirmClaim: (String) -> Unit = {},
+    /** Просят вступить (ПЛАН-(СЦ) СЦ5) — у владельца и админа; `null` — блока нет: прав нет или ещё не прочитано. */
+    asks: List<JoinAskLine>? = null,
+    onAnswerAsk: (String, Boolean) -> Unit = { _, _ -> },
     /** Полоса вкладок страницы сущности (ПЛАН-(СЦ) СЦ6): «Участники» — вкладка страницы. */
     tabs: (@Composable () -> Unit)? = null,
     /** Роль участника (СЦ6): `(кто, роль)` — admin, moderator, member; `null` — права нет. */
@@ -135,6 +138,8 @@ fun MemberScreen(
                     }
                 }
             }
+
+            if (asks != null && !namesOnly) JoinAsksBlock(asks, onPerson, onAnswerAsk)
 
             if (state.memberEdit && !namesOnly) {
                 Row(
@@ -392,6 +397,11 @@ data class IdentityClaimLine(val userId: String, val newName: String, val oldNam
 object MembersTags {
     /** Действие над участником — роль или бан (ПЛАН-(СЦ) СЦ6). */
     const val ROLE = "members:role"
+    /** Просьба вступить и ответ на неё (СЦ5); `ASKS_NONE` — строка «Заявок нет». */
+    const val ASK = "members:ask"
+    const val ASK_ACCEPT = "members:ask.accept"
+    const val ASK_DECLINE = "members:ask.decline"
+    const val ASKS_NONE = "members:asks.none"
     const val PHONE = "members:phone"
     const val INVITE_PHONE = "members:invite-phone"
     const val NICK = "members:nick"

@@ -144,6 +144,8 @@ object SpanishSociumWords : SociumWords {
     override val manageRolesAbout = "asignar y quitar"
     override val manageRequests = "Solicitudes"
     override val manageRequestsAbout = "piden entrar"
+    override val joinAsksNone = "No hay solicitudes de entrada"
+    override val joinAskDecline = "Rechazar"
     override val manageAccess = "Acceso"
     override val manageAccessAbout = "nivel 3 y plazos"
     override val manageMessages = "Mensajes"

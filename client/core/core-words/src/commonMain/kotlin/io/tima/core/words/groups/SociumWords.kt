@@ -178,6 +178,8 @@ interface SociumWords {
     val manageRolesAbout: String
     val manageRequests: String
     val manageRequestsAbout: String
+    val joinAsksNone: String
+    val joinAskDecline: String
     val manageAccess: String
     val manageAccessAbout: String
     val manageMessages: String

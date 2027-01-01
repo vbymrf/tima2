@@ -178,6 +178,7 @@ class ReceiveHarness(private val inbox: Inbox) {
             is EventStreamProtocol.Decision.CallControl -> decision.eventId?.let { sent += protocol.ackFrame(it) }
             is EventStreamProtocol.Decision.GroupCall -> decision.eventId?.let { sent += protocol.ackFrame(it) }
             is EventStreamProtocol.Decision.GroupDeleted -> decision.eventId?.let { sent += protocol.ackFrame(it) }
+            is EventStreamProtocol.Decision.JoinAnswered -> decision.eventId?.let { sent += protocol.ackFrame(it) }
             is EventStreamProtocol.Decision.StoreChanged -> decision.eventId?.let { sent += protocol.ackFrame(it) }
             is EventStreamProtocol.Decision.IdentityReplaced -> decision.eventId?.let { sent += protocol.ackFrame(it) }
             is EventStreamProtocol.Decision.IdentityClaim -> decision.eventId?.let { sent += protocol.ackFrame(it) }

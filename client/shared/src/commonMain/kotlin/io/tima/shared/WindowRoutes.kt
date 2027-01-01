@@ -32,7 +32,6 @@ import io.tima.domain.chat.ChatLine
 import io.tima.domain.chat.Contact
 import io.tima.domain.chat.GroupKind
 import io.tima.domain.chat.PersonField
-import io.tima.domain.chat.PersonLook
 import io.tima.domain.chat.common
 import io.tima.domain.chat.field
 import io.tima.domain.chat.line
@@ -451,6 +450,7 @@ internal fun AppCore.PhoneWindowRoute(
 @Composable
 internal fun AppCore.SocialWindowRoute(
     accountsDesk: AccountsDesk,
+    bookDesk: BookDesk,
     catalogDesk: CatalogDesk,
     chatsDesk: ChatsDesk,
     navDesk: NavDesk,
@@ -609,7 +609,7 @@ internal fun AppCore.SocialWindowRoute(
             LaunchedEffect(feed.entries) { wallDesk.friendsFeed.seenAll() }
             WallFeed(
                 wallDesk.friendsPane, WallPlace.Friends, FeedShelf.FRIENDS, feed.entries, feed.loaded, feed.trouble,
-                wallDesk.friendsFeed::troubleDismissed, feed.olderLoading, wallDesk.friendsFeed::older, wallDesk, sociumDesk,
+                wallDesk.friendsFeed::troubleDismissed, feed.olderLoading, wallDesk.friendsFeed::older, wallDesk, sociumDesk, bookDesk,
             )
         },
     )
@@ -797,6 +797,7 @@ internal fun AppCore.BenchWindowRoute(
 @Composable
 internal fun AppCore.PageWindowRoute(
     accountsDesk: AccountsDesk,
+    bookDesk: BookDesk,
     navDesk: NavDesk,
     sociumDesk: SociumDesk,
     wallDesk: WallDesk,
@@ -831,8 +832,9 @@ internal fun AppCore.PageWindowRoute(
             }
             LaunchedEffect(Unit) { sociumDesk.social.refresh() }
             val w = Tima.words.wall
+            val nameless = Tima.words.chat.nameless
             val nameOfPerson: (String) -> String = { uid ->
-                peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+                bookDesk.feedNameOf(uid)?.takeIf { it.isNotBlank() } ?: nameless
             }
             SubscriptionsTab(
                 channels = sociumDesk.socialState.channels.map { c ->
@@ -924,9 +926,11 @@ internal fun AppCore.PageWindowRoute(
             LaunchedEffect(state.channelId) { if (state.channelId.isNotBlank()) wallDesk.page.refreshWall() }
             WallFeed(
                 wallDesk.minePane, WallPlace.Mine, FeedShelf.wall(session.userId), state.entries, state.loaded, state.trouble,
-                wallDesk.page::troubleDismissed, state.olderLoading, wallDesk.page::older, wallDesk, sociumDesk,
+                wallDesk.page::troubleDismissed, state.olderLoading, wallDesk.page::older, wallDesk, sociumDesk, bookDesk,
                 channelId = state.channelId, commentsOn = state.commentsEnabled, page = wallDesk.page, pinnedPostId = state.pinnedPostId,
             )
+            // «Назад» при открытом листе закрывает лист, а не уводит со «Страницы» (Samsung, 330).
+            BackCloses(wallDesk.wallSheet || wallDesk.wallShow) { wallDesk.wallSheet = false; wallDesk.wallShow = false }
             if (wallDesk.wallSheet) {
                 io.tima.feature.chat.WallSheet(
                     settings = state.wall,

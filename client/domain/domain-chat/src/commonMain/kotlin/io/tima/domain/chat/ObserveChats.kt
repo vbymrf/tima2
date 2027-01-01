@@ -85,6 +85,23 @@ data class ChatSummary(
 )
 
 /**
+ * Переписка открытого окна: строка списка [chats], а у личной без сообщений — по собеседнику из базы.
+ *
+ * Пустая личная в список не идёт (беда 2026-10-08), а шапка окна берёт из строки списка всё: имя, аватар,
+ * переход на страницу, звонок. У нового контакта до первого сообщения шапка оставалась пустой, а записанный
+ * по нику звался «Без имени» (2027-01-01). `null` — о переписке ничего не известно.
+ */
+fun openedChat(chats: List<ChatSummary>, chatId: String, facts: ChatFacts): ChatSummary? =
+    chats.firstOrNull { it.chatId == chatId } ?: facts.peerOf(chatId)
+        ?.takeIf { facts.kindOf(chatId) == ChatKind.Personal }
+        ?.let { peer ->
+            ChatSummary(
+                chatId = chatId, title = null, kind = ChatKind.Personal, peerId = peer,
+                preview = null, lastOutgoing = false, lastDisplay = null, atMs = null, unread = 0,
+            )
+        }
+
+/**
  * Вид переписки.
  *
  * Столбец в базе, а не вывод из `chat_id`: вид решает, что показывать в шапке и кто

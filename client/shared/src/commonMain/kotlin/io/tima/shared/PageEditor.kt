@@ -9,7 +9,6 @@ import io.tima.core.ui.Tima
 import io.tima.core.ui.words
 import io.tima.domain.chat.ComposedDoc
 import io.tima.domain.chat.ComposedItem
-import io.tima.domain.chat.MessageCircle
 import io.tima.feature.chat.EditorModel
 import io.tima.feature.chat.EditorScreen
 import io.tima.feature.chat.LEVEL_PAGE
@@ -18,8 +17,8 @@ import io.tima.feature.chat.PageStore
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * Редактор на личной странице (Решения §10.2): тот же, что у сообщения; уровни — открытые 0…3,
- * по умолчанию «всем». Картинок в записи страницы нет: у записи канала нет файлов.
+ * Редактор записи Стены (Решения §10.2): тот же, что у сообщения, без «Уровня» — кругов у записей нет, кому видно,
+ * решает вся Стена (ПЛАН-(ОЛ) §3.3). Картинок в записи нет: у записи канала нет файлов.
  */
 @Composable
 internal fun PageEditor(
@@ -44,8 +43,8 @@ internal fun PageEditor(
     }
     EditorScreen(
         model = model,
-        // Правка уровня не меняет (ПЛАН-(ОЛ) §3.4): он у Стены общий.
-        levels = if (state.editing > 0) emptyList() else MessageCircle.entries.filter { it != MessageCircle.Secret }.sortedBy { it.level },
+        levels = emptyList(),
+        levelTab = false,
         title = if (state.editing > 0) Tima.words.chat.editing else null,
         defaultLevel = LEVEL_PAGE,
         preview = io.tima.core.encryption.ComposedBodiesOverKodium::preview,

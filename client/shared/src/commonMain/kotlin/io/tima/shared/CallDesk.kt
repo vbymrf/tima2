@@ -395,6 +395,7 @@ internal fun CallDesk.GroupJobs() {
     LaunchedEffect(assembled) { runCatching { assembled.receiver.syncGroups() } }
     LaunchedEffect(assembled) {
         assembled.groupEvents.collect { (groupId, state) ->
+            if (state == JOIN_ANSWERED) return@collect // не о звонке
             if (state == "deleted") groupDesk.live.remove(groupId) else groupDesk.refresh(groupId)
             groupDesk.inviteChanged(groupId, state, chatsDesk.groupTitleOf(groupId))
         }

@@ -443,6 +443,7 @@ internal fun AppCore.Frame(
 
                 Window.Social -> SocialWindowRoute(
                     accountsDesk,
+                    bookDesk,
                     catalogDesk,
                     chatsDesk,
                     navDesk,
@@ -470,7 +471,7 @@ internal fun AppCore.Frame(
                 )
                 Window.Bench -> BenchWindowRoute(callDesk, switchWindow)
 
-                Window.Page -> PageWindowRoute(accountsDesk, navDesk, sociumDesk, wallDesk, switchWindow)
+                Window.Page -> PageWindowRoute(accountsDesk, bookDesk, navDesk, sociumDesk, wallDesk, switchWindow)
             }
         },
         // Видео собеседника на широком формате — в области 3, пока открыто окно звонка.
@@ -644,11 +645,11 @@ internal fun AppCore.Frame(
             }
 
             Where.WallFollowers -> {
-                { WallFollowersRoute(wallDesk) }
+                { WallFollowersRoute(bookDesk, wallDesk) }
             }
 
             is Where.PersonWall -> {
-                { PersonWallRoute(current, sociumDesk, wallDesk) }
+                { PersonWallRoute(current, bookDesk, sociumDesk, wallDesk) }
             }
 
             Where.NewGroup -> {

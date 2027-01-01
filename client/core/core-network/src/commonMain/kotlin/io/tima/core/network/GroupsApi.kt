@@ -146,7 +146,37 @@ class GroupsApi(
         return AskResult.Asked(body?.str("state").orEmpty())
     }
 
-    /** `GET /api/v1/groups/{id}/members` — участники и роли. */
+    /**
+     * Кто просит вступить — `GET /groups/{id}/join-requests` (ADR-0018 п. 7): идентификаторы, последний попросивший
+     * первым. Очередь сервер отдаёт владельцу и админу; остальным и при сбое сети — `null`.
+     */
+    suspend fun joinRequests(groupId: String): List<String>? {
+        val response = try {
+            client.get(route.api("/api/v1/groups/$groupId/join-requests")) {
+                header("Authorization", "Bearer ${token()}")
+            }
+        } catch (e: Throwable) {
+            return null
+        }
+        if (response.status != HttpStatusCode.OK) return null
+        return response.jsonBody()?.get("requests")?.jsonArrayOrNull()?.mapNotNull { it.jsonObjectOrNull()?.str("user_id") }
+    }
+
+    /**
+     * Ответить на просьбу вступить — `PATCH /groups/{id}/join-requests/{кто}`. Принятого сервер добавляет сам, тем же
+     * путём, что «Позвать». `null` — ответ принят; иначе код отказа сервера, `no_connection` — сети нет.
+     */
+    suspend fun answerJoinRequest(groupId: String, userId: String, accept: Boolean): String? = try {
+        val response = client.patch(route.api("/api/v1/groups/$groupId/join-requests/$userId")) {
+            header("Authorization", "Bearer ${token()}")
+            contentType(ContentType.Application.Json)
+            setBody("{\"accept\":$accept}")
+        }
+        if (response.status.value in 200..299) null else response.jsonBody().codeOf()
+    } catch (e: Throwable) {
+        "no_connection"
+    }
+
     /**
      * Заявки новых личностей на место прежних — `GET /groups/{id}/identity-claims` (ДУ6, Р9).
      * Видят владелец, админ и модератор; остальным — `null`, как и при сбое сети.
@@ -176,6 +206,7 @@ class GroupsApi(
         false
     }
 
+    /** `GET /api/v1/groups/{id}/members` — участники и роли. */
     suspend fun members(groupId: String): MembersResult {
         val response = try {
             client.get(route.api("/api/v1/groups/$groupId/members")) {

@@ -53,6 +53,7 @@ import io.tima.domain.chat.StartPersonalChat
 import io.tima.domain.chat.SyncBook
 import io.tima.domain.chat.common
 import io.tima.domain.chat.line
+import io.tima.domain.chat.PersonLook
 import io.tima.feature.chat.ALL_SECTION
 import io.tima.feature.chat.BookStore
 import io.tima.feature.chat.BookViewSheet
@@ -229,6 +230,16 @@ internal class BookDesk(val core: AppCore, val chatsDesk: ChatsDesk) : CoreNames
         people.want(listOf(id))
         val entry = bookIndex.entry(id)
         (peopleCards[id] ?: ChatPerson()).withBookName(entry?.name, entry?.phone)
+    }
+    /**
+     * Имя в лентах «Стены» и «Друзей»: из книги, иначе как назвал себя, иначе ник; `null` — не знаем.
+     *
+     * До 2027-01-01 лента в книгу не смотрела: человек без имени и ника, записанный в «Контакты», стоял в ней
+     * обрывком идентификатора. Карточку не просит: имена лента ищет и в поиске, не на главном потоке.
+     */
+    val feedNameOf: (String) -> String? = { id ->
+        val entry = bookIndex.entry(id, peopleCards[id]?.phone)
+        (peopleCards[id] ?: ChatPerson()).withBookName(entry?.name, entry?.phone).line(PersonLook.DEFAULT, PERSON_FIRST_LINE)
     }
     val personOfChat: (ChatSummary) -> ChatPerson? = { chat ->
         chat.peerId?.takeIf { chat.kind == ChatKind.Personal }?.let { id ->

@@ -13,13 +13,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
-import io.tima.core.encryption.PersonalChatIdsOverKodium
 import io.tima.core.media.decodeImage
 import io.tima.core.ui.Tima
 import io.tima.core.ui.words
 import io.tima.domain.chat.ChatPerson
 import io.tima.domain.chat.PageStep
-import io.tima.domain.chat.PersonLook
 import io.tima.domain.chat.line
 import io.tima.feature.chat.GuestPageScreen
 import io.tima.feature.chat.PERSON_FIRST_LINE
@@ -152,24 +150,23 @@ internal fun AppCore.PersonRoute(current: Where.Person, bookDesk: BookDesk, call
         // «Написать» — переход в переписку с этим человеком. Тот же
         // путь, что из книги: идентификатор переписки считается из пары.
         onWrite = {
-            val chatId = PersonalChatIdsOverKodium.personalChatId(session.userId, current.userId)
-            where = Where.Chat(
-                chatId,
-                who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty(),
-            )
+            // Строка переписки заводится здесь же: без собеседника сообщение не уходит (беда 2026-09-19).
+            val name = who.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE)
+            where = Where.Chat(bookDesk.openPersonalChat(current.userId, name, who.phone, "страница"), name.orEmpty())
         },
     )
 }
 
 /** Подокно `Where.WallFollowers` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.WallFollowersRoute(wallDesk: WallDesk) {
+internal fun AppCore.WallFollowersRoute(bookDesk: BookDesk, wallDesk: WallDesk) {
+    val nameless = Tima.words.chat.nameless
     // Подписчики своей Стены (ПЛАН-(ОЛ) §3.5): новые отмечены, «Убрать» и «Запретить».
     val state by wallDesk.page.state.collectAsState()
     LaunchedEffect(state.followers) { state.followers?.let { list -> people.want(list.map { it.userId }) } }
     io.tima.feature.chat.WallFollowersScreen(
         followers = state.followers,
-        nameOf = { uid -> peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8) },
+        nameOf = { uid -> bookDesk.feedNameOf(uid)?.takeIf { it.isNotBlank() } ?: nameless },
         onBack = { where = Where.Nothing },
         onRemove = { uid, ban ->
             wallDesk.page.removeFollower(uid, ban)
@@ -181,7 +178,7 @@ internal fun AppCore.WallFollowersRoute(wallDesk: WallDesk) {
 
 /** Подокно `Where.PersonWall` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.PersonWallRoute(current: Where.PersonWall, sociumDesk: SociumDesk, wallDesk: WallDesk) {
+internal fun AppCore.PersonWallRoute(current: Where.PersonWall, bookDesk: BookDesk, sociumDesk: SociumDesk, wallDesk: WallDesk) {
     // «Вся Стена» человека (ПЛАН-(ОЛ) §8): подокно стилем ленты канала; кнопок «Убрать» нет — Стена чужая.
     val wall = remember(current.userId) {
         PageStore(
@@ -200,7 +197,7 @@ internal fun AppCore.PersonWallRoute(current: Where.PersonWall, sociumDesk: Soci
         Box(Modifier.weight(1f)) {
             WallFeed(
                 pane, WallPlace.Person, FeedShelf.wall(current.userId), st.entries, st.loaded, st.trouble, wall::troubleDismissed,
-                st.olderLoading, wall::older, wallDesk, sociumDesk, channelId = st.channelId, commentsOn = st.commentsEnabled,
+                st.olderLoading, wall::older, wallDesk, sociumDesk, bookDesk, channelId = st.channelId, commentsOn = st.commentsEnabled,
             )
         }
     }

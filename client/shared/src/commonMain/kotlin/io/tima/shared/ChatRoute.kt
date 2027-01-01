@@ -867,6 +867,7 @@ internal fun Members(
     onPerson: ((String) -> Unit)? = null,
 ) {
     val kindNow by rememberUpdatedState(groupKind)
+    val lookNow by rememberUpdatedState(look)
     val store = remember(groupId) {
         MembersStore(
             members = ManageGroupMembers(
@@ -897,6 +898,16 @@ internal fun Members(
     // Состав спрашивается при открытии: он меняется чужими руками, и показывать
     // вчерашний список значит показывать неправду.
     LaunchedEffect(groupId) { store.refresh() }
+
+    // Просьбы вступить (СЦ5): очередь сервер отдаёт владельцу и админу; остальным блока нет.
+    val asks = remember(groupId) {
+        JoinAsks(
+            list = { network.groups.joinRequests(groupId) },
+            answer = { uid, accept -> network.groups.answerJoinRequest(groupId, uid, accept) },
+            nameOf = { uid -> people?.person(uid)?.line(lookNow) ?: ("…" + uid.takeLast(6)) },
+        )
+    }
+    LaunchedEffect(groupId) { asks.refresh() }
 
     // Заявки новых личностей (ДУ6, Р9): видят и решают владелец и модераторы; остальным
     // сервер их не отдаёт, и блока нет.
@@ -929,7 +940,9 @@ internal fun Members(
                 store.refresh()
             }
         },
-        state = state,
+        state = asks.refusal?.let { code ->
+            state.copy(trouble = Tima.words.trouble.run { if (code == "no_connection") noConnection else reason(code) })
+        } ?: state,
         onNumber = store::changedNumber,
         onCountryCode = store::changedCountryCode,
         onInvite = store::invite,
@@ -942,6 +955,8 @@ internal fun Members(
         contacts = contacts,
         onContacts = store::contactsSheet,
         onInviteUser = onInviteCard ?: store::inviteUser,
+        asks = asks.lines,
+        onAnswerAsk = { uid, accept -> scope.launch { if (asks.answerTo(uid, accept)) store.refresh() } },
         claims = claims,
         onConfirmClaim = { userId ->
             scope.launch {

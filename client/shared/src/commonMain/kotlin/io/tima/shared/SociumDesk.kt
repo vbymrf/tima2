@@ -241,6 +241,9 @@ internal fun rememberSociumDesk(core: AppCore): SociumDesk {
 /** Отклик на новый комментарий, разделы и уровни сущностей из настроек, аватары и описания строк каталога. */
 @Composable
 internal fun SociumDesk.Effects(wallDesk: WallDesk) {
+    LaunchedEffect(assembled) {
+        assembled.groupEvents.collect { (_, state) -> if (state == JOIN_ANSWERED) social.refresh() }
+    }
     LaunchedEffect(commentPing) {
         if (commentPing != 0L) wallDesk.page.refresh()
     }

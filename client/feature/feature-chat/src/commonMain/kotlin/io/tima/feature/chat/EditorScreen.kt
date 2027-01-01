@@ -289,6 +289,8 @@ fun EditorScreen(
     onDraft: ((ComposedDoc) -> Unit)? = null,
     /** Название в шапке; `null` — «Редактор». Правка своего сообщения — «Изменение». */
     title: String? = null,
+    /** Раздел «Уровень»; `false` — кругов здесь нет вовсе: у записи Стены (ПЛАН-(ОЛ) §3.3). */
+    levelTab: Boolean = true,
 ) {
     val colors = Tima.colors
     val w = Tima.words.editor
@@ -426,6 +428,7 @@ fun EditorScreen(
             horizontalArrangement = Arrangement.spacedBy(TimaSpacing.about1),
         ) {
             for (t in EditorTab.entries) {
+                if (t == EditorTab.LEVEL && !levelTab) continue
                 io.tima.core.ui.Tab(
                     label = w.tab(t.key),
                     current = t == tab,

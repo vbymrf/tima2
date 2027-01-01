@@ -153,7 +153,7 @@ internal class NavDesk(val core: AppCore) : CoreNames by core {
             Window.Social -> socialTab
             Window.Media -> windowTabs.state(Window.Media, WindowTab.Common).value
             Window.Activity -> windowTabs.state(Window.Activity, WindowTab.Answers).value
-            Window.Page -> windowTabs.state(Window.Page, WindowTab.Feed).value
+            Window.Page -> windowTabs.state(Window.Page, WindowTab.Wall).value
             else -> null
         }
     }

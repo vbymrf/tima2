@@ -35,6 +35,16 @@ class EventStreamProtocolTest {
     }
 
     @Test
+    fun ответ_на_просьбу_вступить_разбирается() {
+        val yes = protocol.decide("""{"event":"group.join_answered","event_id":21,"group_id":"g-1","state":"accepted"}""")
+        assertEquals(EventStreamProtocol.Decision.JoinAnswered("g-1", accepted = true, eventId = 21), yes)
+        val no = protocol.decide("""{"event":"group.join_answered","event_id":22,"group_id":"g-1","state":"declined"}""")
+        assertEquals(EventStreamProtocol.Decision.JoinAnswered("g-1", accepted = false, eventId = 22), no)
+        val broken = protocol.decide("""{"event":"group.join_answered","event_id":23}""")
+        assertTrue(broken is EventStreamProtocol.Decision.Skip, "ответ без группы — пропуск с подтверждением")
+    }
+
+    @Test
     fun история_передана_разбирается() {
         // ИУ3: своё доверенное устройство перезавернуло ключи — новое забирает переписку.
         val ready = protocol.decide("""{"event":"recovery.msg_ready","event_id":12,"chat_id":"c-1","count":3}""")

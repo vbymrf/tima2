@@ -38,8 +38,9 @@ sealed interface PageWriteResult {
  */
 class WriteToPage(private val posts: PagePosts, private val bodies: ComposedBodies) {
 
+    /** [level] — один на все записи Стены: своего круга у записи нет, и оставшийся в черновике не уходит (ПЛАН-(ОЛ) §3.3). */
     suspend fun write(channelId: String, doc: ComposedDoc, level: Int): PageWriteResult =
-        send(doc) { body -> posts.publish(channelId, body, doc.level ?: level) }
+        send(doc) { body -> posts.publish(channelId, body, level) }
 
     /** «Изменить» — те же проверки, что у новой. */
     suspend fun edit(channelId: String, postId: Long, doc: ComposedDoc): PageWriteResult =

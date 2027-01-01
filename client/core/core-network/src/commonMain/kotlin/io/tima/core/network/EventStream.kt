@@ -289,6 +289,7 @@ class EventStream(
                         is EventStreamProtocol.Decision.CallControl,
                         is EventStreamProtocol.Decision.GroupCall,
                         is EventStreamProtocol.Decision.GroupDeleted,
+                        is EventStreamProtocol.Decision.JoinAnswered,
                         is EventStreamProtocol.Decision.IdentityReplaced,
                         is EventStreamProtocol.Decision.DeviceAdded,
                         is EventStreamProtocol.Decision.Rereg,
@@ -305,6 +306,7 @@ class EventStream(
                                 is EventStreamProtocol.Decision.CallControl -> decision.eventId
                                 is EventStreamProtocol.Decision.GroupCall -> decision.eventId
                                 is EventStreamProtocol.Decision.GroupDeleted -> decision.eventId
+                                is EventStreamProtocol.Decision.JoinAnswered -> decision.eventId
                                 is EventStreamProtocol.Decision.IdentityReplaced -> decision.eventId
                                 is EventStreamProtocol.Decision.DeviceAdded -> decision.eventId
                                 is EventStreamProtocol.Decision.Rereg -> decision.eventId

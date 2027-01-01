@@ -142,4 +142,29 @@ class GroupsApiTest {
             "не тот путь: ${request.url}",
         )
     }
+
+    /** Очередь заявок — у владельца и админа; просившему тот же путь отдаёт только своё состояние. */
+    @Test
+    fun заявки_на_вступление_читаются() = runTest {
+        val api = api(json("""{"requests":[{"user_id":"u-2","state":"pending"},{"user_id":"u-1","state":"pending"}]}"""))
+        assertEquals(listOf("u-2", "u-1"), api.joinRequests("g-1"))
+        assertTrue(engine.requestHistory.single().url.encodedPath.endsWith("/api/v1/groups/g-1/join-requests"))
+        assertEquals(emptyList(), api(json("""{"requests":[]}""")).joinRequests("g-1"))
+        assertEquals(null, api(json("""{"my_state":"pending"}""")).joinRequests("g-1"))
+        assertEquals(null, api(json("""{"code":"forbidden"}""", HttpStatusCode.Forbidden)).joinRequests("g-1"))
+    }
+
+    @Test
+    fun ответ_на_заявку_уходит_и_отказ_называется_кодом() = runTest {
+        val api = api(json("""{"user_id":"u-2","state":"accepted"}"""))
+        assertEquals(null, api.answerJoinRequest("g-1", "u-2", accept = true))
+        val request = engine.requestHistory.single()
+        assertEquals("PATCH", request.method.value)
+        assertTrue(request.url.encodedPath.endsWith("/api/v1/groups/g-1/join-requests/u-2"))
+        assertEquals("""{"accept":true}""", body(request))
+
+        val gone = api(json("""{"code":"request_not_found"}""", HttpStatusCode.NotFound))
+        assertEquals("request_not_found", gone.answerJoinRequest("g-1", "u-2", accept = false))
+        assertEquals("""{"accept":false}""", body(engine.requestHistory.single()))
+    }
 }

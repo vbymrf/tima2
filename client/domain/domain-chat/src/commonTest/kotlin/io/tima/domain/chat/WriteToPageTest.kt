@@ -25,10 +25,10 @@ class WriteToPageTest {
     private val body = OpenBody("текст", listOf("текст"), "")
 
     @Test
-    fun уходит_с_уровнем_редактора_или_страницы() = runTest {
+    fun уходит_с_одним_уровнем_на_всю_стену() = runTest {
         assertEquals(PageWriteResult.Published(7), writer(body).write("ch", ComposedDoc.of("текст"), 1))
         writer(body).write("ch", ComposedDoc.of("текст").copy(level = 2), 1)
-        assertEquals(listOf(1, 2), published.map { it.second })
+        assertEquals(listOf(1, 1), published.map { it.second }, "кругов у записей Стены нет: уровень из черновика не уходит")
     }
 
     @Test

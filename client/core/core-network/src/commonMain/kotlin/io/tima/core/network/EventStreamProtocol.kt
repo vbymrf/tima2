@@ -368,6 +368,9 @@ class EventStreamProtocol {
         /** Временная группа звонка удалена: срок вышел (решение 1). */
         data class GroupDeleted(val groupId: String, val eventId: Long?) : Decision
 
+        /** На мою просьбу вступить ответили (ADR-0018 п. 7): [accepted] — я уже участник. */
+        data class JoinAnswered(val groupId: String, val accepted: Boolean, val eventId: Long?) : Decision
+
         /** С номера аккаунта начали заново — новая личность [newUserId] (ДУ6). */
         data class IdentityReplaced(val newUserId: String, val eventId: Long?) : Decision
 
@@ -834,6 +837,10 @@ class EventStreamProtocol {
             "group.deleted" ->
                 json.string("group_id")?.let { Decision.GroupDeleted(it, eventId) }
                     ?: Decision.Skip("group.deleted без group_id", eventId)
+
+            "group.join_answered" ->
+                json.string("group_id")?.let { Decision.JoinAnswered(it, json.string("state") == "accepted", eventId) }
+                    ?: Decision.Skip("group.join_answered без group_id", eventId)
 
             // С номера этого аккаунта начали заново (ДУ6): «это вы? отменить».
             "identity.replaced" -> Decision.IdentityReplaced(json.string("new_user_id").orEmpty(), eventId)

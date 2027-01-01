@@ -78,7 +78,8 @@ const val SOCIAL_ROW_TAG = "social:row"
 @Composable
 fun EntityRow(
     title: String,
-    type: EntityType,
+    /** Вид — ярлычком перед названием; `null` — вида нет: «Ваша Стена» в «Ответах» — не канал для человека. */
+    type: EntityType?,
     role: GroupRole?,
     look: RowLook,
     onClick: () -> Unit,
@@ -92,7 +93,7 @@ fun EntityRow(
     val colors = Tima.colors
     val words = Tima.words.socium
     ListLine(
-        modifier = modifier.testTag(SOCIAL_ROW_TAG).semantics { contentDescription = "$title, ${type.words(words)}" },
+        modifier = modifier.testTag(SOCIAL_ROW_TAG).semantics { contentDescription = listOfNotNull(title, type?.words(words)).joinToString(", ") },
         onClick = onClick,
         left = {
             Box {
@@ -118,7 +119,7 @@ fun EntityRow(
             val about = look.about?.trim()?.takeIf { it.isNotEmpty() }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 lead?.invoke()
-                TypeIcon(type, 18.dp, markBeside = true)
+                type?.let { TypeIcon(it, 18.dp, markBeside = true) }
                 Caption(
                     title,
                     fontSize = TimaType.sz4,

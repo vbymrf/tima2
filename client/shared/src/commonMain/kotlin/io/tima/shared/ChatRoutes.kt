@@ -1,6 +1,7 @@
 package io.tima.shared
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import io.tima.core.call.CallEngine
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
@@ -62,6 +63,7 @@ internal fun AppCore.ChatRoute(
     callEngine: CallEngine?,
 ) {
     val wordsNow = Tima.words
+    val opened = remember(current.chatId, chatsDesk.listState.chats) { chatsDesk.opened(current.chatId) }
     Chat(
         desktop = platform == Platform.DESKTOP,
         postman = assembled.receiver.postman,
@@ -79,7 +81,7 @@ internal fun AppCore.ChatRoute(
         reregWarn = trustDesk.reregOld,
         notices = assembled.notices,
         shelves = catalogDesk.communityShelves,
-        currentShelf = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.sectionId ?: "",
+        currentShelf = opened?.sectionId ?: "",
         onMoveToShelf = { chatId, sectionId ->
             scope.launch { environment.communitySections.moveTo(chatId, sectionId) }
         },
@@ -96,7 +98,7 @@ internal fun AppCore.ChatRoute(
         // Подборка — сообщества, если группа в нём (Решения §11.2).
         community = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }?.communityId,
         // Вид группы — из строки переписки (сверка групп пишет его в базу): сначала вид, потом ключ.
-        groupKind = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.groupKind,
+        groupKind = opened?.groupKind,
         // Буфер переходов — сообщества, если группа в нём; иначе своей переписки (ПЛАН-(БП)).
         // Шапка ветки — к её корню в этой же переписке: звено заменяется, цепочка не растёт.
         onThreadRoot = { root ->
@@ -105,7 +107,7 @@ internal fun AppCore.ChatRoute(
         },
         jumpPlace = navDesk.jumpBuffers.let { buffers ->
             val mineGroup = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }
-            val isGroup = mineGroup != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
+            val isGroup = mineGroup != null || opened?.kind == ChatKind.Group
             val home = mineGroup?.communityId?.ifBlank { null }
             io.tima.feature.chat.JumpPlace(
                 buffers = buffers,
@@ -134,7 +136,7 @@ internal fun AppCore.ChatRoute(
         // копией, своей записью (зашифрованы, а Стена — открытый канал); секретная — нельзя.
         wallSave = run {
             val g = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }
-            val isGroupChat = g != null || chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group
+            val isGroupChat = g != null || opened?.kind == ChatKind.Group
             val w = Tima.words.wall
             when {
                 g?.secret == true -> null
@@ -189,9 +191,9 @@ internal fun AppCore.ChatRoute(
         // Личная переписка: раздел — у собеседника в книге (Р4), меню «•••»
         // переносит его туда же (заказчик 2026-09-18).
         bookSections = bookDesk.bookStateForChats.sections,
-        currentBookSection = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.let(bookDesk.sectionOfChat) ?: "",
+        currentBookSection = opened?.let(bookDesk.sectionOfChat) ?: "",
         onMoveToBookSection = { chatId, sectionId ->
-            val peer = chatsDesk.listState.chats.firstOrNull { it.chatId == chatId }?.peerId
+            val peer = chatsDesk.opened(chatId)?.peerId
             val entry = bookDesk.bookStateForChats.all.firstOrNull { it.userId != null && it.userId == peer }
             scope.launch {
                 if (entry != null) {
@@ -208,20 +210,20 @@ internal fun AppCore.ChatRoute(
         chatId = current.chatId,
         // Нажатие на аватар с именем в шапке — личная страница собеседника.
         // Только у личной переписки: за шапкой группы не один человек.
-        onPerson = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
+        onPerson = opened
             ?.takeIf { it.kind == ChatKind.Personal }
             ?.peerId
             ?.let { peerId -> { where = Where.Person(peerId) } },
         // Имя — тем же механизмом, что в списке (Д14): собеседник по «Виду»,
         // иначе название переписки, иначе то, с чем её открыли. Иначе один
         // человек звался бы в списке одним, а в шапке другим.
-        name = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
+        name = opened
             ?.let { chat ->
                 bookDesk.personOfChat(chat)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE)
                     ?: chat.title
             }
             ?: current.name,
-        peerFace = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
+        peerFace = opened
             ?.let(bookDesk.faceOfChat),
         // Позвонить можно только человеку и только там, где есть чем:
         // у группы собеседника нет, на ПК нет движка. Кнопки тогда нет.
@@ -230,7 +232,7 @@ internal fun AppCore.ChatRoute(
         // и есть чем звонить.
         // Групповой звонок (ГЗ7): в личной — с этим человеком (решение 9), в
         // группе — в ней самой (решение 1); полоса «Идёт звонок» и приглашения.
-        onGroupCall = if (!callDesk.callHost.possible) null else chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.let { chat ->
+        onGroupCall = if (!callDesk.callHost.possible) null else opened?.let { chat ->
             if (chat.kind == ChatKind.Personal) {
                 chat.peerId?.let { peer -> { callDesk.groupDesk.fromPerson(peer) } }
             } else {
@@ -265,25 +267,21 @@ internal fun AppCore.ChatRoute(
                 showCall()
             }
         },
-        onVideoCall = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
+        onVideoCall = opened
             ?.takeIf { it.kind == ChatKind.Personal && callDesk.callHost.possible }
             ?.peerId
             ?.let { peerId ->
                 {
-                    val name = bookDesk.personOfChat(
-                        chatsDesk.listState.chats.first { it.chatId == current.chatId },
-                    )?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
+                    val name = bookDesk.personOfChat(opened)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
                     callDesk.callPerson(peerId, name, true)
                 }
             },
-        onCall = chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }
+        onCall = opened
             ?.takeIf { it.kind == ChatKind.Personal && callDesk.callHost.possible }
             ?.peerId
             ?.let { peerId ->
                 {
-                    val name = bookDesk.personOfChat(
-                        chatsDesk.listState.chats.first { it.chatId == current.chatId },
-                    )?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
+                    val name = bookDesk.personOfChat(opened)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE).orEmpty()
                     callDesk.callPerson(peerId, name, false)
                 }
             },
@@ -295,9 +293,9 @@ internal fun AppCore.ChatRoute(
         pinMay = sociumDesk.socialState.mine.firstOrNull { it.groupId == current.chatId }?.myRole?.let {
             it == io.tima.domain.chat.GroupRole.Owner || it == io.tima.domain.chat.GroupRole.Admin ||
                 it == io.tima.domain.chat.GroupRole.Moderator
-        } ?: (chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Personal),
+        } ?: (opened?.kind == ChatKind.Personal),
         // Текст шапки группы — «Описание» (ЗО4).
-        onShowcase = if (chatsDesk.listState.chats.firstOrNull { it.chatId == current.chatId }?.kind == ChatKind.Group ||
+        onShowcase = if (opened?.kind == ChatKind.Group ||
             sociumDesk.socialState.mine.any { it.groupId == current.chatId }
         ) {
             { where = Where.Showcase("group", current.chatId, chatsDesk.groupTitleOf(current.chatId)) }
