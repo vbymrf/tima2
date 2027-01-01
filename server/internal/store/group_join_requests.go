@@ -28,6 +28,10 @@ type JoinRequest struct {
 // человек имеет право попросить снова, когда обстоятельства изменились, иначе первый
 // отказ становится вечным.
 //
+// Принятая сбрасывается так же (2027-01-01): просит только тот, кого в группе нет, — участнику
+// отказывает вызывающий, — значит, он вышел или его исключили. Прежде строка оставалась 'accepted':
+// человеку отвечали «просьба ушла», а в очередь админа она не попадала уже никогда.
+//
 // Возвращает состояние, в котором заявка оказалась.
 func (s *Store) AskToJoin(ctx context.Context, groupID, userID string) (string, error) {
 	var state string
@@ -35,11 +39,7 @@ func (s *Store) AskToJoin(ctx context.Context, groupID, userID string) (string, 
 		INSERT INTO group_join_requests (group_id, user_id, state)
 		VALUES ($1, $2, 'pending')
 		ON CONFLICT (group_id, user_id) DO UPDATE
-		   SET state = CASE WHEN group_join_requests.state = 'accepted'
-		                    THEN 'accepted' ELSE 'pending' END,
-		       asked_at = CASE WHEN group_join_requests.state = 'accepted'
-		                       THEN group_join_requests.asked_at ELSE now() END,
-		       answered_at = NULL, answered_by = NULL
+		   SET state = 'pending', asked_at = now(), answered_at = NULL, answered_by = NULL
 		RETURNING state`, groupID, userID).Scan(&state)
 	return state, err
 }
