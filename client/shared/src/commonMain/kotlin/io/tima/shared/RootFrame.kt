@@ -359,7 +359,7 @@ internal fun AppCore.Frame(
             io.tima.feature.shell.WindowNav(
                 current = window,
                 windows = io.tima.feature.shell.navWindows(),
-                counters = windowCounters(chatsDesk.noticeCounts, wallDesk.pageNow.wall?.followersNew ?: 0, wallDesk.friendsState.newCount),
+                counters = windowCounters(chatsDesk.noticeCounts, wallDesk.pageNow.wall?.followersNew ?: 0),
                 onSelect = { navDesk.goToWindow(it, Via.Panel) },
             )
         } else {
@@ -406,7 +406,7 @@ internal fun AppCore.Frame(
                 current = window,
                 // Рейка ПК — в точку окна: с его цепочкой подокон (ПЛАН-(МП) М3).
                 onSelect = { selected -> navigator.enter(selected, Via.Rail) },
-                counters = windowCounters(chatsDesk.noticeCounts, wallDesk.pageNow.wall?.followersNew ?: 0, wallDesk.friendsState.newCount),
+                counters = windowCounters(chatsDesk.noticeCounts, wallDesk.pageNow.wall?.followersNew ?: 0),
                 onSettings = navDesk.toSettings,
                 inCall = callDesk.callHost.active,
                 bench = callDesk.benchState.on,

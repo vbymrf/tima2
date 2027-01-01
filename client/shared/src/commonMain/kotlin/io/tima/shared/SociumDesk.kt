@@ -40,9 +40,15 @@ internal class SociumDesk(val core: AppCore, sociumWords: SociumWords) : CoreNam
     // Снимок «Каталога» — в настройках устройства под номером личности (заказчик 2026-11-19): при запуске окно
     // сразу показывает прошлые строки, сеть потом обновляет.
     val social = SocialStore(
-        GroupsOverHttp(network.groups), scope, network.communities, channels = { network.channels.mine() },
+        GroupsOverHttp(network.groups), scope, network.communities,
+        channels = {
+            network.channels.mine()?.also { l -> assembled.liveStates?.listed("channel", l.map { it.channelId }.toSet()) }
+        },
         restore = { SocialSnapshot.decode(runCatching { environment.settings.all().first()[SocialSnapshot.key(session.userId)] }.getOrNull()) },
-        keep = { s -> environment.settings.put(SocialSnapshot.key(session.userId), SocialSnapshot.encode(s)) },
+        keep = { s ->
+            environment.settings.put(SocialSnapshot.key(session.userId), SocialSnapshot.encode(s))
+            assembled.liveStates?.listed("group", s.mine.map { it.groupId }.toSet())
+        },
     )
     // Под записью ответили — перечитываем страницу, если она открыта. Счётчик под записью
     // меняется сам, без нажатия (ADR-0024, следствие 5).

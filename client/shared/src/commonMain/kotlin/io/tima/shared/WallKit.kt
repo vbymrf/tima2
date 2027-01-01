@@ -107,7 +107,7 @@ internal class WallDesk(val core: AppCore) : CoreNames by core {
     val wallKit = WallKit(network, page)
     val wallReactions = androidx.compose.runtime.mutableStateMapOf<Long, io.tima.domain.chat.Reactions>()
     // «Друзья» в «Социуме» — лента Стен друзей и подписок (ПЛАН-(ОЛ) ОЛ16). Полученное не вычищается; число новых —
-    // на вкладке и на окне, без уведомлений на телефон (11а).
+    // только на вкладке, без уведомлений на телефон и без числа на окне (11а, заказчик 2027-01-01).
     val friendsFeed = FriendsFeedStore(
         network.walls, scope,
         seenLoad = { runCatching { environment.settings.all().first()["friends.seen.${session.userId}"]?.toLongOrNull() }.getOrNull() ?: 0L },
@@ -152,7 +152,7 @@ internal fun WallDesk.ShelfJobs() {
 }
 
 /**
- * Опрос раз в минуту: число новых в «Друзьях» и новых подписчиков своей Стены (Р13) — на окнах «Социум» и
+ * Опрос раз в минуту: число новых в «Друзьях» — на вкладке, новых подписчиков своей Стены (Р13) — на окне
  * «Страница».
  */
 @Composable

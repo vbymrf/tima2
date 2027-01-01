@@ -935,7 +935,7 @@ private fun App(
 
     if (accountsDesk.SwitcherOverlay(
             accounts, newsOf, cardOf, lostOf, unsent, onSwitchAccount, onLeave, onExit,
-            callDesk.callHost, callDesk.benchState, chatsDesk.noticeCounts, wallDesk.pageNow, wallDesk.friendsState, navDesk.goToWindow, place,
+            callDesk.callHost, callDesk.benchState, chatsDesk.noticeCounts, wallDesk.pageNow, navDesk.goToWindow, place,
         )
     ) return
 

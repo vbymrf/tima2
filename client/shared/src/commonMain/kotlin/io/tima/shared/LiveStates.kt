@@ -42,6 +42,8 @@ class LiveStates(
     private val settings: Settings,
     private val scope: CoroutineScope,
     private val now: () -> Long = { msNow() },
+    /** Каналы со строкой в «Каталоге» — с сервера, без Стен людей; `null` — нет связи. */
+    private val catalogue: suspend () -> Set<String>? = { null },
 ) {
     /** Свои кадры живому каналу. Старые вытесняются: устаревшее «печатает» хуже потерянного. */
     val frames: Channel<String> = Channel(capacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -86,8 +88,12 @@ class LiveStates(
      */
     var onTopRaised: (suspend (String, String, Long) -> Unit)? = null
 
-    /** Непрочитанное вершины стало 0 — прочитано на другом устройстве: уведомление сущности снять (2026-11-30). */
-    var onTopCleared: (suspend (String, String) -> Unit)? = null
+    /** Непрочитанное вершины стало 0: уведомление сущности снять (2026-11-30). Третье — почему, словами для журнала. */
+    var onTopCleared: (suspend (String, String, String) -> Unit)? = null
+
+    /** Каналы, у которых строка в «Каталоге» есть и у которых её точно нет, — на время запуска. */
+    private var rows: Set<String> = emptySet()
+    private val outside = mutableSetOf<String>()
 
     fun isMuted(kind: String, entityId: String): Boolean = "$kind:$entityId" in _muted.value
 
@@ -111,7 +117,9 @@ class LiveStates(
     /** Сохранённое прочитано — сверка при запуске ждёт его, иначе увидела бы пустоту и сняла всё (2026-11-30). */
     private val loadJob: Job = scope.launch {
             val saved = runCatching { settings.all().first() }.getOrDefault(emptyMap())
-            rev = saved[REV]?.toLongOrNull() ?: 0
+            // Один раз — ленту с начала (2027-01-01): прочитанное до 328 лежит здесь непрочитанным ([readEntity]), и
+            // сервер сам его не повторит. Повтор безвреден: строка ленты — состояние, а не событие.
+            rev = if (saved[TOPS_AGAIN] == "1") saved[REV]?.toLongOrNull() ?: 0 else 0
             _receipts.value = saved.filterKeys { it.startsWith(RECEIPT) }.mapNotNull { (k, v) ->
                 val (d, r) = v.split(':').mapNotNull { it.toLongOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
                 k.removePrefix(RECEIPT) to ChatReceipt(d, r)
@@ -133,7 +141,47 @@ class LiveStates(
     suspend fun activeTops(): Set<String> {
         loadJob.join()
         val muted = _muted.value
-        return _tops.value.filter { (key, top) -> top.unread > 0 && key !in muted }.keys
+        val active = _tops.value.filter { (key, top) -> top.unread > 0 && key !in muted }.keys
+        return lock.withLock { active.filter { !it.startsWith(CHANNEL) || hasRow(it.removePrefix(CHANNEL)) } }.toSet()
+    }
+
+    /**
+     * Список групп или каналов пришёл с сервера: у сущности без строки в «Каталоге» нет и уведомления — открыть её
+     * негде, и число на «Социуме» осталось бы навсегда (заказчик 2027-01-01). Так выглядят Стены людей — внутри это
+     * каналы — и то, откуда вышел с непрочитанным.
+     */
+    suspend fun listed(kind: String, ids: Set<String>) {
+        loadJob.join()
+        lock.withLock { keepListed(kind, ids) }
+    }
+
+    private suspend fun keepListed(kind: String, ids: Set<String>) {
+        if (kind == "channel") {
+            rows = ids
+            outside -= ids
+        }
+        val gone = _tops.value.filter { (key, top) ->
+            top.unread > 0 && key.startsWith("$kind:") && key.substringAfter(':') !in ids
+        }
+        for ((key, top) in gone) {
+            store(key, top.copy(unread = 0))
+            onTopCleared?.invoke(kind, key.substringAfter(':'), "строки в «Каталоге» нет")
+        }
+    }
+
+    /** Есть ли у канала строка в «Каталоге». Незнакомый — один вопрос серверу; нет связи — считаем, что есть. */
+    private suspend fun hasRow(channelId: String): Boolean {
+        if (channelId in rows) return true
+        if (channelId in outside) return false
+        keepListed("channel", catalogue() ?: return true)
+        if (channelId in rows) return true
+        outside += channelId
+        return false
+    }
+
+    private suspend fun store(key: String, top: Top) {
+        _tops.value = _tops.value + (key to top)
+        runCatching { settings.put(TOP + key, top.saved()) }
     }
 
     /** Группы с непрочитанным — отключённые тоже: ответ мне держится и в них (ПЛАН-(УО) УО-В1). */
@@ -158,11 +206,13 @@ class LiveStates(
             if (signal in 0..rev) return
             val page = api.page(maxOf(rev, 0)) ?: return
             val shift = if (page.nowMs > 0) now() - page.nowMs else 0
+            val again = rev <= 0
             for (row in page.rows) apply(row, shift)
             if (page.rev > rev) {
                 rev = page.rev
                 runCatching { settings.put(REV, rev.toString()) }
             }
+            if (again) runCatching { settings.put(TOPS_AGAIN, "1") }
         }
     }
 
@@ -193,16 +243,18 @@ class LiveStates(
             is StateRow.Top -> {
                 val key = "${row.kind}:${row.entityId}"
                 val was = _tops.value[key]
-                val fresh = Top(row.topId, row.unread, row.topAtMs, row.preview.ifEmpty { was?.preview.orEmpty() })
-                if (fresh != was) {
-                    _tops.value = _tops.value + (key to fresh)
-                    runCatching { settings.put(TOP + key, "${fresh.topId}:${fresh.unread}:${fresh.atMs}:${fresh.preview}") }
-                }
+                // Запись на Стене человека приходит как «новое в канале», а строки у неё нет: новое там показывает
+                // вкладка «Друзья», не уведомление.
+                val unread = if (row.unread > 0 && row.kind == "channel" && !hasRow(row.entityId)) 0 else row.unread
+                val fresh = Top(row.topId, unread, row.topAtMs, row.preview.ifEmpty { was?.preview.orEmpty() })
+                if (fresh != was) store(key, fresh)
                 // Новое, а не отметка прочтения с другого устройства: вершина выросла.
-                if (row.topId > (was?.topId ?: 0) && row.unread > 0 && key !in _muted.value) {
+                if (row.topId > (was?.topId ?: 0) && unread > 0 && key !in _muted.value) {
                     onTopRaised?.invoke(row.kind, row.entityId, row.topId)
                 }
-                if ((was?.unread ?: 0) > 0 && row.unread == 0) onTopCleared?.invoke(row.kind, row.entityId)
+                if ((was?.unread ?: 0) > 0 && row.unread == 0) {
+                    onTopCleared?.invoke(row.kind, row.entityId, "прочитано на другом устройстве")
+                }
             }
             is StateRow.Notify -> {
                 val key = "${row.kind}:${row.entityId}"
@@ -281,12 +333,20 @@ class LiveStates(
         }
     }
 
-    /** Дочитал открытую группу или канал до [readId] (ПЛАН-(ОУ)): число гаснет у себя сразу. */
+    /**
+     * Дочитал открытую группу или канал до [readId] (ПЛАН-(ОУ)): число гаснет у себя сразу — и на диске тоже. До 328
+     * гасло только в памяти, а ответ сервера «непрочитанного 0» с нею совпадал и не записывался: после перезапуска
+     * сверка видела «1» и заводила уведомление прочитанному заново.
+     */
     fun readEntity(kind: String, entityId: String, readId: Long) {
         if (readId <= 0) return
         val key = "$kind:$entityId"
-        _tops.value[key]?.let { _tops.value = _tops.value + (key to it.copy(unread = 0)) }
-        scope.launch { api.readEntity(kind, entityId, readId) }
+        val read = _tops.value[key]?.copy(unread = 0)
+        if (read != null) _tops.value = _tops.value + (key to read)
+        scope.launch {
+            if (read != null) runCatching { settings.put(TOP + key, read.saved()) }
+            api.readEntity(kind, entityId, readId)
+        }
     }
 
     private val readSent = mutableMapOf<String, Long>()
@@ -308,6 +368,12 @@ class LiveStates(
         const val REV = "states.rev"
         const val RECEIPT = "states.receipt."
         const val TOP = "states.top."
+        const val CHANNEL = "channel:"
+
+        /** Лента с начала уже перечитана — см. загрузку сохранённого. */
+        const val TOPS_AGAIN = "states.tops.again"
+
+        fun Top.saved(): String = "$topId:$unread:$atMs:$preview"
         const val MUTED = "states.muted."
         const val PRESENCE_EVERY_MS = 30_000L
         const val WATCH_EVERY_MS = 60_000L

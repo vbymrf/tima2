@@ -16,6 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -441,6 +442,8 @@ fun Tab(
      * посмотреть», — а два цвета с одним смыслом человек читает как два разных.
      */
     count: Int = 0,
+    /** Число — сколько нового, а не уведомление: чёрным на белом ([Counter], `plain`). */
+    plainCount: Boolean = false,
 ) {
     val colors = Tima.colors
     Row(
@@ -457,7 +460,14 @@ fun Tab(
             weight = FontWeight.Bold,
             color = if (current) colors.onAccent else colors.text2,
         )
-        Counter(count)
+        // Кружок выше строки слова. Своей высоты ряду он не добавляет: новое приходит само, и лента под вкладками
+        // прыгала бы на глазах. Место ему есть — в полях вкладки сверху и снизу.
+        val still = Modifier.layout { measurable, limits ->
+            val circle = measurable.measure(limits)
+            val height = minOf(circle.height, LABEL_LINE.roundToPx())
+            layout(circle.width, height) { circle.place(0, (height - circle.height) / 2) }
+        }
+        Counter(count, if (plainCount) still else Modifier, plain = plainCount)
     }
 }
 
@@ -469,6 +479,9 @@ fun Tab(
  * остальным. Число подобрано под ширину ряда, а не под лестницу, — см. KDoc у [Tab].
  */
 private val TAB_SIDE = 11.dp
+
+/** Высота строки слова во вкладке — с нею ряд стоит без числа. */
+private val LABEL_LINE = 15.dp
 
 /**
  * Виды чипа.
@@ -496,13 +509,24 @@ fun Counter(
      * отправленных — зелёным ниже, оранжевым — полученных»). Текст на зелёном белый.
      */
     green: Boolean = false,
+    /**
+     * Чёрным на белом — число нового, которое уведомлением не является: вкладка «Друзья» (заказчик 2027-01-01,
+     * `doc/Layout-UI-light/пробы-ленты/друзья.html`). Черта по краю — иначе на светлом ряду вкладок белого не видно.
+     */
+    plain: Boolean = false,
 ) {
     if (howMany <= 0) return
     val colors = Tima.colors
+    val fill = when {
+        green -> colors.navigation
+        plain -> colors.onAccent
+        else -> colors.activity
+    }
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
-            .background(if (green) colors.navigation else colors.activity, CircleShape)
+            .background(fill, CircleShape)
+            .then(if (plain) Modifier.border(1.dp, colors.line, CircleShape) else Modifier)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {

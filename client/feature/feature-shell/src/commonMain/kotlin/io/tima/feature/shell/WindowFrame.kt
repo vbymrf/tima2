@@ -262,6 +262,8 @@ fun TabRow(
                 onClick = { onTab(tab) },
                 modifier = Modifier.testTag(tab.tag()),
                 count = countOf(tab),
+                // «Друзья» уведомлений не шлют: число — сколько нового, не янтарём (заказчик 2027-01-01).
+                plainCount = tab == WindowTab.Friends,
             )
         }
         trailing?.invoke()

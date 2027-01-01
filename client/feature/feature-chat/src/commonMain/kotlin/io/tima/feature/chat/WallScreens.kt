@@ -23,8 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -192,6 +194,15 @@ fun WallScreen(
         val listState = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val away by remember { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
+        // Стоял у нижнего края — там и остаётся: список держит прежнюю запись на месте, и новая вставала под краем —
+        // число на «Друзьях» уже погасло, а показать нечего (2027-01-01). Листал старое — место не трогаем.
+        val newest = entries.maxOf { it.postId }
+        var last by remember { mutableLongStateOf(newest) }
+        LaunchedEffect(newest) {
+            val added = entries.count { it.postId > last }
+            if (added > 0 && listState.firstVisibleItemIndex <= added) listState.scrollToItem(0)
+            last = newest
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // Новые — внизу, как в канале (Р2): список перевёрнут, свежая запись у нижнего края.
             LazyColumn(Modifier.fillMaxSize().testTag(WallTags.LIST), state = listState, reverseLayout = true) {

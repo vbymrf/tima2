@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import io.tima.core.database.TimaDatabase
 import io.tima.domain.account.Session
 import io.tima.core.encryption.DeviceTokenSignerOverKodium
 import io.tima.core.encryption.deviceIdentityFrom
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Сборка приложения: где конкретные подсистемы соединяются в одно.
@@ -148,8 +150,12 @@ private const val EPOCH_PUBLISH_PAUSE_MS = 10_000L
  * `remember` здесь остаётся только затем, чтобы не спрашивать её на каждую перерисовку.
  *
  * **При запуске окно её не ждёт** (беда 2026-12-31, решение заказчика 2027-01-01): сборка идёт секунды, и первый
- * кадр стоял в ней весь. Теперь она собирается на фоновом потоке, а окно тем временем рисует каркас. Готовая —
- * служба успела раньше, окно пересоздала система — отдаётся сразу, каркас не мелькает.
+ * кадр стоял в ней весь. Теперь она собирается на фоновом потоке, а окно тем временем рисует каркас. Окно
+ * пересоздала система — готовая отдаётся сразу, каркас не мелькает.
+ *
+ * **Первому окну процесса каркас — и тогда, когда состав уже готов** (328): с ключом по первому обращению он готов
+ * раньше первого кадра, а само окно на слабом телефоне строится полторы секунды — без каркаса человек ждал бы их
+ * перед пустым экраном.
  *
  * Смена аккаунта — как прежде: каркас посреди работы закрыл бы открытые окна и начал их заново.
  *
@@ -166,17 +172,24 @@ fun assemble(
     val id = device.session.deviceId
     fun collect() = ChannelHost.assembled(id) { buildAssembled(entry, device, build, deviceDatabase, firstAccount) }
     val first = remember { device }
-    var made by remember(device) { mutableStateOf(ChannelHost.ready(id) ?: if (device !== first) collect() else null) }
+    var made by remember(device) { mutableStateOf(if (device !== first) collect() else ChannelHost.ready(id)?.takeIf { frameShown }) }
     if (made == null) {
         LaunchedEffect(device) {
             val started = TimeSource.Monotonic.markNow()
             val done = withContext(Dispatchers.Default) { collect() }
             Journal.note(LogCode.APP_START, "состав собран — каркас сменяется окном", "ждали мс" to started.elapsedNow().inWholeMilliseconds)
+            // Второй кадр значит, что первый нарисован. Со сроком: окно могут открыть свёрнутым, кадров тогда нет.
+            withTimeoutOrNull(FRAME_WAIT_MS) { repeat(2) { withFrameNanos { } } }
+            frameShown = true
             made = done
         }
     }
     return made
 }
+
+/** Первое окно этого процесса уже показало каркас — следующим он не нужен. */
+private var frameShown = false
+private const val FRAME_WAIT_MS = 500L
 
 /**
  * Собрать всё для заведённого устройства.
@@ -323,6 +336,7 @@ fun buildAssembled(
             api = network.states,
             settings = environment.settings,
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+            catalogue = { network.channels.mine()?.map { it.channelId }?.toSet() },
         )
 
         // Разбор тела — в журнал (ПЛАН-(ЖС) §2, §4): без оформления, медленный разбор строки ввода и
@@ -416,7 +430,7 @@ fun buildAssembled(
         // Новое в открытой группе или канале — строка «Новое сообщение в группе» / «Новое в канале»
         // без текста (ПЛАН-(ОУ)). Число каналов гаснет при открытии «Социума» (заказчик 2026-10-08).
         liveStates.onTopRaised = { kind, entityId, topId -> notices.entityNew(kind, entityId, topId) }
-        liveStates.onTopCleared = { kind, entityId -> notices.entityRead(kind, entityId, "прочитано на другом устройстве") }
+        liveStates.onTopCleared = { kind, entityId, by -> notices.entityRead(kind, entityId, by) }
 
         val addressing = io.tima.domain.chat.GroupAddressing(
             me = device.session.userId,

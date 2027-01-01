@@ -327,8 +327,6 @@ internal fun windowCounters(
     counts: io.tima.domain.chat.NoticeCounts,
     /** Новые подписчики Стены — на «Странице», как новые сообщения (ПЛАН-(ОЛ) Р13). */
     wallFollowersNew: Int = 0,
-    /** Новое в «Друзьях» — на «Социуме» (ПЛАН-(ОЛ) 11а). */
-    friendsNew: Int = 0,
 ): Map<Window, Int> {
     // Счётчик идёт ЗА перепиской, а не остаётся там, где она лежала. Группы уехали на
     // вкладку окна 5 — значит и новое в них считается окну 5. Иначе человек видит
@@ -341,10 +339,11 @@ internal fun windowCounters(
     val phone = counts.tab(io.tima.domain.chat.NoticeTab.Chats) + counts.tab(io.tima.domain.chat.NoticeTab.Calls)
     // Каналы и группы — в «Социуме»: там их каталог (ПЛАН-(ОУ), ПЛАН-(СЦ)). Прежде группы считались «Странице»
     // (вкладка «Группы» окна 5) — заказчик 2026-11-19: «уведомления приходят на Страницу», а в «Социуме» — ничего.
+    // Новое в «Друзьях» сюда не входит (заказчик 2027-01-01): это не уведомление, его число — на самой вкладке.
     val social = counts.tab(io.tima.domain.chat.NoticeTab.Channels) + counts.tab(io.tima.domain.chat.NoticeTab.Groups)
     return buildMap {
         if (phone > 0) put(Window.Phone, phone)
-        if (social + friendsNew > 0) put(Window.Social, social + friendsNew)
+        if (social > 0) put(Window.Social, social)
         if (wallFollowersNew > 0) put(Window.Page, wallFollowersNew)
     }
 }

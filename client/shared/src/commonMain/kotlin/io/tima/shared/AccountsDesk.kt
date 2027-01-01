@@ -204,7 +204,6 @@ internal fun AccountsDesk.SwitcherOverlay(
     benchState: BenchState,
     noticeCounts: io.tima.domain.chat.NoticeCounts,
     pageNow: io.tima.feature.chat.PageState,
-    friendsState: io.tima.feature.chat.FriendsFeedState,
     goToWindow: (Window, Via) -> Unit,
     place: String,
 ): Boolean {
@@ -254,7 +253,7 @@ internal fun AccountsDesk.SwitcherOverlay(
             alias = profileState.savedNickname.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "",
             phone = profileState.phone,
             avatar = remember(profileState.avatarBytes) { profileState.avatarBytes?.let(::decodeImage) },
-            counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount),
+            counters = windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0),
             onSelect = { selected ->
                 goToWindow(selected, Via.Switcher)
                 windowSwitcher = false
@@ -276,7 +275,7 @@ internal fun AccountsDesk.SwitcherOverlay(
             currentAccount = session.userId,
             unsent = unsent,
             // У текущего — непрочитанное окон: оно уже посчитано для чисел на окнах выше.
-            news = accountNews + (session.userId to windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0, friendsState.newCount).values.sum()),
+            news = accountNews + (session.userId to windowCounters(noticeCounts, pageNow.wall?.followersNew ?: 0).values.sum()),
             onAccount = { userId ->
                 if ((unsent[session.userId] ?: 0) > 0) {
                     leavingTo = userId
