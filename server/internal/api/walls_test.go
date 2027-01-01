@@ -4,9 +4,12 @@ package api
 // лента друзей. Решения заказчика 2026-12-31 — в плане, §0.
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"tima/server/migrations"
 )
 
 type wallItem struct {
@@ -297,6 +300,100 @@ func TestЛентаДрузей(t *testing.T) {
 	authedJSON(t, ts, "GET", "/api/v1/users/me/feed/friends?count=1&after="+itoa(oldest), пётр.token, nil, &count)
 	if count.Count != 2 {
 		t.Fatalf("новых после старейшей: %d", count.Count)
+	}
+}
+
+// Запись на Стене не поднимает подписчикам «новое в канале» (заказчик 2027-01-01): внутри Стена — канал, но в
+// «Каталоге» её нет, и такое уведомление негде открыть. Обычный канал того же человека — поднимает.
+func TestЗаписьНаСтенеНеУведомляетКакКанал(t *testing.T) {
+	ts, srv := setup(t)
+	анна := registerDevice(t, ts, "+79990000475")
+	пётр := registerDevice(t, ts, "+79990000476")
+	if code := открытьЛенту(t, ts, анна.token, пётр.userID); code != http.StatusCreated && code != http.StatusOK {
+		t.Fatalf("открыть Стену: %d", code)
+	}
+	ctx := context.Background()
+	стена, err := srv.Store.FeedOf(ctx, анна.userID)
+	if err != nil || стена == "" {
+		t.Fatalf("Стена Анны: %q %v", стена, err)
+	}
+	if code := postAuthed(t, ts, анна.token, "POST", "/api/v1/channels/"+стена+"/posts",
+		map[string]string{"text": "первый снег"}, nil); code != http.StatusCreated {
+		t.Fatalf("запись на Стене: %d", code)
+	}
+	var page statesPage
+	getAuthed(t, ts, пётр.token, "/api/v1/users/me/states?after=0", &page)
+	if top := topOf(t, page, стена); top != nil {
+		t.Fatalf("Стена подняла вершину канала: %+v", top)
+	}
+	var count struct {
+		Count int `json:"count"`
+	}
+	authedJSON(t, ts, "GET", "/api/v1/users/me/feed/friends?count=1&after=0", пётр.token, nil, &count)
+	if count.Count != 1 {
+		t.Fatalf("на вкладке «Друзья» новых %d, ждали 1", count.Count)
+	}
+}
+
+// Вершина Стены, поднятая до починки: миграция 0105 отмечает её прочитанной и даёт новый номер ленты — клиент
+// увидит «непрочитанного нет» и снимет уведомление сам. Вершина обычного канала не трогается.
+func TestМиграцияГаситВершиныСтен(t *testing.T) {
+	ts, srv := setup(t)
+	анна := registerDevice(t, ts, "+79990000477")
+	пётр := registerDevice(t, ts, "+79990000478")
+	открытьЛенту(t, ts, анна.token, пётр.userID)
+	ctx := context.Background()
+	стена, _ := srv.Store.FeedOf(ctx, анна.userID)
+	var канал struct {
+		ChannelID string `json:"channel_id"`
+	}
+	postAuthed(t, ts, анна.token, "POST", "/api/v1/channels", map[string]string{"title": "Анонсы"}, &канал)
+	postAuthed(t, ts, пётр.token, "POST", "/api/v1/channels/"+канал.ChannelID+"/subscribe", nil, nil)
+	for _, id := range []string{стена, канал.ChannelID} {
+		if code := postAuthed(t, ts, анна.token, "POST", "/api/v1/channels/"+id+"/posts",
+			map[string]string{"text": "запись"}, nil); code != http.StatusCreated {
+			t.Fatalf("запись: %d", code)
+		}
+	}
+	db := testDB(t)
+	var postID int64
+	if err := db.QueryRow(ctx, `SELECT max(post_id) FROM channel_posts WHERE channel_id = $1`, стена).Scan(&postID); err != nil {
+		t.Fatal(err)
+	}
+	// Так вершину заводил сервер до починки.
+	if _, err := db.Exec(ctx, `
+		WITH top AS (INSERT INTO state_tops (user_id, rev) VALUES ($1, 1)
+		             ON CONFLICT (user_id) DO UPDATE SET rev = state_tops.rev + 1 RETURNING rev)
+		INSERT INTO entity_tops (owner_id, kind, entity_id, top_id, top_at_ms, rev)
+		SELECT $1, 'channel', $2, $3, 5, rev FROM top`, пётр.userID, стена, postID); err != nil {
+		t.Fatal(err)
+	}
+	var before statesPage
+	getAuthed(t, ts, пётр.token, "/api/v1/users/me/states?after=0", &before)
+	if top := topOf(t, before, стена); top == nil || top.Unread != 1 {
+		t.Fatalf("до миграции: %+v", top)
+	}
+	sql, err := migrations.FS.ReadFile("0105_walls_without_tops.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := db.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("миграция, прогон %d: %v", i+1, err)
+		}
+		var page statesPage
+		getAuthed(t, ts, пётр.token, "/api/v1/users/me/states?after="+itoa(uint64(before.Rev)), &page)
+		if top := topOf(t, page, стена); top == nil || top.Unread != 0 {
+			t.Fatalf("прогон %d: вершина Стены не погашена или не дошла: %+v", i+1, top)
+		}
+		if page.Rev != before.Rev+1 {
+			t.Fatalf("прогон %d: номер ленты %d, ждали %d", i+1, page.Rev, before.Rev+1)
+		}
+		var all statesPage
+		getAuthed(t, ts, пётр.token, "/api/v1/users/me/states?after=0", &all)
+		if top := topOf(t, all, канал.ChannelID); top == nil || top.Unread != 1 {
+			t.Fatalf("прогон %d: задета вершина обычного канала: %+v", i+1, top)
+		}
 	}
 }
 

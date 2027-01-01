@@ -16,6 +16,10 @@ type RaisedTop struct {
 
 // RaiseTops — новое сообщение или пост в сущности «зашли, забрали»: вершина у каждого из
 // owners одним запросом. Вершина только растёт.
+//
+// СТЕНА ЧЕЛОВЕКА ВЕРШИНЫ НЕ ПОДНИМАЕТ (заказчик 2027-01-01): внутри она канал, но «новое в канале»
+// о ней открыть негде — в «Каталоге» Стен нет, и число на «Социуме» не снималось никогда. Новое на
+// Стенах показывает вкладка «Друзья» своим запросом (`/users/me/feed/friends?count=1`).
 func (s *Store) RaiseTops(ctx context.Context, kind, entityID string, owners []string, topID, topAtMs int64) ([]RaisedTop, error) {
 	if len(owners) == 0 {
 		return nil, nil
@@ -23,7 +27,8 @@ func (s *Store) RaiseTops(ctx context.Context, kind, entityID string, owners []s
 	rows, err := s.pool.Query(ctx, `
 		WITH top AS (
 			INSERT INTO state_tops (user_id, rev)
-			SELECT unnest($3::uuid[]), 1
+			SELECT o, 1 FROM unnest($3::uuid[]) AS o
+			 WHERE $1 <> 'channel' OR NOT EXISTS (SELECT 1 FROM user_feeds f WHERE f.channel_id = $2::uuid)
 			ON CONFLICT (user_id) DO UPDATE SET rev = state_tops.rev + 1
 			RETURNING user_id, rev
 		), up AS (
