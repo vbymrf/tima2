@@ -582,6 +582,87 @@ class CallHostTest {
         assertEquals("Аня", host.peer)
     }
 
+    // ── КТО ЗАКОНЧИЛ, ТОТ И ПРАВ (беда 2026-12-31) ──────────────────────────────
+
+    /**
+     * Трубку положил собеседник: сервер сказал об этом сразу, а движок ещё ждёт его возврата и держит «разговор
+     * идёт». Раньше ведущий верил движку и на секунду возвращался в разговор — снова «занят», снова счёт времени.
+     */
+    @Test
+    fun положенный_звонок_не_оживает_от_слова_движка() = runTest {
+        val engine = FakeEngine()
+        val host = host(engine = engine)
+        host.ring(callId = "первый", fromId = "u-1", fromName = "Аня", video = false)
+        host.accept()
+        engine.say(CallState(stage = CallStage.Connected, callId = "первый"))
+        assertEquals(CallStage.Connected, host.state.stage)
+
+        host.hangUp()
+        engine.say(CallState(stage = CallStage.Connected, callId = "первый", peerAway = true))
+
+        assertEquals(CallStage.Ended, host.state.stage, "законченный звонок вернулся в разговор")
+        assertFalse(host.busyNow, "законченный звонок снова занял телефон")
+        assertFalse(host.state.peerAway, "ждём возврата собеседника в законченном звонке")
+    }
+
+    /** Окно закрыли, а движок договаривает про тот же звонок: микрофон, камера, «конец» — всё это уже ни о чём. */
+    @Test
+    fun после_закрытия_окна_слово_о_прежнем_звонке_не_принимается() = runTest {
+        val engine = FakeEngine()
+        val host = host(engine = engine)
+        host.ring(callId = "первый", fromId = "u-1", fromName = "Аня", video = false)
+        host.accept()
+        engine.say(CallState(stage = CallStage.Connected, callId = "первый"))
+        host.hangUp()
+        host.close()
+
+        engine.say(CallState(stage = CallStage.Ended, callId = "первый", cameraOn = true))
+
+        assertEquals(CallState(), host.state, "закрытый звонок кончился ещё раз")
+    }
+
+    /** Поздний конец прошлого звонка не кончает следующий, начатый сразу за ним. */
+    @Test
+    fun поздний_конец_прошлого_не_кончает_следующий() = runTest {
+        val engine = FakeEngine()
+        val host = host(engine = engine)
+        host.ring(callId = "первый", fromId = "u-1", fromName = "Аня", video = false)
+        host.accept()
+        engine.say(CallState(stage = CallStage.Connected, callId = "первый"))
+        host.hangUp()
+        host.ring(callId = "второй", fromId = "u-2", fromName = "Борис", video = false)
+
+        engine.say(CallState(stage = CallStage.Ended, callId = "первый"))
+        assertEquals(CallStage.Connecting, host.state.stage, "второй звонок кончился словом о первом")
+
+        host.accept()
+        engine.say(CallState(stage = CallStage.Connected, callId = "второй"))
+        assertEquals(CallStage.Connected, host.state.stage, "второй звонок не соединился")
+    }
+
+    /** Обратная сторона: из группового вышли и вошли в тот же снова — номер звонка прежний, а звонок живой. */
+    @Test
+    fun групповой_вышли_и_вошли_снова_он_опять_живой() = runTest {
+        val calls = object : Calls {
+            fun door(id: String) = CallStep.Door(CallDoor(callId = id, room = "комната", url = "wss://х", token = "жетон"))
+            override suspend fun start(peerId: String, video: Boolean): CallStep = door("дверь")
+            override suspend fun answer(callId: String): CallStep = door(callId)
+            override suspend fun join(callId: String): CallStep = door(callId)
+            override suspend fun end(callId: String, busy: Boolean): Boolean = true
+        }
+        val engine = FakeEngine()
+        val host = host(calls = calls, engine = engine)
+        host.joinGroup("г1", "группа", "Планёрка", video = false)
+        engine.say(CallState(stage = CallStage.Connected, callId = "г1"))
+        host.hangUp()
+        assertEquals(CallStage.Ended, host.state.stage)
+
+        host.joinGroup("г1", "группа", "Планёрка", video = false)
+        engine.say(CallState(stage = CallStage.Connecting, callId = "г1"))
+        engine.say(CallState(stage = CallStage.Connected, callId = "г1"))
+        assertEquals(CallStage.Connected, host.state.stage, "вошли снова, а ведущий считает звонок законченным")
+    }
+
     /** Сигналинг, который считает ответы. */
     private class CountingCalls : Calls {
         var answers = 0

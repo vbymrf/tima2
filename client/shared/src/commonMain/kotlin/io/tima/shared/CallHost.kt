@@ -273,6 +273,13 @@ class CallHost(
     /** Идёт ли звонок — для уведомлений: во время звонка сообщения без звука (2026-10-02). */
     val busyNow: Boolean get() = busy
 
+    /**
+     * Звонок, с которым здесь уже закончили: положили трубку, узнали о конце от сервера или от движка, закрыли
+     * окно. Снимается входом в ту же комнату заново ([enterRoom]). Объявлен выше `init`: подписка на движок
+     * читает его сразу.
+     */
+    private var over = ""
+
     init {
         // «Завершить» из шторки — тем же путём, что кнопка окна 0 (ПЛАН-(В)-ВИДЕО.md В11).
         CallNoticeActions.hangUp = { hangUp() }
@@ -288,7 +295,8 @@ class CallHost(
                 }
             }
             scope.launch {
-                live.state.collectLatest { fresh ->
+                live.state.collectLatest { said ->
+                    val fresh = heard(said) ?: return@collectLatest
                     val was = state
                     state = fresh
                     if (fresh.stage == CallStage.Connected) startTicking()
@@ -308,6 +316,27 @@ class CallHost(
                 }
             }
         }
+    }
+
+    /**
+     * Что принять из слов движка; `null` — ничего.
+     *
+     * **Кто закончил, тот и прав** (беда 2026-12-31). Движок узнаёт о конце позже ведущего: собеседник вышел из
+     * комнаты, движок ждёт его возврата и держит «разговор идёт», а сервер уже сказал, что трубку положили.
+     * Ведущий верил движку — на секунду возвращался в разговор, а через 20 с, закрыв окно, кончал тот же звонок в
+     * третий раз. Теперь о законченном звонке движок может сообщить что угодно, кроме того, что он продолжается;
+     * о закрытом или сменившемся — ничего.
+     */
+    private fun heard(said: CallState): CallState? = when {
+        over.isEmpty() || said.callId != over -> said
+        active && state.stage == CallStage.Ended -> said.copy(stage = CallStage.Ended, peerAway = false)
+        else -> null
+    }
+
+    /** Войти в комнату. Тот же групповой звонок — вышли и вошли снова — опять живой. */
+    private suspend fun enterRoom(live: CallEngine, door: CallDoor) {
+        if (over == door.callId) over = ""
+        live.connect(door, publishFor(door))
     }
 
     /**
@@ -350,6 +379,7 @@ class CallHost(
                 // остальных идёт, и войти в него можно и позже.
                 watchdog?.cancel()
                 stopTicking()
+                over = callId
                 state = state.copy(stage = CallStage.Ended)
                 return@launch
             }
@@ -393,7 +423,7 @@ class CallHost(
                         callId = step.door.callId
                         door = step.door
                         Journal.note(LogCode.CALL, "звонок начат", "кому" to peerId.take(8), "видео" to video)
-                        live.connect(step.door, publishFor(step.door))
+                        enterRoom(live, step.door)
                         if (!stillOurs(step.door.callId)) return@launch
                         told()
                         // Видеозвонок показывает себя сразу, не дожидаясь нажатия (ЗВ9):
@@ -489,7 +519,7 @@ class CallHost(
                 when (step) {
                     is CallStep.Door -> {
                         door = step.door
-                        live.connect(step.door, publishFor(step.door))
+                        enterRoom(live, step.door)
                         if (!stillOurs(step.door.callId)) return@launch
                         told()
                         // **Принял видеозвонок — показываешь себя.** Так решил заказчик
@@ -577,6 +607,7 @@ class CallHost(
             "звонок" to id.take(8), "длился" to seconds,
         )
         stopTicking()
+        if (id.isNotEmpty()) over = id
         state = state.copy(stage = CallStage.Ended)
     }
 
@@ -833,6 +864,7 @@ class CallHost(
         toldOnce = false
         toldAt = 0L
         active = false
+        if (callId.isNotEmpty()) over = callId
         callId = ""
         peerId = ""
         peer = ""
@@ -1112,6 +1144,7 @@ class CallHost(
             // Звонка нет — и следа его в шторке быть не должно: висящее уведомление
             // «идёт звонок» хуже отсутствующего, потому что ему верят.
             if (now.stage == CallStage.Ended) {
+                over = now.callId
                 service.off()
                 // ── И ОТПУСТИТЬ МЕДИА ───────────────────────────────────────
                 //
@@ -1366,7 +1399,7 @@ class CallHost(
         val invites = pendingInvites
         pendingInvites = null
         if (invites != null && group?.mine == true && room != null) onStarted(room.groupId, group?.title.orEmpty(), invites)
-        live.connect(door, publishFor(door))
+        enterRoom(live, door)
         if (!stillOurs(door.callId)) return
         told()
         // Запрет держится при перезаходе: сервер выдал права без запрещённого, и включать
@@ -1514,6 +1547,7 @@ class CallHost(
                 group?.let { g -> onGroupLine(g.groupId, "call:$callId:removed", w.lineRemoved) }
                 watchdog?.cancel()
                 service.off()
+                over = callId
                 scope.launch { engine?.disconnect() }
                 stopTicking()
                 state = state.copy(stage = CallStage.Ended)

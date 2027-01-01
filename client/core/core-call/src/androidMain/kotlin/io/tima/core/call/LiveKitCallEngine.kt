@@ -1086,6 +1086,11 @@ class LiveKitCallEngine(
 
     override suspend fun disconnect() {
         stopWatching()
+        // Ожидание возврата собеседника кончается вместе со звонком (беда 2026-12-31): иначе через 20 с оно
+        // срабатывало на закрытой комнате и объявляло конец звонка ещё раз.
+        peerAway.reset()
+        peerAwayJob?.cancel()
+        peerAwayJob = null
         // Приближение — на звонок (ответ заказчика 3): следующий начинается с 1×.
         cropper.crop = CameraCrop.FULL
         croppedTrack = null

@@ -415,8 +415,6 @@ class DesktopCallEngine private constructor(private val scope: CoroutineScope) :
         closeRoom()
         preset = publish
         everAnswered = false
-        peerAway.reset()
-        peerAwayJob?.cancel()
         takeRemote = true
         group = door.group
         ceilingHeight = null
@@ -1525,6 +1523,10 @@ class DesktopCallEngine private constructor(private val scope: CoroutineScope) :
      */
     private fun closeRoom() {
         Ffi.unlisten(listener)
+        // Ожидание возврата собеседника кончается вместе с комнатой (беда 2026-12-31), как на Android.
+        peerAway.reset()
+        peerAwayJob?.cancel()
+        peerAwayJob = null
         pump?.cancel()
         pump = null
         lossJob?.cancel()
