@@ -51,6 +51,10 @@ class FileTransfersTest {
         // Первые два раза сервер роняет соединение на середине остатка.
         val upTo = if (n < 2) from + (file.size - from) / 2 else file.size
         out.write(file, from, upTo - from)
+        out.flush()
+        // Обрыв — не в ту же микросекунду, что байты: на занятой машине читающий не успевал взять ничего, непрочитанное
+        // при обрыве пропадало целиком, и «дальше прежнего» не выходило (2027-01-01, дважды при полном прогоне).
+        if (n < 2) Thread.sleep(IDLE / 2)
     }) { url, asked ->
         assertContentEquals(file, transfers().download("m") { url })
         val from = asked.map { it.range() }
