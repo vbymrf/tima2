@@ -333,6 +333,28 @@ class CallHost(
         else -> null
     }
 
+    /**
+     * Который по счёту разговор с сервером о звонке. Растёт, когда здесь начали новый звонок, показали входящий,
+     * положили трубку или закрыли окно: ответ сервера, спрошенный раньше, относится уже не к тому, что на экране.
+     */
+    private var turn = 0
+
+    /**
+     * Ответ сервера опоздал: пока он шёл, трубку положили (беда 2026-12-31, найдено рядом). Раньше в эту дверь
+     * всё равно входили — у собеседника звонило, а свой телефон возвращался в набор. Теперь серверу говорится
+     * конец, и в комнату не входят.
+     *
+     * @return `true` — ответ больше не нужен.
+     */
+    private suspend fun late(mine: Int, step: CallStep): Boolean {
+        if (mine == turn) return false
+        if (step is CallStep.Door) {
+            Journal.note(LogCode.CALL, "трубку положили раньше, чем ответил сервер, — говорю ему конец", "звонок" to step.door.callId.take(8))
+            calls.end(step.door.callId)
+        }
+        return true
+    }
+
     /** Войти в комнату. Тот же групповой звонок — вышли и вошли снова — опять живой. */
     private suspend fun enterRoom(live: CallEngine, door: CallDoor) {
         if (over == door.callId) over = ""
@@ -379,6 +401,7 @@ class CallHost(
                 // остальных идёт, и войти в него можно и позже.
                 watchdog?.cancel()
                 stopTicking()
+                turn++
                 over = callId
                 state = state.copy(stage = CallStage.Ended)
                 return@launch
@@ -404,6 +427,9 @@ class CallHost(
             return
         }
         forgetGroup()
+        // Номер появится с ответом сервера. Прежний здесь оставался бы номером прошлого звонка — и, положи человек
+        // трубку до ответа, серверу говорилось бы про него.
+        callId = ""
         this.peerId = peerId
         this.video = video
         peer = peerName
@@ -414,11 +440,16 @@ class CallHost(
         delivered = false
         state = CallState(stage = CallStage.Connecting)
         watch()
+        val mine = ++turn
         // Разрешение спрашивается ДО похода на сервер: отказавший человек не должен
         // оставить за собой начатый звонок, на который собеседнику покажут вызов.
         withAccess(video) {
+            // Пока система спрашивала разрешение, набор отменили — спрашивать сервер уже не о чем.
+            if (mine != turn) return@withAccess
             scope.launch {
-                when (val step = calls.start(peerId, video)) {
+                val step = calls.start(peerId, video)
+                if (late(mine, step)) return@launch
+                when (step) {
                     is CallStep.Door -> {
                         callId = step.door.callId
                         door = step.door
@@ -485,6 +516,7 @@ class CallHost(
         peer = fromName
         incoming = true
         active = true
+        turn++
         seconds = 0
         events.clear()
         delivered = false
@@ -513,9 +545,11 @@ class CallHost(
                 return@withAccess
             }
             acceptedCall = callId
+            val mine = ++turn
             scope.launch {
                 // Групповой — вход в звонок группы, а не ответ: отвечать некому (ГЗ3).
                 val step = if (group != null) calls.join(callId) else calls.answer(callId)
+                if (late(mine, step)) return@launch
                 when (step) {
                     is CallStep.Door -> {
                         door = step.door
@@ -596,6 +630,7 @@ class CallHost(
         // Сервер такое переживает, а вот отчёт становится вдвое длиннее и вдвое менее
         // понятным — по нему кажется, что звонков было два.
         if (!active || state.stage == CallStage.Ended) return
+        turn++
         watchdog?.cancel()
         service.off()
         scope.launch {
@@ -864,6 +899,7 @@ class CallHost(
         toldOnce = false
         toldAt = 0L
         active = false
+        turn++
         if (callId.isNotEmpty()) over = callId
         callId = ""
         peerId = ""
@@ -1314,12 +1350,16 @@ class CallHost(
         open(groupId, title, video, incoming = false)
         lastStart = GroupStart(groupId, title, ring, video, invited)
         pendingInvites = invited
+        val mine = ++turn
         withAccess(video) {
+            if (mine != turn) return@withAccess
             scope.launch {
                 // Повтор (2026-11-12): «звонить» и отмеченных сервер берёт из прошлого звонка группы — память при
                 // группе, а не в этом приложении (её теряли перезапуск и любой личный звонок, и повтор не звал).
                 if (repeat) Journal.note(LogCode.CALL, "групповой: повтор прошлого звонка", "группа" to groupId.take(8))
-                when (val step = calls.startGroup(groupId, ring, video, invited, repeat)) {
+                val step = calls.startGroup(groupId, ring, video, invited, repeat)
+                if (late(mine, step)) return@launch
+                when (step) {
                     is CallStep.Door -> enter(live, step.door, video)
                     else -> refuse(step)
                 }
@@ -1340,9 +1380,13 @@ class CallHost(
         }
         open(groupId, title, video, incoming = false)
         this.callId = callId
+        val mine = ++turn
         withAccess(video) {
+            if (mine != turn) return@withAccess
             scope.launch {
-                when (val step = calls.join(callId)) {
+                val step = calls.join(callId)
+                if (late(mine, step)) return@launch
+                when (step) {
                     is CallStep.Door -> enter(live, step.door, video)
                     else -> refuse(step)
                 }

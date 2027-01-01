@@ -663,6 +663,103 @@ class CallHostTest {
         assertEquals(CallStage.Connected, host.state.stage, "вошли снова, а ведущий считает звонок законченным")
     }
 
+    // ── ПОЛОЖИЛИ РАНЬШЕ, ЧЕМ ОТВЕТИЛ СЕРВЕР (2027-01-01) ────────────────────────
+
+    /** Сигналинг, который отвечает, когда скажут: сеть медленная, человек быстрый. */
+    private class SlowCalls : Calls {
+        val doors = mutableListOf<CompletableDeferred<CallStep>>()
+        val ended = mutableListOf<String>()
+        private suspend fun ask(): CallStep = CompletableDeferred<CallStep>().also { doors += it }.await()
+        override suspend fun start(peerId: String, video: Boolean): CallStep = ask()
+        override suspend fun answer(callId: String): CallStep = ask()
+        override suspend fun join(callId: String): CallStep = ask()
+        override suspend fun end(callId: String, busy: Boolean): Boolean {
+            ended += callId
+            return true
+        }
+    }
+
+    private fun door(id: String) = CallStep.Door(CallDoor(callId = id, room = "комната", url = "wss://х", token = "жетон"))
+
+    /**
+     * Живой случай на Redmi 2027-01-01: сети не было, набрали и положили; сеть вернулась — и у собеседника
+     * зазвонило, а свой телефон снова «набирал».
+     */
+    @Test
+    fun положили_до_ответа_сервера_звонок_не_начинается() = runTest {
+        val calls = SlowCalls()
+        val engine = FakeEngine()
+        var entered = 0
+        engine.onConnect = { entered++ }
+        val host = host(calls = calls, engine = engine)
+
+        host.start("u-1", "Аня", video = false)
+        host.hangUp()
+        calls.doors.single().complete(door("поздний"))
+
+        assertEquals(0, entered, "вошли в комнату звонка, который уже положили")
+        assertEquals(listOf("поздний"), calls.ended, "серверу не сказали, что звонка не будет, — у собеседника звонит")
+        assertEquals(CallStage.Ended, host.state.stage)
+        assertFalse(host.busyNow, "телефон занят звонком, которого нет")
+    }
+
+    /** Положили и сразу набрали другого: поздний ответ про первого второму не мешает. */
+    @Test
+    fun поздний_ответ_о_первом_не_мешает_второму() = runTest {
+        val calls = SlowCalls()
+        val engine = FakeEngine()
+        val host = host(calls = calls, engine = engine)
+
+        host.start("u-1", "Аня", video = false)
+        host.hangUp()
+        host.start("u-2", "Борис", video = false)
+        calls.doors[0].complete(door("первый"))
+        assertEquals(listOf("первый"), calls.ended)
+        assertEquals("Борис", host.peer)
+        assertEquals(CallStage.Connecting, host.state.stage, "второй набор кончился ответом о первом")
+
+        calls.doors[1].complete(door("второй"))
+        engine.say(CallState(stage = CallStage.Connected, callId = "второй"))
+        assertEquals(CallStage.Connected, host.state.stage)
+        assertEquals(listOf("первый"), calls.ended, "положили второй, живой звонок")
+    }
+
+    /** Отказ сервера, пришедший к уже закрытому окну, ничего не показывает. */
+    @Test
+    fun поздний_отказ_закрытое_окно_не_трогает() = runTest {
+        val calls = SlowCalls()
+        val host = host(calls = calls)
+        host.start("u-1", "Аня", video = false)
+        host.hangUp()
+        host.close()
+        calls.doors.single().complete(CallStep.Refused("busy"))
+        assertEquals(CallState(), host.state)
+        assertFalse(host.active)
+    }
+
+    /** То же у принимающего и у группового: нажали «Принять» или «Присоединиться» и передумали до ответа. */
+    @Test
+    fun приняли_и_положили_до_ответа_в_комнату_не_входим() = runTest {
+        val calls = SlowCalls()
+        val engine = FakeEngine()
+        var entered = 0
+        engine.onConnect = { entered++ }
+        val host = host(calls = calls, engine = engine)
+
+        host.ring(callId = "входящий", fromId = "u-1", fromName = "Аня", video = false)
+        host.accept()
+        host.hangUp()
+        calls.doors[0].complete(door("входящий"))
+
+        host.joinGroup("г1", "группа", "Планёрка", video = false)
+        host.hangUp()
+        calls.doors[1].complete(door("г1"))
+
+        assertEquals(0, entered, "вошли в комнату после «положить»")
+        assertEquals(CallStage.Ended, host.state.stage)
+        assertEquals("г1", calls.ended.last(), "из группового не вышли")
+    }
+
     /** Сигналинг, который считает ответы. */
     private class CountingCalls : Calls {
         var answers = 0
