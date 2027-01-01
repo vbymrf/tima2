@@ -61,8 +61,8 @@ func RegisterCommunities(mux *http.ServeMux, st CommunityStore, n *Notifier, pos
 	mux.HandleFunc("POST /api/v1/communities/{communityID}/items", requireDevice(linkItem(st, n, post)))
 	mux.HandleFunc("DELETE /api/v1/communities/{communityID}/items/{kind}/{itemID}", requireDevice(unlinkItem(st, n, post)))
 
-	mux.HandleFunc("POST /api/v1/communities/{communityID}/subscribe", requireDevice(subscribeCommunity(st, true)))
-	mux.HandleFunc("DELETE /api/v1/communities/{communityID}/subscribe", requireDevice(subscribeCommunity(st, false)))
+	mux.HandleFunc("POST /api/v1/communities/{communityID}/subscribe", requireDevice(thenChannels(n, subscribeCommunity(st, true))))
+	mux.HandleFunc("DELETE /api/v1/communities/{communityID}/subscribe", requireDevice(thenChannels(n, subscribeCommunity(st, false))))
 
 	mux.HandleFunc("GET /api/v1/communities/{communityID}/admins", requireDevice(communityAdmins(st)))
 	mux.HandleFunc("POST /api/v1/communities/{communityID}/admins", requireDevice(setCommunityAdmin(st, true)))

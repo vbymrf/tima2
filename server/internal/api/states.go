@@ -40,7 +40,7 @@ var (
 
 // StatesStore — что ручкам нужно от хранилища.
 type StatesStore interface {
-	ListStates(ctx context.Context, userID string, after int64) ([]store.StateRow, int64, error)
+	ListStates(ctx context.Context, userID, deviceID string, after int64, connected bool) ([]store.StateRow, int64, error)
 	ChatPeer(ctx context.Context, chatID, userID, deviceID string) (string, error)
 	SetReceipt(ctx context.Context, r store.Receipt) (int64, error)
 	SetEntityRead(ctx context.Context, ownerID, kind, entityID string, readID int64) (int64, error)
@@ -78,8 +78,8 @@ func RegisterStates(mux *http.ServeMux, st StatesStore, n *Notifier, requireDevi
 	mux.HandleFunc("PUT /api/v1/chats/{chatID}/read", requireDevice(readChat(st, n)))
 	// ПЛАН-(ОУ): «прочитал до» сущности «зашли, забрали», «Отключить уведомления», способ доставки.
 	mux.HandleFunc("PUT /api/v1/users/me/reads", requireDevice(readEntity(st, n)))
-	mux.HandleFunc("PUT /api/v1/users/me/notify", requireDevice(setNotify(st, n)))
-	mux.HandleFunc("PUT /api/v1/devices/me/delivery", requireDevice(setDelivery(st)))
+	mux.HandleFunc("PUT /api/v1/users/me/notify", requireDevice(thenChannels(n, setNotify(st, n))))
+	mux.HandleFunc("PUT /api/v1/devices/me/delivery", requireDevice(thenChannels(n, setDelivery(st))))
 }
 
 // entityKinds — сущности «зашли, забрали» (ПЛАН-(ОУ) решение 2).
@@ -141,16 +141,16 @@ func setNotify(st StatesStore, n *Notifier) http.HandlerFunc {
 }
 
 // setDelivery — PUT /devices/me/delivery {mode}: устройство умеет «зашли, забрали» (`tops`) —
-// открытые группы ему вершиной, а не телом (ОУ4). Установленные клиенты не заявляют и
-// получают по-прежнему.
+// группы ему вершиной, а не телом (ОУ4); `channels` — сверх того слушает каналы: новое в них ему кадром `channel.poke`
+// (ПЛАН-(ДС) §5). Установленные клиенты не заявляют и получают по-прежнему.
 func setDelivery(st StatesStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, _ := auth.FromContext(r.Context())
 		var req struct {
 			Mode string `json:"mode"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&req); err != nil || (req.Mode != "" && req.Mode != "tops") {
-			writeErr(w, http.StatusBadRequest, "bad_json", "mode — '' или tops")
+		if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&req); err != nil || (req.Mode != "" && req.Mode != store.DeliveryTops && req.Mode != store.DeliveryChannels) {
+			writeErr(w, http.StatusBadRequest, "bad_json", "mode — '', tops или channels")
 			return
 		}
 		if err := st.SetDeviceDelivery(r.Context(), id.DeviceID, req.Mode); err != nil {
@@ -201,7 +201,7 @@ func (n *Notifier) StatePoke(ctx context.Context, userID string, rev int64) {
 	}
 }
 
-// listStates — GET /users/me/states?after=N → {"rev": вершина, "states": [...]}.
+// listStates — GET /users/me/states?after=N[&channels=1][&preview=0] → {"rev": вершина, "states": [...]}.
 func listStates(st StatesStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, _ := auth.FromContext(r.Context())
@@ -209,7 +209,8 @@ func listStates(st StatesStore) http.HandlerFunc {
 		// `preview=0` — текст последнего не слать (ПЛАН-(ВС) 9, заказчик 2026-11-20: «последнее сообщение для Социума не
 		// запрашиваем, пока не войдёшь»). Параметр необязательный: без него — как было.
 		withPreview := r.URL.Query().Get("preview") != "0"
-		rows, top, err := st.ListStates(r.Context(), id.UserID, after)
+		// `channels=1` — телефон подключился и слушает каналы сам (ПЛАН-(ДС) §5): к ленте — все его каналы с числом.
+		rows, top, err := st.ListStates(r.Context(), id.UserID, id.DeviceID, after, r.URL.Query().Get("channels") == "1")
 		if err != nil {
 			log.Printf("listStates %s: %v", id.UserID, err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")

@@ -342,7 +342,8 @@ func postGroupMessage(deps groupsDeps) http.HandlerFunc {
 		// получают по-прежнему, пока не обновятся.
 		var topsUsers []string
 		{
-			old, tops, derr := deps.store.MemberDeliveries(r.Context(), groupID, id.DeviceID)
+			// Кому открыт круг сообщения, тем и говорим (ПЛАН-(ДС) 3а): сообщение «по разрешению» остальным не объявляется.
+			old, tops, derr := groupDeliveries(r.Context(), deps.store, groupID, msg.Level, id.DeviceID)
 			if derr != nil {
 				log.Printf("postGroupMessage: способ доставки: %v", derr)
 			} else {

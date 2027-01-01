@@ -46,6 +46,7 @@ import (
 	"github.com/coder/websocket"
 
 	"tima/server/internal/auth"
+	"tima/server/internal/events"
 	"tima/server/internal/store"
 )
 
@@ -189,6 +190,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer sub.Close()
 
 	ctx := r.Context()
+	// Каналы человека — тоже до ok: новое в них соединение слушает само (ПЛАН-(ДС) §5).
+	channels := newChannelSignals(s.Store, sub, deviceID, claims.Subject)
+	defer channels.flush.Stop()
+	channels.reload(ctx)
 	// Соединение кончилось — устройство больше не на экране (ПЛАН-(ОП) ОП4). Свой контекст:
 	// запрос к этому времени закрыт.
 	defer func() {
@@ -304,10 +309,24 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return
 			}
+		case <-channels.flush.C:
+			if err := writePokes(ctx, conn, channels.release()); err != nil {
+				return
+			}
 		case msg, ok := <-sub.Frames():
 			if !ok {
 				conn.Close(websocket.StatusGoingAway, "шина событий закрылась")
 				return
+			}
+			if events.OfChannel(msg) {
+				if err := writePokes(ctx, conn, channels.take(msg.Payload)); err != nil {
+					return
+				}
+				continue
+			}
+			if strings.Contains(msg.Payload, channelsChanged) {
+				channels.reload(ctx)
+				continue
 			}
 			if strings.Contains(msg.Payload, `"event":"state.poke"`) {
 				if time.Since(lastStatePoke) < statePokeGap {

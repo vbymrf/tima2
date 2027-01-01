@@ -89,6 +89,15 @@ func channelFor(w http.ResponseWriter, r *http.Request, st channelGetter) (store
 	return ch, sight, true
 }
 
+// groupDeliveries — кому и как сообщить о сообщении группы этого круга.
+func groupDeliveries(ctx context.Context, st any, groupID string, level int16, exceptDevice string) (old, tops []string, err error) {
+	s, ok := st.(*store.Store)
+	if !ok {
+		return nil, nil, errNoAccessStore
+	}
+	return store.GroupDeliveries(ctx, s, groupID, level, exceptDevice)
+}
+
 // postOpen — открыта ли запись канала или Стены человеку: по кругу или поимённо.
 func postOpen(ctx context.Context, st any, sight store.Sight, p store.ChannelPost, userID string) bool {
 	if sight.Sees(p.Level) {

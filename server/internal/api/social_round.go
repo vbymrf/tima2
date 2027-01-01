@@ -28,7 +28,7 @@ import (
 // RegisterSocialRound — ручки СЦ18–СЦ23.
 func RegisterSocialRound(mux *http.ServeMux, st *store.Store, n *Notifier, requireDevice Middleware) {
 	mux.HandleFunc("GET /api/v1/channels/{entityID}/moderators", requireDevice(channelTeam(st)))
-	mux.HandleFunc("POST /api/v1/channels/{entityID}/moderators", requireDevice(setChannelTeamRole(st)))
+	mux.HandleFunc("POST /api/v1/channels/{entityID}/moderators", requireDevice(setChannelTeamRole(st, n)))
 	mux.HandleFunc("DELETE /api/v1/channels/{entityID}/moderators/{userID}", requireDevice(dropChannelTeamRole(st)))
 	mux.HandleFunc("PUT /api/v1/channels/{entityID}/slow-mode", requireDevice(setChannelSlow(st)))
 	mux.HandleFunc("PATCH /api/v1/channels/{entityID}/posts/{postID}", requireDevice(editChannelPost(st)))
@@ -143,7 +143,7 @@ func channelTeam(st *store.Store) http.HandlerFunc {
 
 // setChannelTeamRole — POST /channels/{id}/moderators {user_id, role?}: role — moderator (умолчание) или admin.
 // Админа назначает владелец; модератора — владелец и админ; роль цели — строго ниже своей.
-func setChannelTeamRole(st *store.Store) http.HandlerFunc {
+func setChannelTeamRole(st *store.Store, n *Notifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			UserID string `json:"user_id"`
@@ -183,6 +183,7 @@ func setChannelTeamRole(st *store.Store) http.HandlerFunc {
 			return
 		}
 		noteEntityRole(r, st, "channel", id, req.UserID, req.Role)
+		n.ChannelsChanged(r.Context(), req.UserID) // назначенный подписан на канал
 		w.WriteHeader(http.StatusCreated)
 	}
 }
@@ -346,6 +347,7 @@ func excludeSubscriber(st *store.Store, n *Notifier, kind string, ban bool) http
 		for _, g := range private {
 			askRotation(r.Context(), st, n, g)
 		}
+		n.ChannelsChanged(r.Context(), targetID)
 		action := "remove"
 		if ban {
 			action = "ban"

@@ -34,13 +34,16 @@ type WallSettings struct {
 	FollowersNew    int
 }
 
+// followersNew — сколько подписчиков Стены владелец ещё не видел. Псевдоним строки user_feeds — uf.
+const followersNew = `(SELECT count(*) FROM wall_followers f WHERE f.owner_id = uf.user_id AND NOT f.seen)`
+
 // WallSettingsOf — настройки своей Стены. Стену заводит вызывающий (EnsureFeed).
 func WallSettingsOf(ctx context.Context, s *Store, ownerID string) (WallSettings, error) {
 	var w WallSettings
 	err := s.pool.QueryRow(ctx, `
 		SELECT uf.channel_id, uf.show_to, c.comments_enabled,
 		       (SELECT count(*) FROM wall_followers f WHERE f.owner_id = uf.user_id),
-		       (SELECT count(*) FROM wall_followers f WHERE f.owner_id = uf.user_id AND NOT f.seen)
+		       `+followersNew+`
 		  FROM user_feeds uf JOIN channels c ON c.channel_id = uf.channel_id
 		 WHERE uf.user_id = $1`, ownerID).Scan(&w.ChannelID, &w.ShowTo, &w.CommentsEnabled, &w.Followers, &w.FollowersNew)
 	if errors.Is(err, pgx.ErrNoRows) || isBadUUID(err) {
@@ -355,7 +358,16 @@ func ListFriendsFeed(ctx context.Context, s *Store, viewerID string, before, aft
 	} else if before == 0 {
 		cursor = ^uint64(0) >> 1
 	}
-	q := `WITH walls AS (` + wallsOf("$1::uuid") + `)` + feedSelect("$1", "w.owner_id::text", "w.via") + `
+	rows, err := s.pool.Query(ctx, friendsFeed(cmp, order), viewerID, cursor, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanFeed(rows)
+}
+
+// friendsFeed — лента друзей человека $1 от номера $2, не больше $3.
+func friendsFeed(cmp, order string) string {
+	return `WITH walls AS (` + wallsOf("$1::uuid") + `)` + feedSelect("$1", "w.owner_id::text", "w.via") + `
 		  JOIN walls w ON w.channel_id = p.channel_id
 		 WHERE p.post_id ` + cmp + ` $2
 		   AND (p.level <= w.lvl OR fg.user_id IS NOT NULL)
@@ -363,17 +375,16 @@ func ListFriendsFeed(ctx context.Context, s *Store, viewerID string, before, aft
 		   AND ` + feedAvailable + `
 		 ORDER BY p.post_id ` + order + `
 		 LIMIT $3`
-	rows, err := s.pool.Query(ctx, q, viewerID, cursor, limit)
-	if err != nil {
-		return nil, err
-	}
-	return scanFeed(rows)
 }
 
-// FriendsFeedNewCount — сколько записей в ленте друзей новее after (число на «Друзьях», 11а).
-func FriendsFeedNewCount(ctx context.Context, s *Store, viewerID string, after uint64) (int, error) {
-	items, err := ListFriendsFeed(ctx, s, viewerID, 0, after, 100)
-	return len(items), err
+// WallNews — числа «Страницы» и «Друзей» одним ответом (ПЛАН-(ДС) 5а): сколько записей в ленте друзей новее after, не
+// больше 100, и сколько новых подписчиков у своей Стены. Записи считает база: тексты никуда не едут.
+func WallNews(ctx context.Context, s *Store, viewerID string, after uint64) (friends, followers int, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM (`+friendsFeed(">", "ASC")+`) fresh),
+		       COALESCE((SELECT `+followersNew+` FROM user_feeds uf WHERE uf.user_id = $1), 0)`,
+		viewerID, after, 100).Scan(&friends, &followers)
+	return friends, followers, err
 }
 
 // SetJoinAnnounce — запомнить у просьбы о вступлении выключатель «Рассказать на Стене» (ОЛ15):

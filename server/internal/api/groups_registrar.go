@@ -53,7 +53,6 @@ type GroupStore interface {
 	ListUserDevices(ctx context.Context, userID string) ([]store.UserDevice, error)
 	SetGroupCardAudience(ctx context.Context, groupID string, userIDs []string) error
 	CardsFor(ctx context.Context, userID string) ([]store.GroupCardRow, error)
-	GroupCardOpenTo(ctx context.Context, groupID, userID string) (bool, error)
 	// Видит ли не-участник группу: публичную, по карточке, секретную — по приглашению (СЦ2).
 	GroupOpenToOutsider(ctx context.Context, groupID, userID string) (bool, error)
 	// Предел описания — не больше 50 сообщений уровня 0 (ПЛАН-(ЗО) ЗО2).
@@ -81,7 +80,6 @@ type GroupStore interface {
 	ActiveMemberDevices(ctx context.Context, groupID, exceptDevice string) ([]string, error)
 	// Открытая группа — «зашли, забрали» (ПЛАН-(ОУ) ОУ4): участники по способу доставки
 	// и вершина тем, кто умеет.
-	MemberDeliveries(ctx context.Context, groupID, exceptDevice string) (old []string, tops []string, err error)
 	RaiseTopsStore
 	// Какие из устройств заверены цепочкой доверия (ДУ3) — в строгом режиме ключ группы
 	// получают только они.

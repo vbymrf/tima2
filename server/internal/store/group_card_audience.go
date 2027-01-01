@@ -40,19 +40,6 @@ func (s *Store) SetGroupCardAudience(ctx context.Context, groupID string, userID
 	return tx.Commit(ctx)
 }
 
-// GroupCardOpenTo — открыта ли карточка этому человеку.
-//
-// Отвечает только про аудиторию. Публичная группа видна и без неё — это решает
-// вызывающий: право читать карточку публичной группы не в списке получателей, а в самом
-// её виде.
-func (s *Store) GroupCardOpenTo(ctx context.Context, groupID, userID string) (bool, error) {
-	var exists bool
-	err := s.pool.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM group_card_audience WHERE group_id = $1 AND user_id = $2)`,
-		groupID, userID).Scan(&exists)
-	return exists, err
-}
-
 // CardsFor — карточки, открытые этому человеку и НЕ ставшие его группами.
 //
 // Вкладка «Друзья» окна 2 показывает именно их: то, что положили себе контакты. Свои

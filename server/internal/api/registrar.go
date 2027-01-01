@@ -45,6 +45,8 @@ type NotifyStore interface {
 // устройство заберёт его следующим sync.pull.
 type Publisher interface {
 	Publish(ctx context.Context, deviceID string, frame map[string]any) error
+	// PublishChannel — один кадр всем, кто слушает канал (ПЛАН-(ДС) §5).
+	PublishChannel(ctx context.Context, channelID string, frame any) error
 }
 
 // Notifier — доставка события устройству: сначала персистентная запись, потом live.

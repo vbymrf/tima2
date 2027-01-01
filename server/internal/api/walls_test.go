@@ -160,6 +160,14 @@ func TestПодпискаТолькоКогдаРазрешена(t *testing.T) 
 	if s := листСтены(t, ts, анна.token); s.Followers != 1 || s.FollowersNew != 1 {
 		t.Fatalf("у владельца: подписчиков %d, новых %d", s.Followers, s.FollowersNew)
 	}
+	// То же число — в ответе, который приложение спрашивает раз в минуту (ПЛАН-(ДС) 5а): второй запрос не нужен.
+	var news struct {
+		Count        *int `json:"count"`
+		FollowersNew int  `json:"followers_new"`
+	}
+	if code := getAuthed(t, ts, анна.token, "/api/v1/users/me/feed/friends?count=1&after=0", &news); code != 200 || news.Count == nil || news.FollowersNew != 1 {
+		t.Fatalf("числа одним ответом: %d %+v", code, news)
+	}
 	if code := authedJSON(t, ts, "POST", "/api/v1/users/me/wall/followers/seen", анна.token, nil, nil); code != http.StatusNoContent {
 		t.Fatalf("посмотрел: %d", code)
 	}

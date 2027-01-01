@@ -35,7 +35,7 @@ func tellAddressed(ctx context.Context, deps groupsDeps, msg store.GroupMessage,
 	if answered != "" {
 		asked = append([]string{answered}, mentions...)
 	}
-	readers, err := store.GroupReadersAmong(ctx, s, msg.GroupID, asked)
+	readers, err := store.GroupReadersAmong(ctx, s, msg.GroupID, msg.Level, asked)
 	if err != nil {
 		log.Printf("tellAddressed: участники: %v", err)
 		return
@@ -43,7 +43,7 @@ func tellAddressed(ctx context.Context, deps groupsDeps, msg store.GroupMessage,
 	var named []string
 	var told []store.GroupReader
 	for _, r := range readers {
-		if r.UserID == msg.SenderID || (maxLevelFor(r.Role) < msg.Level && r.Granted < msg.Level) {
+		if r.UserID == msg.SenderID {
 			continue
 		}
 		told = append(told, r)

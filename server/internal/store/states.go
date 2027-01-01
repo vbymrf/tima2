@@ -282,8 +282,10 @@ type StateRow struct {
 	Preview string
 }
 
-// ListStates — строки ленты человека после after и вершина ленты.
-func (s *Store) ListStates(ctx context.Context, userID string, after int64) ([]StateRow, int64, error) {
+// ListStates — строки ленты человека после after и вершина ленты. deviceID — кто спрашивает: новое в каналах телефону,
+// который слушает каналы, приходит иначе (channelStateRows). connected — только что подключился: к строкам ленты — все его
+// каналы с числом непрочитанного.
+func (s *Store) ListStates(ctx context.Context, userID, deviceID string, after int64, connected bool) ([]StateRow, int64, error) {
 	var top int64
 	if err := s.pool.QueryRow(ctx,
 		`SELECT COALESCE((SELECT rev FROM state_tops WHERE user_id = $1), 0)`, userID).Scan(&top); err != nil {
@@ -305,20 +307,17 @@ func (s *Store) ListStates(ctx context.Context, userID string, after int64) ([]S
 		SELECT 'presence', rev, '', target_id::text, 0, 0, until_ms, online, last_seen_ms, '', 0, 0, 0, false, ''
 		  FROM presence_states WHERE owner_id = $1 AND rev > $2
 		UNION ALL
-		SELECT 'top', t.rev, t.entity_id::text, '', 0, 0, 0, false, 0, t.kind, t.top_id, t.top_at_ms,
+		SELECT 'top', t.rev, t.entity_id::text, '', 0, 0, 0, false, 0, t.kind,
+		       GREATEST(t.top_id, COALESCE(tc.top_id, 0)), GREATEST(t.top_at_ms, COALESCE(tc.top_at_ms, 0)),
 		       CASE t.kind
-		         WHEN 'channel' THEN (SELECT count(*) FROM (SELECT 1 FROM channel_posts p
-		              WHERE p.channel_id = t.entity_id AND p.post_id > COALESCE(r.read_id, 0)
-		                AND NOT p.deleted AND p.author_id <> $1
-		                AND p.parent_post_id IS NULL AND NOT p.only_continuation AND p.level <> 0
-		                AND p.created_at >= COALESCE((SELECT s.created_at FROM channel_subscriptions s
-		                      WHERE s.channel_id = t.entity_id AND s.subscriber_id = $1), '-infinity'::timestamptz)
-		              LIMIT 100) x)
+		         WHEN 'channel' THEN `+channelUnread("t.entity_id", "COALESCE(r.read_id, 0)")+`
 		         ELSE (SELECT count(*) FROM (SELECT 1 FROM group_messages m
 		              WHERE m.group_id = t.entity_id AND m.message_id > COALESCE(r.read_id, 0)
 		                AND m.sender_id <> $1 AND m.edit_of = 0 AND NOT m.deleted AND NOT m.only_continuation
 		                -- уровень 0 — «Описание» и его комментарии (ПЛАН-(КВ)): в переписку не входят, как у канала
 		                AND m.level <> 0
+		                -- чего человеку не открыто, в число не входит (ПЛАН-(ДС) §4)
+		                AND m.level <= `+levelFor(groupReach("t.entity_id"), "$1::uuid")+`
 		                AND m.created_at >= COALESCE((SELECT mm.joined_at FROM memberships mm
 		                      WHERE mm.target_type = 'group' AND mm.target_id = t.entity_id AND mm.user_id = $1
 		                        AND mm.left_at IS NULL), '-infinity'::timestamptz)
@@ -333,11 +332,14 @@ func (s *Store) ListStates(ctx context.Context, userID string, after int64) ([]S
 		       END, '')
 		  FROM entity_tops t
 		  LEFT JOIN entity_reads r ON r.owner_id = t.owner_id AND r.kind = t.kind AND r.entity_id = t.entity_id
-		 WHERE t.owner_id = $1 AND t.rev > $2
+		  LEFT JOIN channels tc ON t.kind = 'channel' AND tc.channel_id = t.entity_id
+		 WHERE t.owner_id = $1 AND t.rev > $2 AND NOT ($4 AND t.kind = 'channel')
+		UNION ALL
+		`+channelStateRows+`
 		UNION ALL
 		SELECT 'notify', rev, entity_id::text, '', 0, 0, 0, false, 0, kind, 0, 0, 0, off, ''
 		  FROM notify_settings WHERE owner_id = $1 AND rev > $2
-		ORDER BY 2`, userID, after)
+		ORDER BY 2`, userID, after, deviceID, connected)
 	if err != nil {
 		return nil, top, err
 	}

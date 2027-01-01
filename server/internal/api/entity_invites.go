@@ -51,7 +51,7 @@ func RegisterInvites(mux *http.ServeMux, st InviteStore, groups groupsDeps, n *N
 	mux.HandleFunc("POST /api/v1/channels/{entityID}/invites", requireDevice(inviteTo(st, n, "channel")))
 	mux.HandleFunc("POST /api/v1/communities/{entityID}/invites", requireDevice(inviteTo(st, n, "community")))
 	mux.HandleFunc("GET /api/v1/users/me/invites", requireDevice(myInvites(st)))
-	mux.HandleFunc("PUT /api/v1/invites/{inviteID}", requireDevice(answerInvite(st, groups, n)))
+	mux.HandleFunc("PUT /api/v1/invites/{inviteID}", requireDevice(thenChannels(n, answerInvite(st, groups, n))))
 }
 
 func inviteJSON(v store.Invite) map[string]any {

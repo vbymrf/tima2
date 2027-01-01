@@ -257,7 +257,7 @@ func unfollowWall(st *store.Store) http.HandlerFunc {
 //
 // before — старше (новые сверху вниз по убыванию); after — новее, по возрастанию: для базы
 // устройства, чтобы не качать ленту заново при каждом открытии. count=1 с after — только число новых
-// (на вкладке «Друзья» и на «Социуме», 11а).
+// (на вкладке «Друзья» и на «Социуме», 11а) и, тем же ответом, число новых подписчиков своей Стены.
 func friendsFeed(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, _ := auth.FromContext(r.Context())
@@ -266,13 +266,13 @@ func friendsFeed(st *store.Store) http.HandlerFunc {
 		after, _ := strconv.ParseUint(q.Get("after"), 10, 64)
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		if q.Get("count") == "1" {
-			n, err := store.FriendsFeedNewCount(r.Context(), st, id.UserID, after)
+			n, followers, err := store.WallNews(r.Context(), st, id.UserID, after)
 			if err != nil {
 				log.Printf("friendsFeed: count: %v", err)
 				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 				return
 			}
-			writeWallJSON(w, http.StatusOK, map[string]any{"count": n})
+			writeWallJSON(w, http.StatusOK, map[string]any{"count": n, "followers_new": followers})
 			return
 		}
 		items, err := store.ListFriendsFeed(r.Context(), st, id.UserID, before, after, limit)

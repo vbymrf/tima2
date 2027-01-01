@@ -33,8 +33,6 @@ type ModerationStore interface {
 	DeleteChannelPost(ctx context.Context, channelID string, postID uint64, actorID string) error
 	SetChannelModerator(ctx context.Context, channelID, ownerID, userID string, on bool) error
 	ChannelModerators(ctx context.Context, channelID string) ([]string, error)
-	// Подписчики (ПЛАН-(ВС) 16, заказчик 2026-11-20): видят владелец и модераторы, исключать можно.
-	SubscriberIDs(ctx context.Context, channelID string) ([]string, error)
 	Unsubscribe(ctx context.Context, channelID, userID string) error
 }
 

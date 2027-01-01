@@ -83,8 +83,6 @@ type FeedStore interface {
 	FeedGrants(ctx context.Context, channelID string, postID uint64) ([]store.FeedGrant, error)
 	RemoveFeedItem(ctx context.Context, channelID string, postID uint64, ownerID string) error
 
-	// Подписка и есть дружба: подписан на ленту владельца — свой (Д1б, пересмотр).
-	IsSubscribed(ctx context.Context, channelID, userID string) (bool, error)
 	Unsubscribe(ctx context.Context, channelID, userID string) error
 	FeedSubscribers(ctx context.Context, channelID string) ([]string, error)
 

@@ -277,9 +277,9 @@ func GroupDeliveries(ctx context.Context, s *Store, groupID string, level int16,
 }
 
 // levelFor — до какого круга человеку [user] открыто по составу [reach]: выражение SQL для запросов, где сущностей много.
-// Посторонний — −1: границу «всем» такие запросы к нему не применяют, они про своё.
+// Посторонний — −2, ниже шифра: границу «всем» такие запросы к нему не применяют, они про своё.
 func levelFor(reach, user string) string {
-	return `COALESCE((SELECT max(x.lvl) FROM (` + reach + `) x WHERE x.user_id = ` + user + `), -1)`
+	return `COALESCE((SELECT max(x.lvl) FROM (` + reach + `) x WHERE x.user_id = ` + user + `), -2)`
 }
 
 // insideOf — участвует ли человек [user] по составу [reach] (выражение SQL).

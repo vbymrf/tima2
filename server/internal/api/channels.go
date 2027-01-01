@@ -40,7 +40,6 @@ type ChannelStore interface {
 	DiscoverChannels(ctx context.Context, userID string, limit int, country string, langs []string) ([]store.ChannelView, error)
 	Subscribe(ctx context.Context, channelID, userID string) error
 	Unsubscribe(ctx context.Context, channelID, userID string) error
-	SubscriberIDs(ctx context.Context, channelID string) ([]string, error)
 	// Вершина канала подписчикам вместо копии поста (ПЛАН-(ОУ) ОУ1, ОУ2).
 	RaiseTopsStore
 	CreatePost(ctx context.Context, p store.ChannelPost) (uint64, error)
@@ -63,11 +62,11 @@ var _ ChannelStore = (*store.Store)(nil)
 
 // RegisterChannels — все маршруты каналов одним вызовом.
 func RegisterChannels(mux *http.ServeMux, st ChannelStore, n *Notifier, requireDevice Middleware) {
-	mux.HandleFunc("POST /api/v1/channels", requireDevice(createChannel(st)))
+	mux.HandleFunc("POST /api/v1/channels", requireDevice(thenChannels(n, createChannel(st))))
 	mux.HandleFunc("GET /api/v1/channels", requireDevice(listMyChannels(st)))
 	mux.HandleFunc("GET /api/v1/channels/discover", requireDevice(discoverChannels(st)))
-	mux.HandleFunc("POST /api/v1/channels/{channelID}/subscribe", requireDevice(subscribeChannel(st)))
-	mux.HandleFunc("DELETE /api/v1/channels/{channelID}/subscribe", requireDevice(unsubscribeChannel(st)))
+	mux.HandleFunc("POST /api/v1/channels/{channelID}/subscribe", requireDevice(thenChannels(n, subscribeChannel(st))))
+	mux.HandleFunc("DELETE /api/v1/channels/{channelID}/subscribe", requireDevice(thenChannels(n, unsubscribeChannel(st))))
 	mux.HandleFunc("POST /api/v1/channels/{channelID}/posts", requireDevice(postToChannel(st, n)))
 	mux.HandleFunc("GET /api/v1/channels/{channelID}/posts", requireDevice(listChannelPosts(st)))
 	mux.HandleFunc("GET /api/v1/channels/{channelID}/search", requireDevice(searchChannel(st)))
@@ -345,22 +344,12 @@ func postToChannel(st ChannelStore, n *Notifier) http.HandlerFunc {
 				log.Printf("postToChannel: тело: %v", err)
 			}
 		}
-		// ── ПОСТ НЕ КОПИРУЕТСЯ ПОДПИСЧИКАМ (ПЛАН-(ОУ) ОУ1, ОУ2) ─────────────────
+		// ── ПОСТ НЕ КОПИРУЕТСЯ ПОДПИСЧИКАМ (ПЛАН-(ОУ) ОУ1, ОУ2; ПЛАН-(ДС) §5) ─────
 		//
-		// До 2026-10-08 здесь каждому устройству каждого подписчика уходило событие
-		// `channel.post` с постом целиком — а приложение его не знало, забирало и выбрасывало
-		// («незнакомый кадр»), ленту же брало заново при открытии канала. Теперь подписчику —
-		// одна строка «в канале новое до №N» в ленте состояний; сигнал — тем, у кого
-		// уведомления канала не отключены. Автору — нет: своё новым не бывает.
-		// Описание (уровень 0) вершину не поднимает: его забирают окном «Описание» (ПЛАН-(ЗО) ЗО2).
-		if subs, err := st.SubscriberIDs(r.Context(), channelID); err == nil && level != levelPublicShowcase {
-			owners := make([]string, 0, len(subs))
-			for _, s := range subs {
-				if s != id.UserID {
-					owners = append(owners, s)
-				}
-			}
-			raiseTops(r.Context(), st, n, "channel", channelID, owners, int64(postID), now)
+		// Подписчику — «в канале новое до №N» без самого поста: одна запись у канала и один сигнал на всех, кто его
+		// слушает. Описание (уровень 0) и «только продолжение» новым не бывают: в ленту канала они не входят.
+		if s, isStore := st.(*store.Store); isStore && level != levelPublicShowcase && !req.OnlyContinuation {
+			announcePost(r.Context(), s, n, channelID, int64(postID), now, level, id.UserID)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)

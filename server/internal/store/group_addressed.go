@@ -23,32 +23,25 @@ func GroupMessageAuthor(ctx context.Context, s *Store, groupID string, messageID
 	return author, err
 }
 
-// GroupReader — нынешний участник: роль и поимённое разрешение (-1 — нет). Положено ли ему сообщение этого уровня,
-// решает API: право — его предмет, а не хранилища.
+// GroupReader — участник, которому сообщение открыто.
 type GroupReader struct {
-	UserID  string
-	Role    string
-	Granted int16
-	// Devices — действующие устройства «зашли, забрали» (`tops`). Прочим тело сообщения уже пришло целиком.
+	UserID string
+	// Devices — действующие устройства «зашли, забрали». Прочим тело сообщения уже пришло целиком.
 	Devices []string
 }
 
-// GroupReadersAmong — кто из перечисленных сейчас участник группы. Вышедшие, исключённые и те, чей срок участия истёк,
-// сюда не попадают, как и номера, которые ничьи.
-func GroupReadersAmong(ctx context.Context, s *Store, groupID string, users []string) ([]GroupReader, error) {
+// GroupReadersAmong — кому из перечисленных участников группы открыто сообщение этого круга. Вышедшие, исключённые и те,
+// чей срок участия истёк, сюда не попадают, как и номера, которые ничьи.
+func GroupReadersAmong(ctx context.Context, s *Store, groupID string, level int16, users []string) ([]GroupReader, error) {
 	if len(users) == 0 {
 		return nil, nil
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT m.user_id::text, m.role,
-		       COALESCE((SELECT max(gr.level) FROM group_level_grants gr
-		                  WHERE gr.group_id = m.target_id AND gr.user_id = m.user_id AND gr.state = 'granted'
-		                    AND (gr.until_epoch IS NULL OR gr.until_epoch >= to_char(now(), 'YYYY-MM'))), -1)::smallint,
+		SELECT w.user_id::text,
 		       ARRAY(SELECT d.device_id::text FROM devices d
-		              WHERE d.user_id = m.user_id AND d.revoked_at IS NULL AND d.delivery = 'tops')
-		  FROM memberships m
-		 WHERE m.target_type = 'group' AND m.target_id::text = $1 AND m.user_id::text = ANY($2) AND m.left_at IS NULL
-		   AND (m.until_epoch IS NULL OR m.until_epoch >= to_char(now(), 'YYYY-MM'))`, groupID, users)
+		              WHERE d.user_id = w.user_id AND d.revoked_at IS NULL AND d.delivery <> '')
+		  FROM (SELECT DISTINCT x.user_id FROM (`+groupReach("$1::uuid")+`) x WHERE x.role <> '' AND x.lvl >= $2) w
+		 WHERE w.user_id::text = ANY($3)`, groupID, needFor(level), users)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +49,7 @@ func GroupReadersAmong(ctx context.Context, s *Store, groupID string, users []st
 	var out []GroupReader
 	for rows.Next() {
 		var r GroupReader
-		if err := rows.Scan(&r.UserID, &r.Role, &r.Granted, &r.Devices); err != nil {
+		if err := rows.Scan(&r.UserID, &r.Devices); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

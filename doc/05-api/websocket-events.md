@@ -30,6 +30,8 @@ ping/pong каждые 30 с; reconnect с экспоненциальным back
 | `call.incoming` | call_id, from, kind, room_token | **Только групповые звонки** — личные ушли в ленту `cts` |
 | `call.state` | call_id, ringing\|answered\|ended\|declined | **Только групповые звонки** |
 | `voice-room.update` | group_id, участники | Голосовые чаты |
+| `state.poke` | `rev` | В ленте состояний есть до №rev: отметки, «печатает», «в сети», новое в группах. Забрать `GET /api/v1/users/me/states?after=N` |
+| `channel.poke` | channel_id, top_id, at_ms, count | Новое в канале: одна публикация на всех подписчиков, спрашивать следом нечего ([ADR-0054](../adr/0054-one-access-rule-community-folder.md)). Устройству, заявившему `PUT /devices/me/delivery {"mode":"channels"}`; пропущенное — ответом `GET /users/me/states?after=N&channels=1` при подключении |
 | `feed.new` | счётчик новых постов | Бейдж «новые посты», не сами посты |
 | `inbox.thread` | thread_id, identity_id, status, assignee | Окно 4: новое обращение / смена статуса (командное) |
 | `inbox.event` | event_type, identity_id, target_ref | Окно 4: личное событие по правилам маршрутизации |

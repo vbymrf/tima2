@@ -4,6 +4,9 @@ package store
 
 import (
 	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // RaisedTop — вершина сущности поднялась у человека: номер его ленты и отключены ли у него
@@ -60,27 +63,33 @@ func (s *Store) RaiseTops(ctx context.Context, kind, entityID string, owners []s
 }
 
 // SetEntityRead — человек дочитал сущность до readID (только вверх). Вершина получает новый
-// номер ленты — число непрочитанного на других устройствах пересчитается. 0 — вершины нет.
+// номер ленты — число непрочитанного на других устройствах пересчитается. 0 — говорить не о чем: вершины нет или дочитано и
+// так не меньше.
 func (s *Store) SetEntityRead(ctx context.Context, ownerID, kind, entityID string, readID int64) (int64, error) {
-	if _, err := s.pool.Exec(ctx, `
-		INSERT INTO entity_reads (owner_id, kind, entity_id, read_id) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (owner_id, kind, entity_id) DO UPDATE SET read_id = GREATEST(entity_reads.read_id, EXCLUDED.read_id)`,
-		ownerID, kind, entityID, readID); err != nil {
-		if isBadUUID(err) {
-			return 0, nil
-		}
-		return 0, err
-	}
 	var rev int64
-	err := s.pool.QueryRow(ctx, bumpState+`
-		UPDATE entity_tops SET rev = (SELECT rev FROM top), updated_at = now()
-		 WHERE owner_id = $1 AND kind = $2 AND entity_id = $3
-		RETURNING rev`, ownerID, kind, entityID).Scan(&rev)
-	if err != nil {
-		// Вершины нет — номер ленты потрачен зря, но это безвредно.
+	err := s.pool.QueryRow(ctx, `
+		WITH grown AS (
+			SELECT $1::uuid AS owner WHERE NOT EXISTS (SELECT 1 FROM entity_reads r
+			  WHERE r.owner_id = $1 AND r.kind = $2 AND r.entity_id = $3 AND r.read_id >= $4)
+		), top AS (
+			INSERT INTO state_tops (user_id, rev) SELECT owner, 1 FROM grown
+			ON CONFLICT (user_id) DO UPDATE SET rev = state_tops.rev + 1
+			RETURNING rev
+		), seen AS (
+			INSERT INTO entity_reads (owner_id, kind, entity_id, read_id, rev) SELECT $1, $2, $3, $4, rev FROM top
+			ON CONFLICT (owner_id, kind, entity_id) DO UPDATE
+			   SET read_id = GREATEST(entity_reads.read_id, EXCLUDED.read_id), rev = EXCLUDED.rev
+		), marked AS (
+			UPDATE entity_tops t SET rev = top.rev, updated_at = now() FROM top
+			 WHERE t.owner_id = $1 AND t.kind = $2 AND t.entity_id = $3
+			RETURNING t.rev
+		)
+		SELECT rev FROM top WHERE $2 = 'channel' OR EXISTS (SELECT 1 FROM marked)`,
+		ownerID, kind, entityID, readID).Scan(&rev)
+	if errors.Is(err, pgx.ErrNoRows) || isBadUUID(err) {
 		return 0, nil
 	}
-	return rev, nil
+	return rev, err
 }
 
 // SetNotify — «Отключить уведомления» у сущности (off) или включить обратно.
@@ -94,39 +103,9 @@ func (s *Store) SetNotify(ctx context.Context, ownerID, kind, entityID string, o
 	return rev, err
 }
 
-// SetDeviceDelivery — способ доставки, заявленный устройством: пусто или «tops».
+// SetDeviceDelivery — способ доставки, заявленный устройством: пусто, «tops» или «channels» (всё, что «tops», и сигнал
+// канала — channel_signals.go).
 func (s *Store) SetDeviceDelivery(ctx context.Context, deviceID, mode string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE devices SET delivery = $2 WHERE device_id = $1`, deviceID, mode)
 	return err
-}
-
-// MemberDeliveries — участники открытой группы по способу доставки: устройства по-старому
-// (тело в журнал) и люди, у кого есть устройство «вершиной». Человек с двумя устройствами
-// разных способов — в обоих списках: каждое получает своим.
-func (s *Store) MemberDeliveries(ctx context.Context, groupID, exceptDevice string) (old []string, tops []string, err error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT d.device_id::text, d.user_id::text, d.delivery FROM devices d
-		JOIN memberships m ON m.target_type = 'group' AND m.target_id = $1
-		     AND m.user_id = d.user_id AND m.left_at IS NULL
-		WHERE d.revoked_at IS NULL AND d.device_id::text <> $2`, groupID, exceptDevice)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	seen := map[string]bool{}
-	for rows.Next() {
-		var dev, user, mode string
-		if err := rows.Scan(&dev, &user, &mode); err != nil {
-			return nil, nil, err
-		}
-		if mode == "tops" {
-			if !seen[user] {
-				seen[user] = true
-				tops = append(tops, user)
-			}
-			continue
-		}
-		old = append(old, dev)
-	}
-	return old, tops, rows.Err()
 }

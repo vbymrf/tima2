@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -32,6 +33,18 @@ func New(ctx context.Context, redisURL string) (*Bus, error) {
 func (b *Bus) Close() error { return b.rdb.Close() }
 
 func channel(deviceID string) string { return "tima:dev:" + deviceID }
+
+// channelTopic — шина канала TIMA: одна публикация на всех, кто его слушает (ПЛАН-(ДС) §5).
+func channelTopic(channelID string) string { return "tima:chan:" + channelID }
+
+// PublishChannel шлёт готовый кадр всем соединениям, которые слушают канал.
+func (b *Bus) PublishChannel(ctx context.Context, channelID string, frame any) error {
+	raw, err := json.Marshal(frame)
+	if err != nil {
+		return err
+	}
+	return b.rdb.Publish(ctx, channelTopic(channelID), raw).Err()
+}
 
 // Publish шлёт устройству **готовый кадр**, а не собирает его из события и payload.
 //
@@ -70,6 +83,29 @@ type Subscription struct {
 
 func (s *Subscription) Frames() <-chan *redis.Message { return s.ps.Channel() }
 func (s *Subscription) Close() error                  { return s.ps.Close() }
+
+// Channels — начать слушать каналы add и перестать слушать drop.
+func (s *Subscription) Channels(ctx context.Context, add, drop []string) error {
+	topics := func(ids []string) []string {
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = channelTopic(id)
+		}
+		return out
+	}
+	if len(add) > 0 {
+		if err := s.ps.Subscribe(ctx, topics(add)...); err != nil {
+			return err
+		}
+	}
+	if len(drop) > 0 {
+		return s.ps.Unsubscribe(ctx, topics(drop)...)
+	}
+	return nil
+}
+
+// OfChannel — кадр пришёл шиной канала, а не устройства.
+func OfChannel(m *redis.Message) bool { return strings.HasPrefix(m.Channel, channelTopic("")) }
 
 // Subscribe возвращает подтверждённую подписку: после возврата Publish не теряется.
 func (b *Bus) Subscribe(ctx context.Context, deviceID string) (*Subscription, error) {
