@@ -164,6 +164,9 @@ internal fun PointersDesk.SectionsOverlay(commonName: String, place: String): Bo
     return false
 }
 
+/** Указатель на запись канала: и уровень, и место — «channel:номер» (`FeedRoutes`). */
+private const val CHANNEL_LEVEL = "channel:"
+
 /** То, что окна показывают про указатели: сущности, строка сообщения, поиск сообщений и переход по указателю. */
 internal class PointerLooks(
     val pointerEntities: List<io.tima.feature.chat.PointerEntity>,
@@ -187,6 +190,7 @@ internal fun PointersDesk.rememberPointerLooks(
 ): PointerLooks {
     // Сущности указателей (ПЛАН-(УК) УК3): сообщество, группа, личная переписка — имя и что это.
     val pointerWords = Tima.words.book
+    val channelWord = Tima.words.socium.channel
     val pointerEntities: List<io.tima.feature.chat.PointerEntity> = pointerList.groupBy { it.level }.map { (level, list) ->
         val id = level.substringAfter(':')
         when {
@@ -194,6 +198,13 @@ internal fun PointersDesk.rememberPointerLooks(
                 level,
                 sociumDesk.socialState.communities.firstOrNull { it.communityId == id }?.title ?: pointerWords.pointerKindCommunity,
                 pointerWords.pointerKindCommunity,
+                null,
+                list,
+            )
+            level.startsWith(CHANNEL_LEVEL) -> io.tima.feature.chat.PointerEntity(
+                level,
+                sociumDesk.socialState.channels.firstOrNull { it.channelId == id }?.title ?: channelWord,
+                channelWord,
                 null,
                 list,
             )
@@ -237,8 +248,12 @@ internal fun PointersDesk.rememberPointerLooks(
             val known = pointerFound[key]
             if (known != null && known !is io.tima.domain.chat.FoundMessage.Offline) continue
             scope.launch {
-                val kind = if (p.level.startsWith(io.tima.domain.chat.MessagePicks.PERSONAL)) "personal" else "group"
-                val found = runCatching { assembled.receiver.pointerFinder.find(kind, p.chatId, p.serverId) }
+                val kind = when {
+                    p.level.startsWith(io.tima.domain.chat.MessagePicks.PERSONAL) -> "personal"
+                    p.chatId.startsWith(CHANNEL_LEVEL) -> "channel"
+                    else -> "group"
+                }
+                val found = runCatching { assembled.receiver.pointerFinder.find(kind, p.chatId.removePrefix(CHANNEL_LEVEL), p.serverId) }
                     .getOrDefault(io.tima.domain.chat.FoundMessage.Offline)
                 pointerFound[key] = found
             }
@@ -256,7 +271,12 @@ internal fun PointersDesk.rememberPointerLooks(
         }
         Journal.note(LogCode.JUMP, "из указателей", "буфер" to p.level.substringBefore(':'))
         pointerViewSheet = false
-        navigator.open(Where.Chat(p.chatId, null, jumpTo = p.serverId), Via.Pointer)
+        val channel = p.chatId.takeIf { it.startsWith(CHANNEL_LEVEL) }?.removePrefix(CHANNEL_LEVEL)
+        navigator.open(
+            if (channel == null) Where.Chat(p.chatId, null, jumpTo = p.serverId)
+            else Where.ChannelFeed(channel, sociumDesk.socialState.channels.firstOrNull { it.channelId == channel }?.title.orEmpty(), jumpTo = p.serverId),
+            Via.Pointer,
+        )
     }
     return PointerLooks(pointerEntities, pointerLineOf, lookUpPointers, openPointer, pointerAuthorOf)
 }
