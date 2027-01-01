@@ -96,6 +96,9 @@ object PopupCode {
  */
 object PlaceCode {
     const val ENTRY = "entry"
+
+    /** Каркас при запуске, пока собирается состав (`StartFrame`). Нажимать на нём нечего. */
+    const val STARTING = "starting"
     const val DEVICE_REVOKED = "device.revoked"
     const val SCAN_CODE = "scan.code"
     const val CALL_ENDED = "call.ended"

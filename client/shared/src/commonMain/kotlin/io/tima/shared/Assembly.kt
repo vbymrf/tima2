@@ -1,9 +1,16 @@
 package io.tima.shared
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.remember
@@ -139,6 +146,14 @@ private const val EPOCH_PUBLISH_PAUSE_MS = 10_000L
  * Сама сборка живёт в [ChannelHost], а не в композиции: канал обязан держаться и когда
  * окна нет вовсе, иначе уведомление приходит ровно тогда, когда оно не нужно.
  * `remember` здесь остаётся только затем, чтобы не спрашивать её на каждую перерисовку.
+ *
+ * **При запуске окно её не ждёт** (беда 2026-12-31, решение заказчика 2027-01-01): сборка идёт секунды, и первый
+ * кадр стоял в ней весь. Теперь она собирается на фоновом потоке, а окно тем временем рисует каркас. Готовая —
+ * служба успела раньше, окно пересоздала система — отдаётся сразу, каркас не мелькает.
+ *
+ * Смена аккаунта — как прежде: каркас посреди работы закрыл бы открытые окна и начал их заново.
+ *
+ * @return `null` — ещё собирается.
  */
 @Composable
 fun assemble(
@@ -147,10 +162,20 @@ fun assemble(
     build: Build = Build(),
     deviceDatabase: (String) -> TimaDatabase,
     firstAccount: String? = null,
-): Assembled = remember(device) {
-    ChannelHost.assembled(device.session.deviceId) {
-        buildAssembled(entry, device, build, deviceDatabase, firstAccount)
+): Assembled? {
+    val id = device.session.deviceId
+    fun collect() = ChannelHost.assembled(id) { buildAssembled(entry, device, build, deviceDatabase, firstAccount) }
+    val first = remember { device }
+    var made by remember(device) { mutableStateOf(ChannelHost.ready(id) ?: if (device !== first) collect() else null) }
+    if (made == null) {
+        LaunchedEffect(device) {
+            val started = TimeSource.Monotonic.markNow()
+            val done = withContext(Dispatchers.Default) { collect() }
+            Journal.note(LogCode.APP_START, "состав собран — каркас сменяется окном", "ждали мс" to started.elapsedNow().inWholeMilliseconds)
+            made = done
+        }
     }
+    return made
 }
 
 /**

@@ -56,6 +56,7 @@ import io.tima.core.words.RussianWords
 import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
 import io.tima.feature.shell.ProblemFacts
+import io.tima.feature.shell.StartFrame
 import io.tima.feature.shell.UpdateMemory
 import io.tima.feature.shell.UpdateInstaller
 import io.tima.feature.shell.label
@@ -414,6 +415,11 @@ private fun Inside(
     // Первый аккаунт сохраняет прежнее имя базы: у того, кто уже пользуется
     // приложением, переписка лежит в `tima.db`, и переименование потеряло бы её.
     val assembled = assemble(entry, current, build, deviceDatabase, entry.accountList().firstOrNull()?.userId)
+    if (assembled == null) {
+        StartFrame()
+        ScreenMarks(PlaceCode.STARTING, PopupCode.NONE)
+        return
+    }
 
     // Карточка для экрана входа (заказчик 2026-10-06): имя и номер этого аккаунта — пока он
     // открыт. Отложенный потом покажется «Имя · +799 ••• 01 · с 06.10.2026», а не хвостом id.

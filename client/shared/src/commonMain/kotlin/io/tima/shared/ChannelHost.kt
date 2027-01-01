@@ -59,7 +59,7 @@ object ChannelHost {
     private val lock = ProcessLock()
 
     /** Сборки по устройству. Ключ — `deviceId`: смена аккаунта это другое устройство. */
-    private val assemblies = mutableMapOf<String, Assembled>()
+    private val assemblies = BuiltOnce<Assembled>()
 
     /** Кто сейчас держит канал и каким заданием. */
     private var heldDevice: String? = null
@@ -71,9 +71,10 @@ object ChannelHost {
      * @param build как собрать, если её ещё нет. Зовётся **не больше одного раза** на
      *   устройство за жизнь процесса.
      */
-    fun assembled(deviceId: String, build: () -> Assembled): Assembled = lock.hold {
-        assemblies.getOrPut(deviceId, build)
-    }
+    fun assembled(deviceId: String, build: () -> Assembled): Assembled = assemblies.get(deviceId, build)
+
+    /** Собранная раньше — сразу; `null` — ещё не собрана. Не ждёт. */
+    fun ready(deviceId: String): Assembled? = assemblies[deviceId]
 
     /**
      * Держать канал этой сборки, пока жив процесс.
@@ -170,4 +171,24 @@ internal fun linksLine(heard: io.tima.core.network.LinkHeard): String {
     }
     val others = listOf(LinkVoice.Reply, LinkVoice.File, LinkVoice.Call).map { v -> v.word + " " + (heard.others[v]?.let(::ago) ?: "—") }
     return "сервер слышали: " + (listOf("канал " + (heard.channelMs?.let(::ago) ?: "ЗАКРЫТ")) + others).joinToString(", ")
+}
+
+/**
+ * Собранное один раз на ключ: собирает первый, остальные ждут его и получают то же самое.
+ *
+ * **Спросить готовое можно не дожидаясь** — для этого у сборки свой замок (беда 2026-12-31). Сборка состава идёт
+ * секунды, и под общим замком всё это время стояло бы окно, которому от канала нужна одна готовая ссылка.
+ */
+internal class BuiltOnce<T : Any> {
+    private val lock = ProcessLock()
+    private val building = ProcessLock()
+    private val made = mutableMapOf<String, T>()
+
+    /** Готовое; `null` — ещё не собрано. Чужую сборку не ждёт. */
+    operator fun get(key: String): T? = lock.hold { made[key] }
+
+    /** Готовое, а нет — собрать. Пока собирает другой — ждёт его, а не собирает второе. */
+    fun get(key: String, build: () -> T): T = this[key] ?: building.hold {
+        this[key] ?: build().also { fresh -> lock.hold { made[key] = fresh } }
+    }
 }
