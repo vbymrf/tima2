@@ -237,7 +237,7 @@ data class InviteCandidate(val userId: String, val person: ChatPerson)
  * позванный тут же отмечается «уже в группе».
  */
 @Composable
-private fun ContactsSheet(
+fun ContactsSheet(
     contacts: List<InviteCandidate>,
     members: Set<String>,
     look: PersonLook,
@@ -290,7 +290,10 @@ private fun ContactsSheet(
                             if (inside) {
                                 Tertiary(words.alreadyMember, lineOne = true)
                             } else {
-                                IconButton(glyph = if (busy) "…" else "＋", onClick = { onInvite(candidate.userId) }, live = !busy)
+                                IconButton(
+                                    glyph = if (busy) "…" else "＋", onClick = { onInvite(candidate.userId) }, live = !busy,
+                                    modifier = Modifier.testTag(MembersTags.CONTACT_ADD),
+                                )
                             }
                         },
                     )
@@ -407,6 +410,9 @@ object MembersTags {
     const val NICK = "members:nick"
     const val INVITE_NICK = "members:invite-nick"
     const val CONTACTS = "members:contacts"
+
+    /** «＋» в строке подокна «Из контактов» — у группы и у сообщества. */
+    const val CONTACT_ADD = "members:contacts.add"
     const val ROW = "members:row"
     const val REMOVE = "members:remove"
 

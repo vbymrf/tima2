@@ -42,6 +42,7 @@ object CommunityTags {
     const val LIST = "community:list"
     const val MENU = "community:menu"
     const val VOICE_PIN = "community:voice"
+    const val JOIN_HINT = "community:join-hint"
 }
 
 /**
@@ -63,11 +64,12 @@ data class VoicePin(
  * Все настройки вынесем в страницу сообщества Управление»; макет `пробы-социум/сообщество-папка.html`).
  *
  * **Состав, а не содержимое.** Строки — те же, что в «Каталоге» ([itemRow] рисует корень: вид, роль, описание, время, число
- * новых), в порядке автора — как отдал сервер. Описание и «Подписаться» — в «Описании» (нажатие на шапку); внести, вынуть,
+ * новых), в порядке автора — как отдал сервер. Описание — в «Описании» (нажатие на шапку); внести, вынуть,
  * порядок и звуковые чаты — в «Управлении» сообщества. Внизу — одна закреплённая область «Звуковые чаты» ([voicePin]),
  * нажатие — их список.
  *
- * **Личные группы в списке не показываются никому, кроме тех, кто распоряжается** — отсев делает сервер (ADR-0018 п. 5).
+ * **Подписки на сообщество нет** (ADR-0054): вступают в каждую группу и канал отдельно. Личная группа видна всем — с
+ * «Попроситься»; секретную видят только те, кто в ней есть, — отсев делает сервер.
  */
 @Composable
 fun CommunityScreen(
@@ -84,7 +86,7 @@ fun CommunityScreen(
     /** Закрепление «Звуковые чаты»; `null` — чатов нет, закрепления нет. */
     voicePin: VoicePin? = null,
     onVoicePin: () -> Unit = {},
-    /** «⋮» сообщества — раздел каталога и уведомления (ПЛАН-(ВС) 15); `null` — кнопки нет. */
+    /** «⋮» сообщества — раздел каталога (ПЛАН-(ВС) 15); `null` — кнопки нет. */
     onMenu: (() -> Unit)? = null,
 ) {
     // «Списки» «Шрифтов и размеров» (заказчик 2026-11-23); шапка и вкладки ставят своё.
@@ -110,6 +112,9 @@ fun CommunityScreen(
                     when {
                         !state.loaded -> Secondary(words.communities.opening, Modifier.padding(TimaSpacing.about4))
                         state.items.isEmpty() -> Secondary(words.communities.emptyInside, Modifier.padding(TimaSpacing.about4))
+                        // Пришёл по ссылке или поиску и ни в чём не состоит: подписки на всё разом нет, говорим, куда идти.
+                        !state.owner && !state.admin && state.items.none { it.mine } ->
+                            Secondary(words.communities.joinAnyInside, Modifier.padding(TimaSpacing.about4).testTag(CommunityTags.JOIN_HINT))
                     }
                 }
             }
@@ -177,16 +182,7 @@ internal fun kindWord(item: CommunityItem): String = when {
     else -> Tima.words.communities.group
 }
 
-/** Подпись под названием: сколько внутри и чем человек здесь является. */
+/** Подпись под названием: сколько внутри и сколько всего людей. */
 @Composable
-private fun caption(state: CommunityState): String {
-    if (!state.loaded) return ""
-    val words = Tima.words.communities
-    val role = when {
-        state.owner -> words.youOwner
-        state.admin -> words.youAdmin
-        state.subscribed -> words.youSubscribed
-        else -> words.youNotSubscribed
-    }
-    return words.inside(state.items.size, role)
-}
+private fun caption(state: CommunityState): String =
+    if (!state.loaded) "" else Tima.words.communities.inside(state.items.size, state.people)

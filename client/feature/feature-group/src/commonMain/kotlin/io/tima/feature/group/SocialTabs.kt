@@ -129,7 +129,7 @@ fun CatalogTab(
                         .map { countOf(it.groupId) to lookOf("group", it.groupId).muted } +
                         state.channels.filter { it.communityId == community.communityId }
                             .map { c -> lookOf("channel", c.channelId).let { it.fresh to it.muted } }
-                    val inside = if (look.muted) nested.sumOf { it.first } else nested.filter { !it.second }.sumOf { it.first }
+                    val inside = nested.filter { !it.second }.sumOf { it.first }
                     EntityRow(
                         title = community.title,
                         type = io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Community, io.tima.domain.chat.EntityReach.Public),

@@ -490,7 +490,6 @@ internal fun AppCore.ShowcaseRoute(
         onJoin = {
             when (current.kind) {
                 "group" -> sociumDesk.social.ask(current.id, tell = false)
-                "community" -> scope.launch { network.communities.subscribe(current.id, true); sociumDesk.social.refresh() }
                 "channel" -> subscribeChannel(current.id, true)
             }
         },
@@ -562,14 +561,18 @@ internal fun AppCore.ShowcaseRoute(
             var pageCount by remember(kind, id) { mutableStateOf<Int?>(null) }
             LaunchedEffect(kind, id, inside) {
                 val k = io.tima.domain.chat.EntityKind.fromWire(kind) ?: io.tima.domain.chat.EntityKind.Group
-                pageCount = network.invites.counts(k, listOf(id))[id]
+                // У сообщества своего состава нет: число — сумма по его группам и каналам, которые я вижу (ADR-0054).
+                pageCount = if (kind == "community") network.communities.page(id)?.people else network.invites.counts(k, listOf(id))[id]
             }
             // Описание сущности (2026-11-24) — с сервера при входе: страницу открывают и не вступившие, у
             // кого её нет в списке «Социума»; до ответа — то, что прочитано для списка.
             var pageAbout by remember(kind, id) { mutableStateOf(sociumDesk.entityAbouts["$kind:$id"]) }
             LaunchedEffect(kind, id) {
                 val k = io.tima.domain.chat.EntityKind.fromWire(kind) ?: io.tima.domain.chat.EntityKind.Group
-                network.invites.abouts(k, listOf(id))[id]?.let { pageAbout = it }
+                network.invites.facts(k, id)?.let { facts ->
+                    facts.about?.let { pageAbout = it }
+                    sociumDesk.personalElsewhere["$kind:$id"] = facts.personal
+                }
             }
             val muted = "$kind:$id" in sociumDesk.mutedAll
             // «Поделиться» без связи — строка под панелью (2026-12-09).
@@ -600,22 +603,23 @@ internal fun AppCore.ShowcaseRoute(
                 inside = inside,
                 group = kind == "group",
                 notify = if (muted) io.tima.feature.group.NotifyState.Off else io.tima.feature.group.NotifyState.On,
-                onJoin = if (inside || asked) null else {
+                // Сообщество — папка (ADR-0054): ни вступить, ни выйти, ни уведомлений — они у его групп и каналов; здесь — «Открыть».
+                onOpen = if (kind == "community") ({ where = Where.Community(id) }) else null,
+                onJoin = if (inside || asked || kind == "community") null else {
                     {
                         when (kind) {
                             "group" -> scope.launch { shareTrouble = sociumDesk.askGroup(id, tell && tellable) }
-                            "community" -> scope.launch { network.communities.subscribe(id, true); sociumDesk.social.refresh() }
                             "channel" -> subscribeChannel(id, true)
                         }
                     }
                 },
                 // Подокно «Уведомления» (СЦ16): новое в сущности и сообщения от неё мне.
-                onNotify = { where = Where.NotifySettings(kind, id, shownTitle) },
+                onNotify = if (kind == "community") null else ({ where = Where.NotifySettings(kind, id, shownTitle) }),
                 // «Найти» — после «Настройки» (2026-11-23).
                 onFind = { where = Where.EntitySearch(kind, id, shownTitle) },
                 // Владелец не уходит, пока не передал (409 owner_locked). Из канала отписывается подписчик;
                 // команде канала отписка не показывается — её роль подпиской не снимается.
-                onLeave = if (!inside || role == io.tima.domain.chat.GroupRole.Owner ||
+                onLeave = if (!inside || kind == "community" || role == io.tima.domain.chat.GroupRole.Owner ||
                     (kind == "channel" && role != io.tima.domain.chat.GroupRole.Member)
                 ) null else {
                     {
@@ -623,7 +627,6 @@ internal fun AppCore.ShowcaseRoute(
                             Journal.note(LogCode.NAV, "выйти из сущности", "вид" to kind)
                             when (kind) {
                                 "group" -> network.groups.removeMember(id, session.userId)
-                                "community" -> network.communities.subscribe(id, false)
                                 "channel" -> network.channels.subscribe(id, false)
                             }
                             sociumDesk.social.refresh()

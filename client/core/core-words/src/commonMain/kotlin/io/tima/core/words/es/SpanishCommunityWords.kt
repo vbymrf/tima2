@@ -4,8 +4,6 @@ package io.tima.core.words
 internal object SpanishCommunityWords : CommunityWords {
     override val community = "Comunidad"
     override val communities = "Comunidades"
-    override val subscribe = "Suscribirse"
-    override val unsubscribe = "Cancelar la suscripción"
     override val bring = "Vincular"
     override val takeOut = "Desvincular"
     override val bringOwn = "Vincular lo suyo"
@@ -17,10 +15,11 @@ internal object SpanishCommunityWords : CommunityWords {
     override val channel = "canal"
     override val group = "grupo"
     override val personalGroup = "grupo privado"
-    override val yourCommunity = "su comunidad"
-    override val youSubscribed = "está suscrito"
-    override val youOwner = "usted es el dueño"
-    override val youAdmin = "usted es admin"
-    override val youNotSubscribed = "no está suscrito"
-    override fun inside(howMany: Int, role: String) = "$howMany dentro · $role"
+    override fun inside(howMany: Int, people: Int) = "$howMany dentro · suscriptores: $people"
+    override val personalNameShown =
+        "Todos los que abran la comunidad verán el nombre y el avatar del grupo privado. Se entra por solicitud"
+    override val joinAnyInside = "Únase a cualquier grupo o canal y la comunidad aparecerá en el Catálogo"
+    override val wholeAtOnce = "Invitar, excluir y vetar aquí afecta a todos los grupos y canales de la comunidad"
+    override val inviteEnters = "Entrará a la vez en todos sus grupos y canales"
+    override val alreadyEverywhere = "Esta persona ya está en todos los grupos y canales de la comunidad"
 }

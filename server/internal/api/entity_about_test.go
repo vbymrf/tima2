@@ -64,6 +64,35 @@ func TestEntityAbout(t *testing.T) {
 	}
 }
 
+// Личная группа видна в папке сообщества и чужому (ПЛАН-(ДС) §7.1): страница говорит «личная» — вид приходит с описанием.
+// О секретной — ничего.
+func TestЛичнаяПомеченаАСекретнаяНет(t *testing.T) {
+	ts, _ := setup(t)
+	owner := registerDevice(t, ts, "+79990088021")
+	stranger := registerDevice(t, ts, "+79990088022")
+	ids := map[string]string{}
+	for title, body := range map[string]map[string]any{
+		"открытая": {"kind": "public"}, "личная": {"kind": "private"}, "тайная": {"kind": "private", "hidden": true},
+	} {
+		body["title"] = title
+		var g struct {
+			GroupID string `json:"group_id"`
+		}
+		if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/groups", body, &g); code != 201 {
+			t.Fatalf("%s группа: %d", title, code)
+		}
+		ids[title] = g.GroupID
+	}
+	var got struct {
+		Personal []string `json:"personal"`
+	}
+	postAuthed(t, ts, stranger.token, "POST", "/api/v1/entities/about",
+		map[string]any{"kind": "group", "ids": []string{ids["открытая"], ids["личная"], ids["тайная"]}}, &got)
+	if len(got.Personal) != 1 || got.Personal[0] != ids["личная"] {
+		t.Fatalf("личные: %v, ждали одну %s", got.Personal, ids["личная"])
+	}
+}
+
 // Название несекретной сущности — в ответе описаний и не вступившему (2026-11-25: «Описание», открытое ссылкой, было
 // без названия в шапке); секретной — нет.
 func TestEntityTitlesForStranger(t *testing.T) {

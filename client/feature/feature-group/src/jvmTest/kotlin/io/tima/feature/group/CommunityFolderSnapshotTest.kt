@@ -12,12 +12,12 @@ import kotlin.test.assertTrue
  */
 class CommunityFolderSnapshotTest {
     private val items = listOf(
-        CommunityItem(CommunityKinds.CHANNEL, "c1", "Новости района"),
-        CommunityItem(CommunityKinds.GROUP, "g1", "Садоводы района"),
-        CommunityItem(CommunityKinds.GROUP, "g2", "Совет дома", personal = true),
+        CommunityItem(CommunityKinds.CHANNEL, "c1", "Новости района", members = 31),
+        CommunityItem(CommunityKinds.GROUP, "g1", "Садоводы района", members = 8),
+        CommunityItem(CommunityKinds.GROUP, "g2", "Совет дома", personal = true, members = 3),
     )
-    private val state = CommunityState(title = "Северная группа", items = items, owner = true, loaded = true,
-        linkable = listOf(CommunityItem(CommunityKinds.CHANNEL, "c9", "Прогулки")))
+    private val state = CommunityState(title = "Северная группа", items = items, owner = true, people = 42, loaded = true,
+        linkable = listOf(CommunityItem(CommunityKinds.CHANNEL, "c9", "Прогулки"), CommunityItem(CommunityKinds.GROUP, "g9", "Родня", personal = true)))
     private val rooms = listOf(
         VoiceRoomLine("r1", "Вечерний разговор", now = 4, max = 10, mine = true),
         VoiceRoomLine("r2", "Планёрка совета", now = 2, max = 8),
@@ -53,6 +53,20 @@ class CommunityFolderSnapshotTest {
                 ManageVoiceScreen(title = "Северная группа", rooms = rooms, onCreate = {}, onSettings = { _, _, _, _, _ -> }, onBack = {})
             }
             assertTrue(composition.difference(manage) > 0.0, "$theme: «Состав» как «Звуковые чаты»")
+            // Гость: ни в одной сущности не состоит — сказано, куда идти; владельцу — нет.
+            val guest = capture("сообщество-папка-гость-$theme", 360, 520, dark = dark) {
+                CommunityScreen(state = state.copy(owner = false), onBack = {}, onOpenItem = {}, onAbout = {})
+            }
+            assertTrue(guest.difference(out) > 0.0, "$theme: гостю не сказано, как вступить")
+            val person = SubscriberLine("u1", "Анна Северная", "", excludable = true, about = "Новости района, Садоводы района")
+            capture("люди-сообщества-$theme", 360, 520, dark = dark) {
+                SubscribersScreen(
+                    title = "Северная группа", tabs = {},
+                    people = listOf(SubscriberLine("me", "Вы", "владелец", excludable = false, about = "Новости района, Садоводы района, Совет дома"), person),
+                    onExclude = {}, onBack = {}, banned = listOf(SubscriberLine("u9", "Борис", "", excludable = false)),
+                    about = io.tima.core.words.RussianWords.communities.wholeAtOnce, onInvite = {},
+                )
+            }
         }
     }
 }

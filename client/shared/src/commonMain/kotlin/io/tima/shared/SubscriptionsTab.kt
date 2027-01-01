@@ -76,9 +76,10 @@ internal class SubscriptionRow(
     val id: String,
     val title: String,
     val about: String,
+    /** Отметка справа; пусто — её нет (сообщество у читателя: подписки на папку нет). */
     val chip: String,
     val chipAccent: Boolean = false,
-    /** Уведомления: `true` включены, `false` отключены, `null` — колокольчика нет (люди, друзья — Р31). */
+    /** Уведомления: `true` включены, `false` отключены, `null` — колокольчика нет (люди, друзья — Р31; сообщество — папка). */
     val bell: Boolean? = null,
 )
 
@@ -193,7 +194,7 @@ internal fun SubscriptionsTab(
                         },
                         right = {
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Chip(r.chip, kind = if (r.chipAccent) ChipKind.Selected else ChipKind.Neutral)
+                                if (r.chip.isNotEmpty()) Chip(r.chip, kind = if (r.chipAccent) ChipKind.Selected else ChipKind.Neutral)
                                 r.bell?.let { on -> Caption(if (on) "🔔" else "🔕", fontSize = TimaType.sz6) }
                             }
                         },
@@ -212,7 +213,7 @@ internal fun SubscriptionsTab(
             onClose = { menu = null },
             onOpen = { menu = null; onOpen(r) },
             onMute = r.bell?.let { on -> { menu = null; onMute(r, on) } },
-            onUnsubscribe = if (r.kind == "channel" || r.kind == "community" || r.kind == "person") ({ menu = null; onUnsubscribe(r) }) else null,
+            onUnsubscribe = if (r.kind == "channel" || r.kind == "person") ({ menu = null; onUnsubscribe(r) }) else null,
             onLeaveGroup = if (r.kind == "group" && !r.chipAccent) ({ menu = null; onLeaveGroup(r) }) else null,
             onRemoveFriend = if (r.kind == "friend") ({ menu = null; onRemoveFriend(r) }) else null,
         )

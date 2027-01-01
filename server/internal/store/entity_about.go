@@ -73,6 +73,32 @@ func EntityTitles(ctx context.Context, s *Store, kind string, ids []string) (map
 	return out, rows.Err()
 }
 
+// PersonalAmong — какие из сущностей личные группы и закрытые каналы (ПЛАН-(ДС) §7.1): личная группа видна в папке
+// сообщества и тем, кто в ней не состоит, и страница её говорит «личная» и «Попроситься». Секретных в ответе нет.
+func PersonalAmong(ctx context.Context, s *Store, kind string, ids []string) ([]string, error) {
+	out := []string{}
+	personal := map[string]string{"group": "kind = 'private'", "channel": "NOT is_public"}[kind]
+	if len(ids) == 0 || personal == "" {
+		return out, nil
+	}
+	table, key := entityTable(kind)
+	rows, err := s.pool.Query(ctx, `
+		SELECT `+key+`::text FROM `+table+`
+		 WHERE `+key+`::text = ANY($1) AND `+personal+` AND NOT hidden AND deleted_at IS NULL ORDER BY 1`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // SetEntityAbout — название (если не nil) и описание (если не nil) одной записью. Права проверяет вызывающий.
 func SetEntityAbout(ctx context.Context, s *Store, kind, id string, title, about *string) error {
 	table, key := entityTable(kind)

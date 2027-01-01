@@ -13,12 +13,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Страница сообщества: состав, описание, подписка (ПЛАН-(СО)-СООБЩЕСТВ С6, С7).
+ * Страница сообщества: состав и описание (ПЛАН-(СО)-СООБЩЕСТВ С6, С7).
  *
- * **Отписка не отвязывает элементы, а отвязывание не отписывает.** Это разные действия с
- * разными последствиями: подписка про то, что человек читает, связывание — про то, чем
- * распоряжается владелец. Держать их одной кнопкой значило бы, что отписавшийся ломает
- * чужое сообщество.
+ * **Сообщество — папка** (ADR-0054): подписки на него нет, вступают в каждую группу и канал отдельно. Внести и вынуть
+ * сущность — дело владельца, состава людей это не меняет.
  */
 class CommunityStore(
     private val communities: Communities,
@@ -56,20 +54,9 @@ class CommunityStore(
                     linkable = free,
                     owner = page.owner,
                     admin = page.admin,
-                    subscribed = page.subscribed,
+                    people = page.people,
                     loaded = true,
                 )
-            }
-        }
-    }
-
-    /** Подписаться или отписаться: одно действие на весь контейнер. */
-    fun subscribe(on: Boolean) {
-        scope.launch {
-            if (communities.subscribe(communityId, on)) {
-                refresh()
-            } else {
-                _state.value = _state.value.copy(trouble = words().social.subscriptionNotChanged)
             }
         }
     }
@@ -156,7 +143,8 @@ data class CommunityState(
     val linkable: List<CommunityItem> = emptyList(),
     val owner: Boolean = false,
     val admin: Boolean = false,
-    val subscribed: Boolean = false,
+    /** Число людей — сумма по сущностям состава. */
+    val people: Int = 0,
     /** Страница хоть раз доехала. До этого «пусто» значит «не знаем». */
     val loaded: Boolean = false,
     val trouble: String? = null,

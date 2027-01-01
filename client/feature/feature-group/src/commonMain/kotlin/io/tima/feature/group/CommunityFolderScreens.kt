@@ -242,6 +242,10 @@ fun CompositionScreen(
                     Column(Modifier.padding(top = TimaSpacing.about3)) {
                         Section(w.communities.bringOwn)
                         Tertiary(w.communities.bringingKeepsEverything, Modifier.padding(horizontal = TimaSpacing.about4))
+                        // Внося личную группу, владелец открывает её название всем (ADR-0054, решение 1а).
+                        if (state.linkable.any { it.personal }) {
+                            Tertiary(w.communities.personalNameShown, Modifier.padding(start = TimaSpacing.about4, end = TimaSpacing.about4, top = TimaSpacing.about1))
+                        }
                     }
                 }
                 items(state.linkable, key = { "free:" + it.kind + it.id }) { item ->

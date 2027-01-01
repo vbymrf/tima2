@@ -287,7 +287,10 @@ internal fun AppCore.ManageMainRoute(current: Where.ManageMain, sociumDesk: Soci
     var saved by remember(current) { mutableStateOf<Boolean?>(null) }
     // «Показывать участников» (СЦ19): с сервера при входе, меняется сразу.
     var showMembersNow by remember(current) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(current) { showMembersNow = network.invites.showMembers(kind, listOf(current.id))[current.id] }
+    // «Показывать участников» — у группы и канала; своего состава у сообщества нет (ADR-0054).
+    LaunchedEffect(current) {
+        if (kind != io.tima.domain.chat.EntityKind.Community) showMembersNow = network.invites.showMembers(kind, listOf(current.id))[current.id]
+    }
     // Настройки «Описания» (ПЛАН-(СЦ) §1.18, 11) — приходят вместе с «Описанием».
     var showcaseSettingsNow by remember(current) { mutableStateOf<io.tima.domain.chat.ShowcaseSettings?>(null) }
     LaunchedEffect(current) {

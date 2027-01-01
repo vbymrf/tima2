@@ -78,7 +78,6 @@ class NewCommunityStoreTest {
         override suspend fun page(communityId: String): CommunityPage? = null
         override suspend fun mine(): List<CommunityPage> = emptyList()
         override suspend fun linkable(): List<CommunityItem> = items
-        override suspend fun subscribe(communityId: String, on: Boolean) = true
     }
 
     /**

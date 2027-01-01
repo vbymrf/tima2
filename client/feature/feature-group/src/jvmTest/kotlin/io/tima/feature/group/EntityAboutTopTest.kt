@@ -38,6 +38,43 @@ class EntityAboutTopTest {
         assertEquals(listOf(PageTags.SHARE, PageTags.NOTIFY, PageTags.MORE), owner.map { it.tag })
     }
 
+    /** Сообщество — папка (ADR-0054): подписки и уведомлений у него нет, первой стоит «Открыть». */
+    @Test
+    fun у_сообщества_ни_подписки_ни_уведомлений_а_роль_видит_команда() {
+        val w = io.tima.core.words.RussianSociumWords
+        fun states(role: GroupRole?, inside: Boolean, blocked: Boolean = false) =
+            pageStates(folder = true, role, inside, group = false, NotifyState.On, blocked, w).map { it.first }
+        assertEquals(emptyList(), states(null, inside = false))
+        assertEquals(emptyList(), states(GroupRole.Member, inside = true), "читателю сказано «Подписан»")
+        assertEquals(listOf(w.pillOwner), states(GroupRole.Owner, inside = true))
+        assertEquals(listOf(w.messagesBlockedMark), states(GroupRole.Member, inside = true, blocked = true))
+        // У канала — как прежде.
+        assertEquals(
+            listOf(w.subscribed, w.notifyOn),
+            pageStates(folder = false, GroupRole.Member, inside = true, group = false, NotifyState.On, false, w).map { it.first },
+        )
+        for (dark in listOf(false, true)) {
+            capture("описание-верх-сообщество-${if (dark) "тёмная" else "светлая"}", 360, 330, dark = dark) {
+                Box(Modifier.padding(TimaSpacing.about4)) {
+                    EntityAboutTop(
+                        title = "Северный двор", type = EntityType(EntityKind.Community, EntityReach.Public), role = GroupRole.Member,
+                        inside = true, group = false, notify = NotifyState.On,
+                        onJoin = null, onNotify = null, onLeave = null, onWrite = {}, onShare = {}, onOpen = {},
+                        showLevels = null, onShowLevels = {}, count = "подписчиков: 42", about = "Дом, двор и соседи.", onFind = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun в_личную_группу_просятся_в_публичную_вступают_на_канал_подписываются() {
+        val w = io.tima.core.words.RussianWords
+        assertEquals("Попроситься", joinWord(EntityType(EntityKind.Group, EntityReach.Personal), w))
+        assertEquals("Вступить", joinWord(EntityType(EntityKind.Group, EntityReach.Public), w))
+        assertEquals("Подписаться", joinWord(EntityType(EntityKind.Channel, EntityReach.Personal), w))
+    }
+
     @Test
     fun верх_описания_у_гостя_и_у_подписчика_рисуется_по_разному() {
         for (dark in listOf(false, true)) {

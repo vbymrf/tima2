@@ -57,7 +57,6 @@ internal object SocialSnapshot {
         put("communities", buildJsonArray {
             for (c in s.communities) add(buildJsonObject {
                 put("id", c.communityId); put("title", c.title); put("owner", c.owner); put("admin", c.admin)
-                put("subscribed", c.subscribed)
                 put("about", JsonArray(c.description.map(::JsonPrimitive)))
                 put("items", buildJsonArray {
                     for (i in c.items) add(buildJsonObject {
@@ -105,7 +104,6 @@ internal object SocialSnapshot {
                     title = c.str("title").orEmpty(),
                     owner = c.bool("owner") ?: false,
                     admin = c.bool("admin") ?: false,
-                    subscribed = c.bool("subscribed") ?: false,
                     description = (c["about"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
                     items = c.list("items").map { i ->
                         CommunityItem(i.str("kind").orEmpty(), i.str("id")!!, i.str("title").orEmpty(), i.bool("personal") ?: false)

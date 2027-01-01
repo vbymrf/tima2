@@ -34,7 +34,7 @@ class CatalogNewsTest {
         val social = SocialState(
             mine = listOf(group("г1"), group("г2", "папка")),
             channels = listOf(channel("к1"), channel("к2", "папка"), channel("к3", "чужая папка")),
-            communities = listOf(CommunityPage("папка", "Двор", owner = false, admin = false, subscribed = true)),
+            communities = listOf(CommunityPage("папка", "Двор", owner = false, admin = false)),
         )
         val news = NoticeCounts(
             listOf("г1", "г2").map { ActiveNotice(NoticeTab.Groups, it, NoticeWhat.Message) } +

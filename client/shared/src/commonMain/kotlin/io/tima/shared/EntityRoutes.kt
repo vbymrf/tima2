@@ -76,7 +76,10 @@ internal fun AppCore.CommunityRoute(
     }
     val communityState by store.state.collectAsState()
     LaunchedEffect(current) { store.refresh() }
-    // «⋮» сообщества (ПЛАН-(ВС) 15): раздел каталога и уведомления, как у канала.
+    LaunchedEffect(communityState.items) {
+        for (item in communityState.items) if (item.personal) sociumDesk.personalElsewhere["${item.kind}:${item.id}"] = true
+    }
+    // «⋮» сообщества (ПЛАН-(ВС) 15): раздел каталога. Уведомлений у папки нет — они у её групп и каналов (ADR-0054).
     var communityMenu by remember(current) { mutableStateOf(false) }
     val openCommunityItem: (io.tima.domain.chat.CommunityItem) -> Unit = { item ->
         if (item.kind == CommunityKinds.GROUP) {
@@ -87,8 +90,9 @@ internal fun AppCore.CommunityRoute(
                 Where.Showcase("group", item.id, item.title)
             }
         } else if (item.kind == CommunityKinds.CHANNEL) {
-            // Канал внутри сообщества — его лента, как из каталога (ПЛАН-(ВС) 13).
-            where = Where.ChannelFeed(item.id, item.title)
+            // Канал внутри сообщества — его лента, как из каталога (ПЛАН-(ВС) 13); где меня нет — «Описание»: там
+            // «Подписаться», а лента публичного — нажатием на шапку.
+            where = if (sociumDesk.insideOf("channel", item.id)) Where.ChannelFeed(item.id, item.title) else Where.Showcase("channel", item.id, item.title)
         }
     }
     Box(Modifier.fillMaxSize()) {
@@ -112,14 +116,13 @@ internal fun AppCore.CommunityRoute(
         )
     }
     CommunityScreen(
-        onMenu = { communityMenu = true },
+        // Раздел — у той папки, что стоит в моём «Каталоге», и когда есть из чего выбирать.
+        onMenu = if (catalogDesk.communityShelves.isNotEmpty() && sociumDesk.insideOf("community", current.communityId)) ({ communityMenu = true }) else null,
         state = communityState,
         onBack = { where = Where.Nothing },
         // Строка — та же, что в «Каталоге» (2026-12-10: «отображение как в общей ленте Социум Каталог»).
         itemRow = { item ->
-            val type = sociumDesk.typeOf(item.kind, item.id).let { t0 ->
-                if (item.personal && !sociumDesk.insideOf(item.kind, item.id)) t0.copy(reach = io.tima.domain.chat.EntityReach.Personal) else t0
-            }
+            val type = sociumDesk.typeOf(item.kind, item.id)
             val look = sociumDesk.sociumLook(item.kind, item.id)
             io.tima.feature.group.EntityRow(
                 title = item.title,
@@ -151,8 +154,6 @@ internal fun AppCore.CommunityRoute(
             onMoveTo = { sectionId -> sociumDesk.moveEntityTo(key, sectionId) },
             onClose = { communityMenu = false },
             group = true,
-            notifyOff = assembled.liveStates?.let { key in sociumDesk.mutedAll },
-            onNotifyOff = assembled.liveStates?.let { l -> { off: Boolean -> l.mute("community", current.communityId, off) } },
             title = Tima.words.socium.communitySettings,
         )
     }
@@ -161,8 +162,13 @@ internal fun AppCore.CommunityRoute(
 
 /** Подокно `Where.Subscribers` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.SubscribersRoute(current: Where.Subscribers, sociumDesk: SociumDesk, bookDesk: BookDesk) {
-    // Подписчики канала и сообщества (ПЛАН-(ВС) 16, СЦ19, СЦ21, СЦ23): команде — роли, «Исключить»,
+internal fun AppCore.SubscribersRoute(current: Where.Subscribers, sociumDesk: SociumDesk, bookDesk: BookDesk, catalogDesk: CatalogDesk) {
+    // У сообщества своего состава нет: список собирается из его групп и каналов (ADR-0054).
+    if (current.kind == "community") {
+        CommunityPeopleRoute(current, sociumDesk, bookDesk, catalogDesk)
+        return
+    }
+    // Подписчики канала (ПЛАН-(ВС) 16, СЦ19, СЦ21): команде — роли, «Исключить»,
     // «Забанить», забаненные; участнику — только имена, если включено «Показывать участников».
     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Channel
     var got by remember(current) { mutableStateOf<io.tima.core.network.ChannelSubscribers?>(null) }
@@ -390,20 +396,7 @@ internal fun AppCore.MembersRoute(
         // отправляет её сам пригласивший; заблокировал его получатель — не дойдёт, как любое его сообщение.
         onInviteCard = if (sociumDesk.socialState.mine.firstOrNull { it.groupId == current.groupId }?.secret == true) {
             { uid ->
-                scope.launch {
-                    val step = network.invites.invite(io.tima.domain.chat.EntityKind.Group, current.groupId, uid)
-                    Journal.note(LogCode.NAV, "приглашение", "итог" to (step::class.simpleName ?: "?"))
-                    if (step is io.tima.domain.chat.InviteStep.Sent) {
-                        val card = peopleCards[uid]
-                        val chatId = bookDesk.openPersonalChat(uid, card?.name, card?.phone, "invite")
-                        val title = current.name ?: step.invite.title
-                        runCatching {
-                            environment.drafts.save(chatId, sociumDesk.wordsNowSocium.inviteCard(title) + "\n" +
-                                io.tima.domain.chat.EntityInvites.inviteLink(step.invite.inviteId))
-                        }
-                        where = Where.Chat(chatId, card?.name)
-                    }
-                }
+                scope.launch { inviteByCard(io.tima.domain.chat.EntityKind.Group, current.groupId, current.name, uid, bookDesk, sociumDesk) }
             }
         } else {
             null

@@ -473,17 +473,31 @@ class InvitesOverHttp(
      */
     suspend fun titles(kind: EntityKind, ids: List<String>): Map<String, String> = aboutField(kind, ids, "titles")
 
+    /** Сущность для её страницы: описание и «личная» — у той, где меня нет, вид со своих списков не узнать. */
+    suspend fun facts(kind: EntityKind, id: String): EntityFacts? = try {
+        aboutBody(kind, listOf(id))?.let { body ->
+            EntityFacts(
+                about = (body["about"]?.jsonObjectOrNull()?.get(id) as? JsonPrimitive)?.content,
+                personal = (body["personal"] as? kotlinx.serialization.json.JsonArray)?.any { (it as? JsonPrimitive)?.content == id } == true,
+            )
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private suspend fun aboutBody(kind: EntityKind, ids: List<String>): JsonObject? =
+        client.post(route.api("/api/v1/entities/about")) {
+            header("Authorization", "Bearer ${token()}")
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("kind", JsonPrimitive(kind.wire))
+                put("ids", kotlinx.serialization.json.JsonArray(ids.take(500).map { JsonPrimitive(it) }))
+            }.toString())
+        }.takeIf { it.status == HttpStatusCode.OK }?.jsonBody()
+
     private suspend fun aboutField(kind: EntityKind, ids: List<String>, field: String): Map<String, String> = try {
         if (ids.isEmpty()) emptyMap() else {
-            val r = client.post(route.api("/api/v1/entities/about")) {
-                header("Authorization", "Bearer ${token()}")
-                contentType(ContentType.Application.Json)
-                setBody(buildJsonObject {
-                    put("kind", JsonPrimitive(kind.wire))
-                    put("ids", kotlinx.serialization.json.JsonArray(ids.take(500).map { JsonPrimitive(it) }))
-                }.toString())
-            }
-            r.jsonBody()?.get(field)?.jsonObjectOrNull()?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty()
+            aboutBody(kind, ids)?.get(field)?.jsonObjectOrNull()?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.content?.let { k to it } }?.toMap().orEmpty()
         }
     } catch (_: Throwable) {
         emptyMap()
@@ -577,6 +591,9 @@ data class ChannelSubscribers(
     val banned: List<String> = emptyList(),
     val team: Boolean = true,
 )
+
+/** [about] — описание, `null` — нет; [personal] — личная группа или закрытый канал. */
+data class EntityFacts(val about: String?, val personal: Boolean)
 
 /** Что за ключом ссылки (ПЛАН-(СЦ) §1.21): сущность, «такой нет» или нет связи — окно ошибки различает два последних. */
 sealed interface LinkLookup {

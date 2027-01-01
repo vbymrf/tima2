@@ -133,7 +133,6 @@ class CommunitiesOverHttp(
             title = community.str("title").orEmpty(),
             owner = community.bool("owner") ?: false,
             admin = community.bool("admin") ?: false,
-            subscribed = community.bool("subscribed") ?: false,
             description = runCatching { body["description"]?.jsonArray }.getOrNull()
                 ?.mapNotNull { it.jsonObjectOrNull()?.firstNode() }
                 ?: emptyList(),
@@ -145,6 +144,8 @@ class CommunitiesOverHttp(
                         id = row.str("id").orEmpty(),
                         title = row.str("title").orEmpty(),
                         personal = row.bool("personal") ?: false,
+                        members = row.int("members") ?: 0,
+                        mine = row.bool("mine") ?: false,
                     )
                 } ?: emptyList(),
         )
@@ -169,7 +170,6 @@ class CommunitiesOverHttp(
                     title = row.str("title").orEmpty(),
                     owner = row.bool("owner") ?: false,
                     admin = row.bool("admin") ?: false,
-                    subscribed = row.bool("subscribed") ?: false,
                 )
             } ?: emptyList()
     }
@@ -192,20 +192,6 @@ class CommunitiesOverHttp(
             ).takeIf { row.str("owner_id") == mine && row.str("community_id").isNullOrEmpty() }
         }
         return groups + channels
-    }
-
-    override suspend fun subscribe(communityId: String, on: Boolean): Boolean {
-        val path = "/api/v1/communities/$communityId/subscribe"
-        val response = try {
-            if (on) {
-                client.post(route.api(path)) { header("Authorization", "Bearer ${token()}") }
-            } else {
-                client.delete(route.api(path)) { header("Authorization", "Bearer ${token()}") }
-            }
-        } catch (e: Throwable) {
-            return false
-        }
-        return response.status == HttpStatusCode.OK
     }
 
     private suspend fun list(

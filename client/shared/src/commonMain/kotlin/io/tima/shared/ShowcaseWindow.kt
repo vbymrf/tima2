@@ -104,7 +104,7 @@ internal fun ShowcaseWindow(
         state = state,
         onBack = onBack,
         // Вступить и подписаться — кнопками верха страницы, когда он есть (СЦ4).
-        action = if (member || top != null) null else (if (of.kind == "community") w.subscribe else w.join) to onJoin,
+        action = if (member || top != null || of.kind == "community") null else w.join to onJoin,
         tabs = tabs,
         top = top,
         // Суперсообщение и уровень 0 пишутся из «Управление → Сообщения» (ПЛАН-(СЦ) СЦ18, §1.10, 6): здесь — только показ.

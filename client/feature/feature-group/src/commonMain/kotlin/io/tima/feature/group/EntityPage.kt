@@ -126,6 +126,8 @@ enum class NotifyState { On, Off, Blocked }
 /** Метки верха страницы — для сценариев. */
 object PageTags {
     const val JOIN = "page:join"
+    /** «Открыть» у сообщества: подписки нет, вступают в его группы и каналы (ADR-0054). */
+    const val OPEN = "page:open"
     const val NOTIFY = "page:notify"
     const val LEAVE = "page:leave"
     const val WRITE = "page:write"
@@ -154,6 +156,36 @@ internal fun membershipWord(role: GroupRole?, inside: Boolean, group: Boolean, w
         else -> if (group) (if (inside) w.member else w.notMember) else (if (inside) w.subscribed else w.notSubscribed)
     }
 
+/** Слово первой ячейки: в личную группу просятся (она видна в папке сообщества, ADR-0054), в публичную вступают, на канал подписываются. */
+internal fun joinWord(type: EntityType, w: io.tima.core.words.Words): String = when {
+    type.kind != io.tima.domain.chat.EntityKind.Group -> w.showcase.subscribe
+    type.reach == io.tima.domain.chat.EntityReach.Personal -> w.wall.ask
+    else -> w.showcase.join
+}
+
+/**
+ * Части полосы положения: моя роль или членство, уведомления, заблокированная мной переписка. У сообщества — папки
+ * (ADR-0054) — подписки и уведомлений нет: роль видит команда, читателю показывать нечего.
+ */
+internal fun pageStates(
+    folder: Boolean, role: GroupRole?, inside: Boolean, group: Boolean, notify: NotifyState, threadBlocked: Boolean,
+    w: io.tima.core.words.SociumWords,
+): List<Pair<String, NotifyState>> = buildList {
+    val staff = role == GroupRole.Owner || role == GroupRole.Admin || role == GroupRole.Moderator
+    if (!folder || staff) add(membershipWord(role, inside, group, w) to if (inside || staff) NotifyState.On else NotifyState.Off)
+    if (inside && !folder) {
+        val state = when (notify) {
+            NotifyState.On -> w.notifyOn
+            NotifyState.Off -> w.notifyOff
+            NotifyState.Blocked -> w.notifyBlocked
+        }
+        // Состояние сущности; заблокирована переписка — дописывается (СЦ16, §1.10, 2).
+        add((if (threadBlocked) state + " · " + w.messagesBlockedMark else state) to notify)
+    } else if (threadBlocked) {
+        add(w.messagesBlockedMark to NotifyState.Blocked)
+    }
+}
+
 /**
  * Верх вкладки «Описание» (СЦ4): аватар, название, тип словами; описание; полоса положения и уведомлений; панель
  * кнопок (2026-12-09, вариант А); галочка «Показывать уровень сообщений» — у участника (§1.7, 2). Суперсообщение и
@@ -175,6 +207,8 @@ fun EntityAboutTop(
     onShare: (() -> Unit)?,
     showLevels: Boolean?,
     onShowLevels: (Boolean) -> Unit,
+    /** Открыть сообщество — на месте «Подписаться»: вступают внутри; `null` — кнопки нет. */
+    onOpen: (() -> Unit)? = null,
     avatarPicture: String? = null,
     /** «участников: N» или «подписчиков: N» под типом (§4б п. 9); `null` — не знаем. */
     count: String? = null,
@@ -215,24 +249,10 @@ fun EntityAboutTop(
         // Положение и уведомления — полосой во всю ширину экрана (заказчик 2026-12-09, вариант А макета
         // `пробы-социум/описание-сущности.html`): серая строка, части через черту, у каждой точка; «Подписан» и
         // «Уведомления включены» — зелёным, выключено — серым, заблокировано — красным. Не нажимается.
-        val staff = role == GroupRole.Owner || role == GroupRole.Admin || role == GroupRole.Moderator
-        val states = buildList {
-            add(membershipWord(role, inside, group, w) to if (inside || staff) NotifyState.On else NotifyState.Off)
-            if (inside) {
-                val state = when (notify) {
-                    NotifyState.On -> w.notifyOn
-                    NotifyState.Off -> w.notifyOff
-                    NotifyState.Blocked -> w.notifyBlocked
-                }
-                // Состояние сущности; заблокирована переписка — дописывается (СЦ16, §1.10, 2).
-                add((if (threadBlocked) state + " · " + w.messagesBlockedMark else state) to notify)
-            } else if (threadBlocked) {
-                add(w.messagesBlockedMark to NotifyState.Blocked)
-            }
-        }
+        val states = pageStates(type.kind == io.tima.domain.chat.EntityKind.Community, role, inside, group, notify, threadBlocked, w)
         // Полоса и панель — размером «Шапок», а не «Списков» (заказчик 2026-12-09: «привязку шрифтов для кнопок и
         // Подписан… к размерам шапки»).
-        ProvidePlace(TextPlace.HEADERS) { StateStrip(states, bleed) }
+        if (states.isNotEmpty()) ProvidePlace(TextPlace.HEADERS) { StateStrip(states, bleed) }
         // Кнопки — одной панелью (вариант А), порядок всегда один (заказчик 2026-12-09): вступить или подписаться
         // (выйти или отписаться, если уже внутри), «Поделиться», «Настройки», «Ещё» — всё остальное. Вступить и
         // подписаться — зелёным, остальное — цветом текста темы. Чего у страницы нет — ячейки нет, порядок тот же.
@@ -242,8 +262,9 @@ fun EntityAboutTop(
             onFind?.let { PageAction(w.findTitle, PageGlyphs.find, PageTags.FIND, it) },
         )
         val cells = panelCells(
-            join = onJoin?.let { PageAction(Tima.words.showcase.let { s -> if (group) s.join else s.subscribe }, PageGlyphs.join, PageTags.JOIN, it, main = true) },
-            // Из группы — «Выйти», из канала и сообщества — «Отписаться»: пара к «Подписаться» (2026-12-09).
+            join = onJoin?.let { PageAction(joinWord(type, Tima.words), PageGlyphs.join, PageTags.JOIN, it, main = true) }
+                ?: onOpen?.let { PageAction(w.cardOpen, PageGlyphs.folder, PageTags.OPEN, it, main = true) },
+            // Из группы — «Выйти», из канала — «Отписаться»: пара к «Подписаться» (2026-12-09).
             leave = onLeave?.let { PageAction(if (group) w.leave else w.unsubscribe, PageGlyphs.leave, PageTags.LEAVE, it) },
             share = onShare?.let { PageAction(w.share, PageGlyphs.share, PageTags.SHARE, it) },
             // «Настройки» (§1.14, 2): уведомления, сообщения от сущности, «Показывать уровень сообщений».
@@ -351,6 +372,7 @@ internal typealias PageGlyph = io.tima.core.ui.LineIcon
 
 internal object PageGlyphs {
     val join = PageGlyph("M12 5v14", "M5 12h14")
+    val folder = PageGlyph("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z")
     // Пара к «+»: длинный минус (заказчик 2026-12-09: «если подписаться плюс, значит длинный минус — отписаться»).
     val leave = PageGlyph("M3 12h18")
     val share = PageGlyph("M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8", "m16 6-4-4-4 4", "M12 2v13")
@@ -581,6 +603,8 @@ object SubscribersTags {
     const val EXCLUDE = "subscribers:exclude"
     const val BAN = "subscribers:ban"
     const val UNBAN = "subscribers:unban"
+    /** «Пригласить» сообщества — сразу во все его группы и каналы (ADR-0054). */
+    const val INVITE = "subscribers:invite"
 }
 
 /**
@@ -605,8 +629,20 @@ fun SubscribersScreen(
     /** Нажатие на человека — его страница, как из переписки (заказчик 2026-11-23); себя не открывает. */
     onPerson: ((String) -> Unit)? = null,
     me: String = "",
+    /** Пояснение над списком; `null` — строки нет. У сообщества — что действие касается всех его сущностей. */
+    about: String? = null,
+    /** «Пригласить» над списком; `null` — кнопки нет. */
+    onInvite: (() -> Unit)? = null,
 ) {
     val w = Tima.words.socium
+    val head: @Composable () -> Unit = {
+        if (about != null || onInvite != null) {
+            Column(Modifier.fillMaxWidth().padding(TimaSpacing.about4), verticalArrangement = Arrangement.spacedBy(TimaSpacing.about2)) {
+                onInvite?.let { Button(w.invite, onClick = it, modifier = Modifier.testTag(SubscribersTags.INVITE)) }
+                about?.let { Tertiary(it) }
+            }
+        }
+    }
     var asked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<String, Boolean>?>(null) }
     // Список — «Списки» «Шрифтов и размеров» (заказчик 2026-11-23); шапка и вкладки ставят своё.
     ProvidePlace(TextPlace.LISTS) {
@@ -615,8 +651,12 @@ fun SubscribersScreen(
         tabs()
         when {
             people == null -> Secondary(Tima.words.trouble.offline, Modifier.padding(TimaSpacing.about5))
-            people.isEmpty() && banned.isEmpty() -> Tertiary(w.subscribersNone, Modifier.padding(TimaSpacing.about5))
+            people.isEmpty() && banned.isEmpty() -> {
+                head()
+                Tertiary(w.subscribersNone, Modifier.padding(TimaSpacing.about5))
+            }
             else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+                item(key = "head") { head() }
                 items(people.size, key = { people[it].userId }) { i ->
                     val p = people[i]
                     Column {
@@ -626,7 +666,8 @@ fun SubscribersScreen(
                             left = { io.tima.core.ui.Avatar(letters = p.name.take(1).uppercase()) },
                             middle = {
                                 io.tima.core.ui.Name(p.name)
-                                if (p.role.isNotEmpty()) Tertiary(p.role, lineOne = true)
+                                val note = listOf(p.role, p.about).filter { it.isNotEmpty() }.joinToString(" · ")
+                                if (note.isNotEmpty()) Tertiary(note, lineOne = true)
                             },
                         )
                         if (p.excludable) {
@@ -669,5 +710,8 @@ fun SubscribersScreen(
     }
 }
 
-/** Строка «Подписчиков»: кто, как назвать, роль словом (участнику — пусто), можно ли исключить и забанить. */
-data class SubscriberLine(val userId: String, val name: String, val role: String, val excludable: Boolean)
+/**
+ * Строка «Подписчиков»: кто, как назвать, роль словом (участнику — пусто), можно ли исключить и забанить; у сообщества
+ * [about] — в каких его группах и каналах человек есть.
+ */
+data class SubscriberLine(val userId: String, val name: String, val role: String, val excludable: Boolean, val about: String = "")

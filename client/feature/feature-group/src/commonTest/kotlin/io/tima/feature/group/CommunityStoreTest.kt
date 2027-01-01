@@ -29,7 +29,6 @@ class CommunityStoreTest {
     ) : Communities {
         var pages = 0
         var linkableCalls = 0
-        var subscribed: Boolean? = null
 
         override suspend fun create(title: String) = CommunityStep.Created("c-1")
         override suspend fun describe(communityId: String, text: String) = true
@@ -54,7 +53,6 @@ class CommunityStoreTest {
                 title = "Ядро",
                 owner = owner,
                 admin = false,
-                subscribed = true,
                 description = listOf("мы делаем мессенджер"),
                 items = items,
             )
@@ -65,11 +63,6 @@ class CommunityStoreTest {
         override suspend fun linkable(): List<CommunityItem> {
             linkableCalls++
             return free
-        }
-
-        override suspend fun subscribe(communityId: String, on: Boolean): Boolean {
-            subscribed = on
-            return true
         }
 
         var orderAnswer = true
@@ -86,7 +79,12 @@ class CommunityStoreTest {
 
     @Test
     fun страница_показывает_состав_и_описание() = runTest {
-        val fake = Fake(items = listOf(CommunityItem(CommunityKinds.GROUP, "g-1", "Своя группа")))
+        val fake = Fake(
+            items = listOf(
+                CommunityItem(CommunityKinds.GROUP, "g-1", "Своя группа", members = 3, mine = true),
+                CommunityItem(CommunityKinds.CHANNEL, "ch-1", "Новости", members = 9),
+            ),
+        )
         val store = CommunityStore(fake, this, "c-1")
         store.refresh()
         runCurrent()
@@ -95,7 +93,9 @@ class CommunityStoreTest {
         assertTrue(state.loaded)
         assertEquals("Ядро", state.title)
         assertEquals(listOf("мы делаем мессенджер"), state.description)
-        assertEquals(1, state.items.size)
+        assertEquals(2, state.items.size)
+        // Своего состава у папки нет (ADR-0054): число — сумма по сущностям, складывает устройство.
+        assertEquals(12, state.people)
     }
 
     @Test

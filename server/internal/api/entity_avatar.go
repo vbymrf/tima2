@@ -221,7 +221,14 @@ func entityAbouts(st *store.Store) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
+		// Личные группы и закрытые каналы — номерами (ПЛАН-(ДС) §7.1, поле добавлено).
+		personal, err := store.PersonalAmong(r.Context(), st, req.Kind, req.IDs)
+		if err != nil {
+			log.Printf("entityAbouts: личные: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"about": out, "titles": titles})
+		_ = json.NewEncoder(w).Encode(map[string]any{"about": out, "titles": titles, "personal": personal})
 	}
 }

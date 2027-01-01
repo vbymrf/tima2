@@ -49,8 +49,12 @@ data class CommunityItem(
     val kind: String,
     val id: String,
     val title: String,
-    /** Личная группа: в списке чужой страницы её не показывают никогда (ADR-0018 п. 5). */
+    /** Личная группа: в папке её видят все, вступают по просьбе (ADR-0054); прежде её не показывали никому. */
     val personal: Boolean = false,
+    /** Сколько людей в этой сущности: из них устройство складывает число сообщества ([CommunityPage.people]). */
+    val members: Int = 0,
+    /** Я внутри. */
+    val mine: Boolean = false,
 )
 
 /** Виды элементов, которые сообщество умеет связывать. Звукового чата здесь нет: он ждёт реализации. */
@@ -85,17 +89,24 @@ enum class LinkStep {
     Failed,
 }
 
-/** Страница сообщества: чем оно является и что в нём лежит. */
+/**
+ * Страница сообщества: чем оно является и что в нём лежит.
+ *
+ * Сообщество — папка (ADR-0054): подписки, уведомлений и своего состава у него нет. Кто есть хотя бы в одной его группе
+ * или канале, у того оно и в «Каталоге».
+ */
 data class CommunityPage(
     val communityId: String,
     val title: String,
     val owner: Boolean,
     val admin: Boolean,
-    val subscribed: Boolean,
     /** Описание — сообщения уровня 0. */
     val description: List<String> = emptyList(),
     val items: List<CommunityItem> = emptyList(),
-)
+) {
+    /** Число сообщества — сумма по сущностям, которые я вижу (заказчик 2027-01-01): человек в трёх каналах — трижды. */
+    val people: Int get() = items.sumOf { it.members }
+}
 
 /** Порт к серверу: сообщества. */
 interface Communities {
@@ -113,7 +124,6 @@ interface Communities {
      * «где я владелец», а это знает он.
      */
     suspend fun linkable(): List<CommunityItem>
-    suspend fun subscribe(communityId: String, on: Boolean): Boolean
 
     /**
      * Авторский порядок папки (заказчик 2026-12-10: «сущности лежат автором в порядке, что он их положил»): весь состав

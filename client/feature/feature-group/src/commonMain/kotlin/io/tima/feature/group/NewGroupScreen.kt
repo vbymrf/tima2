@@ -309,14 +309,11 @@ private fun BringingStep(state: NewGroupState, onItem: (CommunityItem) -> Unit) 
         Secondary(words.wizard.nothingFreeToBring)
         return
     }
+    if (state.linkable.any { it.personal }) Secondary(words.communities.personalNameShown)
     for (item in state.linkable) {
         ChoiceLine(
             title = item.title,
-            about = if (item.kind == CommunityKinds.CHANNEL) {
-                words.communities.channel
-            } else {
-                words.communities.group
-            },
+            about = kindWord(item),
             chosen = state.bringing.any { it.id == item.id },
             onChoose = { onItem(item) },
             onExplain = {},

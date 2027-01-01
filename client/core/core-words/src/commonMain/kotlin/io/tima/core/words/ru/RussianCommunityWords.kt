@@ -4,8 +4,6 @@ package io.tima.core.words
 internal object RussianCommunityWords : CommunityWords {
     override val community = "Сообщество"
     override val communities = "Сообщества"
-    override val subscribe = "Подписаться"
-    override val unsubscribe = "Отписаться"
     override val bring = "Внести"
     override val takeOut = "Вынуть"
     override val bringOwn = "Внести своё"
@@ -17,10 +15,11 @@ internal object RussianCommunityWords : CommunityWords {
     override val channel = "канал"
     override val group = "группа"
     override val personalGroup = "личная группа"
-    override val yourCommunity = "ваше сообщество"
-    override val youSubscribed = "вы подписаны"
-    override val youOwner = "вы владелец"
-    override val youAdmin = "вы админ"
-    override val youNotSubscribed = "вы не подписаны"
-    override fun inside(howMany: Int, role: String) = "$howMany внутри · $role"
+    override fun inside(howMany: Int, people: Int) = "$howMany внутри · подписчиков: $people"
+    override val personalNameShown =
+        "Название и аватар личной группы увидят все, кто откроет сообщество. Вступают в неё по просьбе"
+    override val joinAnyInside = "Вступите в любую группу или канал — и сообщество появится в «Каталоге»"
+    override val wholeAtOnce = "Пригласить, исключить и забанить здесь — сразу во всех группах и каналах сообщества"
+    override val inviteEnters = "Вы вступите сразу во все его группы и каналы"
+    override val alreadyEverywhere = "Человек уже во всех группах и каналах сообщества"
 }

@@ -237,7 +237,9 @@ internal fun AppCore.Frame(
                     if (found.public) io.tima.domain.chat.EntityReach.Public else io.tima.domain.chat.EntityReach.Personal,
                     found.secret,
                 )
-                val inside = sociumDesk.insideOf(kind.wire, found.id) || sociumDesk.roleOf(kind.wire, found.id) != null
+                // Сообщество — папка: подписки на него нет, карточка его просто открывает (ADR-0054).
+                val inside = kind == io.tima.domain.chat.EntityKind.Community ||
+                    sociumDesk.insideOf(kind.wire, found.id) || sociumDesk.roleOf(kind.wire, found.id) != null
                 return io.tima.feature.chat.EntityCardInfo(
                     kind = kind.wire, id = found.id,
                     typeLabel = io.tima.feature.group.entityLinkTitle(type, "", sociumWordsNow),
@@ -289,7 +291,6 @@ internal fun AppCore.Frame(
                     val ok = runCatching {
                         when (info.kind) {
                             "group" -> sociumDesk.askGroup(info.id, tell = false) == null
-                            "community" -> network.communities.subscribe(info.id, true)
                             else -> network.channels.subscribe(info.id, true)
                         }
                     }.getOrDefault(false)
@@ -657,7 +658,7 @@ internal fun AppCore.Frame(
             }
 
             is Where.Subscribers -> {
-                { SubscribersRoute(current, sociumDesk, bookDesk) }
+                { SubscribersRoute(current, sociumDesk, bookDesk, catalogDesk) }
             }
 
             // «Содержимое» (СЦ20) и «Управление → Сообщения» (СЦ18) — следующими этапами; входов в них пока нет.

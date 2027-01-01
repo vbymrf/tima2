@@ -113,16 +113,20 @@ internal class SociumDesk(val core: AppCore, sociumWords: SociumWords) : CoreNam
             else -> null
         }
     }
+    /** Личные группы и закрытые каналы, где меня нет, — «вид:номер»: из состава папки и со страницы сущности (ADR-0054). */
+    val personalElsewhere = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    private fun elsewhere(kind: io.tima.domain.chat.EntityKind, id: String) = io.tima.domain.chat.EntityType(
+        kind,
+        if (personalElsewhere["${kind.wire}:$id"] == true) io.tima.domain.chat.EntityReach.Personal else io.tima.domain.chat.EntityReach.Public,
+    )
     val typeOf: (String, String) -> io.tima.domain.chat.EntityType = { kind, id ->
         when (kind) {
-            "group" -> socialState.mine.firstOrNull { it.groupId == id }?.type
-                ?: io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Group, io.tima.domain.chat.EntityReach.Public)
-            "channel" -> socialState.channels.firstOrNull { it.channelId == id }?.type
-                ?: io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Channel, io.tima.domain.chat.EntityReach.Public)
+            "group" -> socialState.mine.firstOrNull { it.groupId == id }?.type ?: elsewhere(io.tima.domain.chat.EntityKind.Group, id)
+            "channel" -> socialState.channels.firstOrNull { it.channelId == id }?.type ?: elsewhere(io.tima.domain.chat.EntityKind.Channel, id)
             else -> io.tima.domain.chat.EntityType(io.tima.domain.chat.EntityKind.Community, io.tima.domain.chat.EntityReach.Public)
         }
     }
-    // Внутри ли я: участник группы, подписчик канала или сообщества.
+    // Внутри ли я: участник группы, подписчик канала; сообщество — есть в моём «Каталоге»: я в любой его сущности.
     val insideOf: (String, String) -> Boolean = { kind, id ->
         when (kind) {
             "group" -> socialState.mine.any { it.groupId == id }
@@ -138,15 +142,16 @@ internal class SociumDesk(val core: AppCore, sociumWords: SociumWords) : CoreNam
     val pageTabBar: @Composable (String, String, String, io.tima.feature.group.PageTab) -> Unit = { kind, id, title, now ->
         LaunchedEffect(kind, id) {
             val k = io.tima.domain.chat.EntityKind.fromWire(kind) ?: io.tima.domain.chat.EntityKind.Group
-            network.invites.showMembers(k, listOf(id))[id]?.let { showMembersOf["$kind:$id"] = it }
+            if (kind != "community") network.invites.showMembers(k, listOf(id))[id]?.let { showMembersOf["$kind:$id"] = it }
         }
         io.tima.feature.group.EntityTabsBar(
             // «Участники» («Подписчики» у канала и сообщества): команде всегда, участнику — по «Показывать участников»
-            // (СЦ19); «Содержимое» — кто внутри группы или канала (СЦ20).
+            // (СЦ19), у сообщества — только команде: людей видно в самих группах и каналах (ADR-0054); «Содержимое» —
+            // кто внутри группы или канала (СЦ20).
             tabs = io.tima.feature.group.pageTabs(
                 roleOf(kind, id),
                 hasMembers = true,
-                showMembers = insideOf(kind, id) && showMembersOf["$kind:$id"] == true,
+                showMembers = kind != "community" && insideOf(kind, id) && showMembersOf["$kind:$id"] == true,
                 content = kind != "community" && insideOf(kind, id),
             ),
             current = now,
@@ -198,7 +203,8 @@ internal class SociumDesk(val core: AppCore, sociumWords: SociumWords) : CoreNam
             val at = maxOf(look.atMs ?: 0L, channelAt).takeIf { it > 0 }
             look.copy(
                 element = latest?.first?.let { io.tima.domain.chat.EntityKind.Group to it.title },
-                muted = "community:$id" in mutedAll,
+                // Уведомлений у папки нет — отключают их у её групп и каналов (ADR-0054).
+                muted = false,
                 atMs = at, time = at?.let(::sociumTime).orEmpty(),
             )
         } else {

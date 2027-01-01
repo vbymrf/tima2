@@ -850,9 +850,10 @@ internal fun AppCore.PageWindowRoute(
                         if (g.kind == io.tima.domain.chat.GroupKind.Public) w.publicGroup else w.privateGroup,
                         if (owner) w.ownerRole else w.memberRole, owner, bell = "group:${g.groupId}" !in sociumDesk.mutedAll)
                 },
-                communities = sociumDesk.socialState.communities.filter { it.subscribed || it.owner }.map { m ->
+                // Папка (ADR-0054): ни отписки, ни колокольчика — строка её просто открывает; отметка — у команды.
+                communities = sociumDesk.socialState.communities.map { m ->
                     SubscriptionRow("community:" + m.communityId, "community", m.communityId, m.title, Tima.words.socium.community,
-                        if (m.owner) w.ownerRole else w.subscribed, m.owner, bell = "community:${m.communityId}" !in sociumDesk.mutedAll)
+                        if (m.owner) w.ownerRole else if (m.admin) Tima.words.socium.roleAdminShort else "", m.owner)
                 },
                 friends = circles?.friends?.map { f ->
                     SubscriptionRow("friend:" + f.userId, "friend", f.userId, nameOfPerson(f.userId),
@@ -869,7 +870,7 @@ internal fun AppCore.PageWindowRoute(
                     where = when (r.kind) {
                         "group" -> Where.Chat(r.id, r.title)
                         "channel" -> Where.ChannelFeed(r.id, r.title)
-                        "community" -> Where.Showcase("community", r.id, r.title)
+                        "community" -> Where.Community(r.id)
                         else -> Where.PersonWall(r.id, r.title)
                     }
                 },
@@ -881,7 +882,6 @@ internal fun AppCore.PageWindowRoute(
                     scope.launch {
                         when (r.kind) {
                             "channel" -> network.channels.subscribe(r.id, false)
-                            "community" -> network.communities.subscribe(r.id, false)
                             "person" -> network.walls?.follow(r.id, false)
                         }
                         Journal.note(LogCode.NAV, "отписаться из подписок", "вид" to r.kind)

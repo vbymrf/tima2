@@ -126,6 +126,8 @@ fun InviteScreen(
                 else -> {
                     Caption(invite.title, fontSize = TimaType.sz3, weight = FontWeight.ExtraBold)
                     Secondary(invite.type().words(words))
+                    // Сообщество — все его группы и каналы разом: принимающий знает, на что соглашается.
+                    if (invite.kind == io.tima.domain.chat.EntityKind.Community) Secondary(Tima.words.communities.inviteEnters)
                     if (onTell != null && invite.kind == io.tima.domain.chat.EntityKind.Group && !invite.secret) {
                         TellOnWallRow(state.tell, Tima.words.wall.tellJoinAbout, onTell, Modifier.testTag(InviteTags.TELL))
                     }
