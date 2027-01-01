@@ -7,6 +7,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.tima.domain.chat.CommunityItem
 import io.tima.domain.chat.EntityKind
+import io.tima.domain.chat.ShowcaseOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
