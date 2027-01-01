@@ -278,10 +278,8 @@ func enterByInvite(ctx context.Context, st InviteStore, groups groupsDeps, inv s
 			return err
 		}
 		// Состав личной сменился — ключ обязан смениться; ротирует первый открывший приложение (ADR-0017 §2).
-		if g.Kind == "private" && groups.store != nil {
-			if devices, err := st.ActiveMemberDevices(ctx, inv.EntityID, ""); err == nil {
-				remindAboutRotation(groups, ctx, inv.EntityID, devices)
-			}
+		if g.Kind == "private" {
+			askRotationOnJoin(ctx, st, groups.notifier, inv.EntityID)
 		}
 		return nil
 	case "channel":
@@ -303,9 +301,7 @@ func enterByInvite(ctx context.Context, st InviteStore, groups groupsDeps, inv s
 			return err
 		}
 		for _, g := range private {
-			if devices, err := st.ActiveMemberDevices(ctx, g, ""); err == nil && groups.store != nil {
-				remindAboutRotation(groups, ctx, g, devices)
-			}
+			askRotationOnJoin(ctx, st, groups.notifier, g)
 		}
 		return nil
 	}

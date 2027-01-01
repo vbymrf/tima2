@@ -194,9 +194,7 @@ func patchJoinRequest(deps groupsDeps) http.HandlerFunc {
 			// Состав сменился — ключ обязан смениться. Сервер этого не умеет (ключа он не
 			// видит), поэтому просит участников: кто первым откроет приложение, тот и
 			// ротирует (ADR-0017 §2).
-			if devices, err := deps.store.ActiveMemberDevices(r.Context(), groupID, ""); err == nil {
-				remindAboutRotation(deps, r.Context(), groupID, devices)
-			}
+			askRotationOnJoin(r.Context(), deps.store, deps.notifier, groupID)
 		}
 
 		// Ответ виден просившему — решение заказчика 2026-09-04. Молчаливый отказ

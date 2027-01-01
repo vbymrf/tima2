@@ -107,7 +107,7 @@ func newFolderWorld(t *testing.T, ts *httptest.Server, owner *device, hidden boo
 }
 
 func TestПапкаУТогоКтоЕстьВнутри(t *testing.T) {
-	ts, _ := setup(t)
+	ts, srv := setup(t)
 	owner, reader, stranger := registerDevice(t, ts, "+79990331001"), registerDevice(t, ts, "+79990331002"), registerDevice(t, ts, "+79990331003")
 	w := newFolderWorld(t, ts, owner, false)
 	if got := myFolders(t, ts, reader); len(got) != 0 {
@@ -137,6 +137,13 @@ func TestПапкаУТогоКтоЕстьВнутри(t *testing.T) {
 	}
 	if code := postAuthed(t, ts, stranger.token, "POST", "/api/v1/groups/"+w.private+"/join-requests", nil, nil); code != 201 {
 		t.Fatalf("«Попроситься» в личную из папки: %d", code)
+	}
+	asked := eventsOf(t, srv, owner.id, "group.rotation_needed")
+	if code := postAuthed(t, ts, owner.token, "PATCH", "/api/v1/groups/"+w.private+"/join-requests/"+stranger.userID, map[string]any{"accept": true}, nil); code != 200 && code != 204 {
+		t.Fatalf("принять просьбу: %d", code)
+	}
+	if got := eventsOf(t, srv, owner.id, "group.rotation_needed") - asked; got != 1 {
+		t.Fatalf("приняли в личную группу, а смену ключа попросили %d раз", got)
 	}
 	if code := postAuthed(t, ts, stranger.token, "POST", "/api/v1/groups/"+w.secretGroup+"/join-requests", nil, nil); code != 404 {
 		t.Fatalf("секретная группа открылась постороннему: %d", code)
@@ -235,7 +242,13 @@ func TestПриглашениеОтСообществаВводитВоВсё(t 
 	}
 	// Человек уже есть в одной сущности — позвать во всё сообщество всё равно можно.
 	addMemberAPI(t, ts, owner.token, w.public, guest.userID, "member")
+	// Ключ личных групп вошедшему выдают участники: сервер просит о смене ключа в любой день месяца, а не только когда
+	// сменилась эпоха, — иначе вошедший видит «Не расшифровано» (живая проверка 331).
+	asked := eventsOf(t, srv, owner.id, "group.rotation_needed")
 	enter(admin, guest)
+	if got := eventsOf(t, srv, owner.id, "group.rotation_needed") - asked; got != 2 {
+		t.Fatalf("смену ключа при входе попросили %d раз, личных групп — 2", got)
+	}
 	_, items := folderOf(t, ts, guest, w.community)
 	if len(items) != 5 {
 		t.Fatalf("после приглашения от сообщества видно %d сущностей из 5: %+v", len(items), items)

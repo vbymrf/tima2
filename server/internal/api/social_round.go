@@ -345,7 +345,7 @@ func excludeSubscriber(st *store.Store, n *Notifier, kind string, ban bool) http
 			return
 		}
 		for _, g := range private {
-			askRotation(r.Context(), st, n, g)
+			askRotation(r.Context(), st, n, g, reasonLeave)
 		}
 		n.ChannelsChanged(r.Context(), targetID)
 		action := "remove"
@@ -359,8 +359,24 @@ func excludeSubscriber(st *store.Store, n *Notifier, kind string, ban bool) http
 	}
 }
 
-// askRotation — из личной группы ушёл человек: просим оставшихся сменить ключ, как при уходе удалённой личности (Р14).
-func askRotation(ctx context.Context, st *store.Store, n *Notifier, groupID string) {
+// askRotationOnJoin — в личную группу вошёл человек: ключа у него нет, и выдать его могут только участники. Просим всех, в
+// любой день месяца: remindAboutRotation здесь не годится — она напоминает о смене эпохи и молчит, если ключ в этом месяце
+// уже меняли, и вошедший по приглашению или по заявке видел «Не расшифровано» (живая проверка 331, 2027-01-01).
+func askRotationOnJoin(ctx context.Context, anyStore any, n *Notifier, groupID string) {
+	st, isStore := anyStore.(*store.Store)
+	if !isStore {
+		return
+	}
+	// У публичной ключа нет по замыслу — просить не о чем.
+	if g, err := st.GetGroup(ctx, groupID); err != nil || g.Kind != "private" {
+		return
+	}
+	askRotation(ctx, st, n, groupID, reasonJoin)
+}
+
+// askRotation — состав личной группы сменился ([reason] — ушёл или вошёл): просим тех, кто в ней есть, сменить ключ, как при
+// уходе удалённой личности (Р14).
+func askRotation(ctx context.Context, st *store.Store, n *Notifier, groupID, reason string) {
 	if n == nil {
 		return
 	}
@@ -373,7 +389,7 @@ func askRotation(ctx context.Context, st *store.Store, n *Notifier, groupID stri
 	for _, m := range members {
 		ids = append(ids, m.UserID)
 	}
-	n.Users(ctx, ids, "group.rotation_needed", map[string]any{"group_id": groupID, "reason": reasonLeave})
+	n.Users(ctx, ids, "group.rotation_needed", map[string]any{"group_id": groupID, "reason": reason})
 }
 
 // unbanSubscriber — DELETE …/subscribers/{userID}/ban: снять бан; подписаться человек может сам.
