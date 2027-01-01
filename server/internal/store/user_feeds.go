@@ -271,11 +271,13 @@ func (s *Store) ListFeed(
 	return scanFeed(rows)
 }
 
-// feedAvailable — живая ли ссылка: оригинал не удалён и его круг не «по разрешению». У своей записи
-// и у события ссылки нет — они доступны всегда (событие проверяется отдельно, feedLive).
-const feedAvailable = `(p.ref_container_id IS NULL
+// feedAvailable — живая ли ссылка: оригинал не удалён, его круг не «по разрешению», а источник открыт (linkSourceOpen:
+// стал секретным — записи на Стенах нет, сняли секретность — она вернулась). У своей записи и у события ссылки нет — они
+// доступны всегда (событие проверяется отдельно, feedLive).
+const feedAvailable = `((p.ref_container_id IS NULL
 		        OR (p.ref_kind = 'group'   AND o.message_id IS NOT NULL AND o.level   BETWEEN 0 AND 2)
-		        OR (p.ref_kind = 'channel' AND src.post_id  IS NOT NULL AND src.level BETWEEN 0 AND 2))`
+		        OR (p.ref_kind = 'channel' AND src.post_id  IS NOT NULL AND src.level BETWEEN 0 AND 2))
+		        AND ` + linkSourceOpen + `)`
 
 // feedLive — запись не удалена, не комментарий, не продолжение; событие — только пока жива группа,
 // она не секретная и владелец Стены в ней состоит (ОЛ11, решение 7а: «исчезает само»). Проверяется

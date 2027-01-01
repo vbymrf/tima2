@@ -20,7 +20,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -33,36 +32,6 @@ import (
 	"tima/server/internal/store"
 )
 
-// subscriptionChecker — минимум, которым считается круг: подписан ли этот человек.
-//
-// Интерфейс отдельный и узкий, потому что границу считают два потребителя с разными
-// хранилищами: маршруты каналов и маршруты ленты. Общий тип связал бы их без нужды.
-type subscriptionChecker interface {
-	IsSubscribed(ctx context.Context, channelID, userID string) (bool, error)
-}
-
-// maxLevelInChannel — граница выдачи в канале или ленте.
-//
-// Владелец видит всё; подписчик — до «своим»; посторонний — «всем». Для ленты человека
-// подписчик и есть друг (подписка = дружба, миграция 0040), поэтому правило одно на оба
-// вида контейнера, а не два похожих.
-//
-// Уровень 3 в канале сегодня достаётся только владельцу: поимённые разрешения у ленты —
-// этап К4, до него список пуст.
-func maxLevelInChannel(r *http.Request, st subscriptionChecker, ch store.Channel, userID string) int16 {
-	// Команда (владелец, админ, модератор — СЦ21) видит все круги: она их и пишет.
-	if channelTeamHas(r.Context(), st, ch, userID) {
-		return levelByGrant
-	}
-	if sub, err := st.IsSubscribed(r.Context(), ch.ChannelID, userID); err != nil {
-		// Ошибка чтения подписки не должна расширять круг: считаем посторонним.
-		log.Printf("maxLevelInChannel: подписка: %v", err)
-	} else if sub {
-		return levelMembers
-	}
-	return levelEveryone
-}
-
 // rootForComments — корень разговора и проверка, что он показан этому человеку.
 //
 // Возвращает false, если ответ уже записан. «Не найдено» вместо «нельзя» намеренно: отказ,
@@ -74,7 +43,7 @@ func rootForComments(w http.ResponseWriter, r *http.Request, st ChannelStore) (s
 		writeErr(w, http.StatusBadRequest, "bad_post_id", "post_id — целое число")
 		return store.ChannelPost{}, false
 	}
-	ch, err := st.GetChannel(r.Context(), channelID)
+	_, err = st.GetChannel(r.Context(), channelID)
 	if errors.Is(err, store.ErrChannelNotFound) {
 		writeErr(w, http.StatusNotFound, "not_found", "канал не найден")
 		return store.ChannelPost{}, false
@@ -92,18 +61,12 @@ func rootForComments(w http.ResponseWriter, r *http.Request, st ChannelStore) (s
 		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 		return store.ChannelPost{}, false
 	}
+	// Уровень 3 открывается поимённо (К4). Разговор наследует круг корня, значит и разрешение тоже: названному
+	// владельцем видна и запись, и то, что под ней.
 	id, _ := auth.FromContext(r.Context())
-	if root.Level > maxLevelInChannel(r, st, ch, id.UserID) {
-		// Уровень 3 открывается поимённо (К4). Разговор наследует круг корня, значит и
-		// разрешение тоже: названному владельцем видна и запись, и то, что под ней.
-		granted, err := st.FeedGrantActive(r.Context(), channelID, postID, id.UserID)
-		if err != nil {
-			log.Printf("rootForComments: разрешение: %v", err)
-		}
-		if !granted {
-			writeErr(w, http.StatusNotFound, "post_not_found", "записи нет")
-			return store.ChannelPost{}, false
-		}
+	if !mayReadPost(r, st, root, id.UserID) {
+		writeErr(w, http.StatusNotFound, "post_not_found", "записи нет")
+		return store.ChannelPost{}, false
 	}
 	// Комментарий к комментарию отклонён: глубина два уровня, дальше — упоминанием
 	// (ADR-0024 §7). Для читателя это тоже «записи нет»: разговора под комментарием не
@@ -228,20 +191,14 @@ func tellBranch(r *http.Request, st ChannelStore, n *Notifier, root store.Channe
 	})
 }
 
-// mayReadPost — видна ли запись человеку: тем же правилом, что у разговора под ней (rootForComments).
+// mayReadPost — видна ли запись человеку: одно правило у чтения разговора, у слова в нём и у «нового в ветке».
 func mayReadPost(r *http.Request, st ChannelStore, root store.ChannelPost, userID string) bool {
-	if root.Level <= levelEveryone {
-		return true
-	}
-	ch, err := st.GetChannel(r.Context(), root.ChannelID)
+	sight, err := sightOf(r.Context(), st, "channel", root.ChannelID, userID)
 	if err != nil {
+		log.Printf("mayReadPost: %v", err)
 		return false
 	}
-	if root.Level <= maxLevelInChannel(r, st, ch, userID) {
-		return true
-	}
-	granted, err := st.FeedGrantActive(r.Context(), root.ChannelID, root.PostID, userID)
-	return err == nil && granted
+	return postOpen(r.Context(), st, sight, root, userID)
 }
 
 // addComment — POST /channels/{channelID}/posts/{postID}/comments.

@@ -45,27 +45,14 @@ type Invite struct {
 	Personal bool
 }
 
-// GroupOpenToOutsider — видит ли не-участник группу (название, уровень 0, заявку).
-//
-// Публичная — да; личная — если ему открыта карточка (ADR-0018); **секретная — только по живому
-// приглашению** (СЦ2): ни публичность, ни прежняя аудитория карточки её не открывают. Одним запросом, а не
-// цепочкой проверок: признак мог смениться между ними.
+// GroupOpenToOutsider — показана ли группа человеку: название, «Описание», просьба о вступлении. Правило общее —
+// SightOf: публичная; личная — по карточке (ADR-0018) или из папки сообщества; секретная — по живому приглашению (СЦ2).
 func (s *Store) GroupOpenToOutsider(ctx context.Context, groupID, userID string) (bool, error) {
-	var open bool
-	err := s.pool.QueryRow(ctx, `
-		SELECT CASE
-		         WHEN g.hidden THEN EXISTS (
-		              SELECT 1 FROM entity_invites i
-		               WHERE i.entity_kind = 'group' AND i.entity_id = g.group_id AND i.invitee_id = $2
-		                 AND i.state = 'pending' AND i.expires_at > now())
-		         WHEN g.kind = 'public' THEN TRUE
-		         ELSE EXISTS (SELECT 1 FROM group_card_audience a WHERE a.group_id = g.group_id AND a.user_id = $2)
-		       END
-		  FROM groups g WHERE g.group_id = $1 AND g.deleted_at IS NULL`, groupID, userID).Scan(&open)
-	if errors.Is(err, pgx.ErrNoRows) || isBadUUID(err) {
+	sight, err := SightOf(ctx, s, "group", groupID, userID)
+	if errors.Is(err, ErrGroupNotFound) {
 		return false, nil
 	}
-	return open, err
+	return sight.Max >= SeesShowcase, err
 }
 
 // SetChannelHidden — сделать канал секретным или снять признак (владелец, проверяет выдача).

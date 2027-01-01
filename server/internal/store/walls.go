@@ -96,8 +96,7 @@ type WallAccess struct {
 	MaxLevel int16
 }
 
-// WallAccessFor — доступ смотрящего к Стене владельца. Друг видит до «своим» (2), подписчик — до
-// «всем» (1), и только пока «Показывать» его пускает; остальным — ничего.
+// WallAccessFor — кто смотрящий для Стены и до какого круга ему видно. Круг — общее правило (SightOf).
 func WallAccessFor(ctx context.Context, s *Store, ownerID, viewerID string) (WallAccess, error) {
 	var a WallAccess
 	err := s.pool.QueryRow(ctx, `
@@ -117,14 +116,9 @@ func WallAccessFor(ctx context.Context, s *Store, ownerID, viewerID string) (Wal
 	if err != nil {
 		return a, err
 	}
-	a.MaxLevel = -1
-	switch {
-	case a.ShowTo >= WallShowFriends && a.Friend:
-		a.MaxLevel = 2
-	case a.ShowTo == WallShowSubscribers && a.Following && !a.Banned:
-		a.MaxLevel = 1
-	}
-	return a, nil
+	sight, err := SightOf(ctx, s, "channel", a.ChannelID, viewerID)
+	a.MaxLevel = sight.Max
+	return a, err
 }
 
 // FollowWall — подписаться на чужую Стену. Только когда владелец разрешил («друзьям и подписчикам»)
@@ -361,21 +355,7 @@ func ListFriendsFeed(ctx context.Context, s *Store, viewerID string, before, aft
 	} else if before == 0 {
 		cursor = ^uint64(0) >> 1
 	}
-	q := `WITH reach AS (
-		SELECT uf.channel_id, uf.user_id AS owner_id, 2::smallint AS lvl, 'friend' AS via
-		  FROM user_feeds uf
-		  JOIN channel_subscriptions cs ON cs.channel_id = uf.channel_id AND cs.subscriber_id::text = $1::text
-		 WHERE uf.user_id::text <> $1::text AND uf.show_to >= 1
-		UNION ALL
-		SELECT uf.channel_id, uf.user_id, 1::smallint, 'follow'
-		  FROM user_feeds uf
-		  JOIN wall_followers f ON f.owner_id = uf.user_id AND f.follower_id::text = $1::text
-		 WHERE uf.show_to = 2
-		   AND NOT EXISTS (SELECT 1 FROM wall_bans b WHERE b.owner_id = uf.user_id AND b.banned_id::text = $1::text)
-	), walls AS (
-		SELECT DISTINCT ON (channel_id) channel_id, owner_id, lvl, via
-		  FROM reach ORDER BY channel_id, lvl DESC
-	)` + feedSelect("$1", "w.owner_id::text", "w.via") + `
+	q := `WITH walls AS (` + wallsOf("$1::uuid") + `)` + feedSelect("$1", "w.owner_id::text", "w.via") + `
 		  JOIN walls w ON w.channel_id = p.channel_id
 		 WHERE p.post_id ` + cmp + ` $2
 		   AND (p.level <= w.lvl OR fg.user_id IS NOT NULL)

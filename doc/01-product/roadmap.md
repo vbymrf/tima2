@@ -66,7 +66,7 @@
 - Личные группы: `GroupKeyManager` — GK, ротация (N сообщений / вход / выход), wrapped_GK per участник.
 - Публичные группы: plaintext-хранение, ветки (threads), премодерация, slow mode.
 - Каналы (**только посты**): роли owner/admin/author, посты через редактор ([34-content-editor](../doc_UI/34-content-editor.md)) — текст + entities, черновики; комментарии (общая подсистема). Границы модулей — [module-boundaries.md](../02-architecture/module-boundaries.md).
-- **Сообщества**: контейнер групп/каналов/аудио-чатов, подписка на сообщество, уровни доступа preview/open/restricted ([communities.md](./communities.md)).
+- **Сообщества**: папка групп, каналов и аудио-чатов без своей подписки ([communities.md](./communities.md) §3, [ADR-0054](../adr/0054-one-access-rule-community-folder.md)).
 - Мастер создания ([33-create-group-channel](../doc_UI/33-create-group-channel.md)).
 - Аудио-чаты — только внутри сообществ (авто-создание сообщества при «отдельном» создании), опциональная привязка к группе/каналу ([07-voice-chat](../doc_UI/07-voice-chat.md)).
 - Инвайты и QR — в элемент или сообщество ([28-qr-invites](../doc_UI/28-qr-invites.md)), базовая модерация и жалобы.

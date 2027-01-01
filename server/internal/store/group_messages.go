@@ -88,14 +88,12 @@ func (s *Store) SaveGroupMessage(ctx context.Context, m GroupMessage) (int64, bo
 
 // ListGroupMessages — история группы (новые → старые); threadRoot > 0 — только ветка.
 //
-// maxLevel — граница выдачи (ADR-0019): отдаются сообщения с `level <= maxLevel`.
-// Считает её вызывающий по правам просящего, а не хранилище: право — предмет API,
-// а не SQL. Шифр (-1) проходит эту границу всегда, и это верно: расшифровать его
-// сервер не может, а участник без ключа увидит непрозрачные байты.
+// sight — что просящий видит (SightOf): отдаются сообщения его кругов. Зашифрованное (-1) — только участнику:
+// прочесть его постороннему нечем, а что в группе пишут и когда — не его дело (ADR-0018 п. 6).
 //
 // noShowcase — без уровня 0: описание в ленту не идёт (ПЛАН-(ЗО) ЗО2), его забирают окном
 // «Описание». Необязательное у API: установленные клиенты шлют запрос без него.
-func (s *Store) ListGroupMessages(ctx context.Context, groupID string, threadRoot, before int64, limit int, maxLevel int16, noShowcase bool) ([]GroupMessage, error) {
+func (s *Store) ListGroupMessages(ctx context.Context, groupID string, threadRoot, before int64, limit int, sight Sight, noShowcase bool) ([]GroupMessage, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
@@ -109,10 +107,10 @@ func (s *Store) ListGroupMessages(ctx context.Context, groupID string, threadRoo
 		FROM group_messages
 		WHERE group_id = $1 AND message_id < $2 AND NOT deleted
 		  AND ($3::bigint = 0 OR thread_root = $3)
-		  AND level <= $5
+		  AND level <= $5 AND (level >= 0 OR $7)
 		  AND NOT ($6 AND level = 0)
 		ORDER BY message_id DESC
-		LIMIT $4`, groupID, before, threadRoot, limit, maxLevel, noShowcase)
+		LIMIT $4`, groupID, before, threadRoot, limit, sight.Max, noShowcase, sight.Sees(-1))
 	if err != nil {
 		return nil, err
 	}

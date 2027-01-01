@@ -40,7 +40,6 @@ type ChannelStore interface {
 	DiscoverChannels(ctx context.Context, userID string, limit int, country string, langs []string) ([]store.ChannelView, error)
 	Subscribe(ctx context.Context, channelID, userID string) error
 	Unsubscribe(ctx context.Context, channelID, userID string) error
-	IsSubscribed(ctx context.Context, channelID, userID string) (bool, error)
 	SubscriberIDs(ctx context.Context, channelID string) ([]string, error)
 	// Вершина канала подписчикам вместо копии поста (ПЛАН-(ОУ) ОУ1, ОУ2).
 	RaiseTopsStore
@@ -56,26 +55,6 @@ type ChannelStore interface {
 	ListComments(ctx context.Context, channelID string, rootID, after uint64, limit int) ([]store.ChannelPost, error)
 	CommentCounts(ctx context.Context, channelID string, rootIDs []uint64) (map[uint64]int, error)
 	CommentsAllowed(ctx context.Context, channelID string, rootID uint64) (bool, error)
-
-	// Поимённое разрешение на запись уровня 3 (К4): разговор наследует круг корня,
-	// значит и разрешение проверяется по корню.
-	FeedGrantActive(ctx context.Context, channelID string, postID uint64, userID string) (bool, error)
-
-	// Секретный канал открыт подписчику, владельцу и приглашённому (ПЛАН-(СЦ) СЦ2).
-	HasPendingInvite(ctx context.Context, kind, entityID, userID string) (bool, error)
-}
-
-// channelClosedTo — закрыт ли секретный канал этому человеку: не владелец, не подписчик, не приглашён. Ошибка
-// хранилища — закрыт: секретное лучше не показать лишний раз, чем показать.
-func channelClosedTo(ctx context.Context, st ChannelStore, ch store.Channel, userID string) bool {
-	if ch.OwnerID == userID {
-		return false
-	}
-	if sub, err := st.IsSubscribed(ctx, ch.ChannelID, userID); err == nil && sub {
-		return false
-	}
-	invited, err := st.HasPendingInvite(ctx, "channel", ch.ChannelID, userID)
-	return err != nil || !invited
 }
 
 // Проверка соответствия — обязанность компилятора, а не прогона: разошлись
@@ -249,7 +228,7 @@ func writeChannels(w http.ResponseWriter, channels []store.ChannelView) {
 func subscribeChannel(st ChannelStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		channelID := r.PathValue("channelID")
-		ch, err := st.GetChannel(r.Context(), channelID)
+		_, err := st.GetChannel(r.Context(), channelID)
 		if errors.Is(err, store.ErrChannelNotFound) {
 			writeErr(w, http.StatusNotFound, "not_found", "канал не найден")
 			return
@@ -258,8 +237,9 @@ func subscribeChannel(st ChannelStore) http.HandlerFunc {
 			return
 		}
 		id, _ := auth.FromContext(r.Context())
-		// Секретный — только по приглашению (СЦ2; МОДЕРАЦИЯ.md §6.1: раньше подписывался любой, кто знает номер).
-		if ch.Hidden && channelClosedTo(r.Context(), st, ch, id.UserID) {
+		// Секретный — только по приглашению (СЦ2; МОДЕРАЦИЯ.md §6.1: раньше подписывался любой, кто знает номер). Стена
+		// подпиской не открывается вовсе: её подписчик — друг, а друзей выбирает владелец.
+		if sight, err := sightOf(r.Context(), st, "channel", channelID, id.UserID); err != nil || sight.Wall || !sight.Known() {
 			writeErr(w, http.StatusNotFound, "not_found", "канал не найден")
 			return
 		}
@@ -416,32 +396,18 @@ func channelPostItem(p store.ChannelPost, comments int) map[string]any {
 
 func listChannelPosts(st ChannelStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		channelID := r.PathValue("channelID")
-		ch, err := st.GetChannel(r.Context(), channelID)
-		if errors.Is(err, store.ErrChannelNotFound) {
-			writeErr(w, http.StatusNotFound, "not_found", "канал не найден")
-			return
-		} else if err != nil {
-			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+		ch, sight, ok := channelFor(w, r, st)
+		if !ok {
 			return
 		}
+		channelID := ch.ChannelID
 		id, _ := auth.FromContext(r.Context())
-		if ch.Hidden && channelClosedTo(r.Context(), st, ch, id.UserID) {
-			writeErr(w, http.StatusNotFound, "not_found", "канал не найден")
-			return
-		}
-		if !ch.IsPublic {
-			if sub, _ := st.IsSubscribed(r.Context(), channelID, id.UserID); !sub && ch.OwnerID != id.UserID {
-				writeErr(w, http.StatusForbidden, "not_subscribed", "лента приватного канала — для подписчиков")
-				return
-			}
-		}
 		var before uint64
 		if v := r.URL.Query().Get("before"); v != "" {
 			before, _ = strconv.ParseUint(v, 10, 64)
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		posts, err := st.ListPosts(r.Context(), channelID, before, limit, maxLevelInChannel(r, st, ch, id.UserID), id.UserID,
+		posts, err := st.ListPosts(r.Context(), channelID, before, limit, sight.Max, id.UserID,
 			r.URL.Query().Get("no_showcase") == "1")
 		if err != nil {
 			log.Printf("listChannelPosts: %v", err)

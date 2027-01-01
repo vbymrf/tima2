@@ -39,15 +39,12 @@ type CommunityStore interface {
 	LinkItem(ctx context.Context, communityID, kind, itemID, actorID string) error
 	UnlinkItem(ctx context.Context, communityID, kind, itemID, actorID string) error
 	SubscribeCommunity(ctx context.Context, communityID, userID string, on bool) error
-	IsSubscribedToCommunity(ctx context.Context, communityID, userID string) (bool, error)
 	SetCommunityAdmin(ctx context.Context, communityID, ownerID, userID string, on bool) error
 	CommunityAdmins(ctx context.Context, communityID string) ([]string, error)
 	AddCommunityMessage(ctx context.Context, m store.CommunityMessage, actorID string) (int64, error)
 	CommunityMessages(ctx context.Context, communityID string, limit int) ([]store.CommunityMessage, error)
 	ShowcaseCount(ctx context.Context, kind, container string) (int, error)
 	ShowcaseSuper(ctx context.Context, kind, container string) (int64, error)
-	// Секретное сообщество открыто подписчику, владельцу и приглашённому (ПЛАН-(СЦ) СЦ2).
-	HasPendingInvite(ctx context.Context, kind, entityID, userID string) (bool, error)
 	// Устройства участников группы — для служебной строки о внесении (В2а).
 	ActiveMemberDevices(ctx context.Context, groupID, exceptDevice string) ([]string, error)
 }
@@ -159,9 +156,10 @@ func writeCommunities(w http.ResponseWriter, list []store.CommunityView) {
 
 // communityPage — GET /communities/{id}: название, описание, состав по правам просящего.
 //
-// **Личные группы в списке не показываются никому, кроме владельца сообщества и его
-// админов** — то же правило, что и в поиске: личная группа не ищется никогда
-// (ADR-0018 п. 5). Показать её постороннему значило бы сообщить о её существовании.
+// Внутри — все сущности, кроме секретных: секретную видят только свои. Личная группа видна всем, кто видит папку, —
+// «Описание» и «Попроситься» (ПЛАН-(ДС) §7.1, заказчик 2027-01-01: «1а»; правит ADR-0018 п. 5).
+//
+// У каждой сущности — число людей и «я внутри»: число сообщества и его новые складывает устройство.
 func communityPage(st CommunityStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		communityID := r.PathValue("communityID")
@@ -174,28 +172,12 @@ func communityPage(st CommunityStore) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
-		id, _ := auth.FromContext(r.Context())
-		inCharge := c.OwnerID == id.UserID
-		if !inCharge {
-			admins, err := st.CommunityAdmins(r.Context(), communityID)
-			if err != nil {
-				log.Printf("communityPage: админы: %v", err)
-			}
-			for _, a := range admins {
-				if a == id.UserID {
-					inCharge = true
-					break
-				}
-			}
-		}
-		subscribed, _ := st.IsSubscribedToCommunity(r.Context(), communityID, id.UserID)
 		// Секретное — постороннему «не найдено»; приглашённому — страница, чтобы знал, куда зовут (СЦ2).
-		if c.Hidden && !inCharge && !subscribed {
-			if invited, err := st.HasPendingInvite(r.Context(), "community", communityID, id.UserID); err != nil || !invited {
-				writeErr(w, http.StatusNotFound, "not_found", "сообщество не найдено")
-				return
-			}
+		sight, ok := sightFor(w, r, st, "community", communityID, "not_found", "сообщество не найдено")
+		if !ok {
+			return
 		}
+		id, _ := auth.FromContext(r.Context())
 		items, err := st.CommunityItems(r.Context(), communityID, id.UserID)
 		if err != nil {
 			log.Printf("communityPage: состав: %v", err)
@@ -205,16 +187,13 @@ func communityPage(st CommunityStore) http.HandlerFunc {
 		out := make([]map[string]any, 0, len(items))
 		for _, it := range items {
 			// Секретное — только своим: участникам группы, подписчикам канала, где бы оно ни лежало; распоряжающимся
-			// сообществом — тоже нет, если они не свои (заказчик 2026-12-10, Б1а). Личное — распоряжающимся и своим
-			// (ADR-0018 п. 5): участник личной группы видит её в папке, иначе она пропадала из «Социума» совсем.
+			// сообществом — тоже нет, если они не свои (заказчик 2026-12-10, Б1а).
 			if it.Hidden && !it.Mine {
-				continue
-			}
-			if it.Personal && !inCharge && !it.Mine {
 				continue
 			}
 			out = append(out, map[string]any{
 				"kind": it.Kind, "id": it.ID, "title": it.Title, "personal": it.Personal, "hidden": it.Hidden,
+				"members": it.Members, "mine": it.Mine,
 			})
 		}
 		messages, err := st.CommunityMessages(r.Context(), communityID, 0)
@@ -224,7 +203,7 @@ func communityPage(st CommunityStore) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"community": communityJSON(store.CommunityView{
-				Community: c, Subscribed: subscribed, Owner: c.OwnerID == id.UserID, Admin: inCharge,
+				Community: c, Subscribed: sight.Inside(), Owner: c.OwnerID == id.UserID, Admin: roleRank[sight.Role] >= rankAdmin,
 			}),
 			"items":       out,
 			"description": messagesJSON(messages),
@@ -404,27 +383,16 @@ func answerLink(w http.ResponseWriter, err error, what string) bool {
 	return true
 }
 
+// subscribeCommunity — «Подписаться» и «Отписаться» приложений до 331: своего состава у сообщества нет, ручка вводит в
+// открытые группы и каналы внутри и выводит из вступленного ею (ПЛАН-(ДС) §7.4).
 func subscribeCommunity(st CommunityStore, on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		communityID := r.PathValue("communityID")
-		c, err := st.GetCommunity(r.Context(), communityID)
-		if errors.Is(err, store.ErrCommunityNotFound) {
-			writeErr(w, http.StatusNotFound, "not_found", "сообщество не найдено")
-			return
-		} else if err != nil {
-			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+		// В секретное — только по приглашению (СЦ2).
+		if _, ok := sightFor(w, r, st, "community", communityID, "not_found", "сообщество не найдено"); !ok {
 			return
 		}
 		id, _ := auth.FromContext(r.Context())
-		// В секретное — только по приглашению (СЦ2); отписаться можно всегда.
-		if on && c.Hidden && c.OwnerID != id.UserID {
-			sub, _ := st.IsSubscribedToCommunity(r.Context(), communityID, id.UserID)
-			invited, err := st.HasPendingInvite(r.Context(), "community", communityID, id.UserID)
-			if !sub && (err != nil || !invited) {
-				writeErr(w, http.StatusNotFound, "not_found", "сообщество не найдено")
-				return
-			}
-		}
 		// Забаненный в сообществе не подписывается (СЦ23).
 		if on && refuseBanned(w, r, st, "community", communityID, id.UserID) {
 			return
@@ -441,6 +409,9 @@ func subscribeCommunity(st CommunityStore, on bool) http.HandlerFunc {
 
 func communityAdmins(st CommunityStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := sightFor(w, r, st, "community", r.PathValue("communityID"), "not_found", "сообщество не найдено"); !ok {
+			return
+		}
 		ids, err := st.CommunityAdmins(r.Context(), r.PathValue("communityID"))
 		if err != nil {
 			log.Printf("communityAdmins: %v", err)
@@ -497,6 +468,9 @@ func setCommunityAdmin(st CommunityStore, on bool) http.HandlerFunc {
 
 func communityMessages(st CommunityStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := sightFor(w, r, st, "community", r.PathValue("communityID"), "not_found", "сообщество не найдено"); !ok {
+			return
+		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		messages, err := st.CommunityMessages(r.Context(), r.PathValue("communityID"), limit)
 		if errors.Is(err, store.ErrCommunityNotFound) {

@@ -34,11 +34,8 @@ import (
 type ShowcaseStore interface {
 	GetGroup(ctx context.Context, groupID string) (store.Group, error)
 	GroupRole(ctx context.Context, groupID, userID string) (string, error)
-	GroupCardOpenTo(ctx context.Context, groupID, userID string) (bool, error)
-	GroupOpenToOutsider(ctx context.Context, groupID, userID string) (bool, error)
 	ActiveMemberDevices(ctx context.Context, groupID, exceptDevice string) ([]string, error)
 	GetChannel(ctx context.Context, channelID string) (store.Channel, error)
-	IsSubscribed(ctx context.Context, channelID, userID string) (bool, error)
 	ChannelModerators(ctx context.Context, channelID string) ([]string, error)
 	CommunityMessages(ctx context.Context, communityID string, limit int) ([]store.CommunityMessage, error)
 	IsChatParticipant(ctx context.Context, chatID, userID string) (bool, error)
@@ -248,59 +245,20 @@ func channelPin(st ShowcaseStore) http.HandlerFunc {
 	}
 }
 
-// channelForShowcase — канал, ленту которого просящий читает: публичный — всем, приватный —
-// подписчику и владельцу, как у ленты.
+// channelForShowcase — канал, ленту которого просящий читает: правило то же, что у самой ленты.
 func channelForShowcase(w http.ResponseWriter, r *http.Request, st ShowcaseStore) (store.Channel, bool) {
-	ch, err := st.GetChannel(r.Context(), r.PathValue("channelID"))
-	if errors.Is(err, store.ErrChannelNotFound) {
-		writeErr(w, http.StatusNotFound, "not_found", "канал не найден")
-		return ch, false
-	} else if err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-		return ch, false
-	}
-	id, _ := auth.FromContext(r.Context())
-	if !ch.IsPublic && ch.OwnerID != id.UserID {
-		if sub, _ := st.IsSubscribed(r.Context(), ch.ChannelID, id.UserID); !sub {
-			writeErr(w, http.StatusForbidden, "not_subscribed", "лента приватного канала — для подписчиков")
-			return ch, false
-		}
-	}
-	return ch, true
+	ch, _, ok := channelFor(w, r, st)
+	return ch, ok
 }
 
 // groupShowcase — GET /groups/{groupID}/showcase: участнику и тому, кому открыта карточка.
 func groupShowcase(st ShowcaseStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		groupID := r.PathValue("groupID")
-		g, err := st.GetGroup(r.Context(), groupID)
-		if errors.Is(err, store.ErrGroupNotFound) {
-			writeErr(w, http.StatusNotFound, "group_not_found", "группа не найдена")
-			return
-		} else if err != nil {
-			log.Printf("groupShowcase: %v", err)
-			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+		if _, ok := sightFor(w, r, st, "group", groupID, "group_not_found", "группа не найдена"); !ok {
 			return
 		}
 		id, _ := auth.FromContext(r.Context())
-		if _, err := st.GroupRole(r.Context(), groupID, id.UserID); errors.Is(err, store.ErrNotMember) {
-			// Публичная, по карточке, секретная — по приглашению (СЦ2).
-			_ = g
-			open, err := st.GroupOpenToOutsider(r.Context(), groupID, id.UserID)
-			if err != nil {
-				log.Printf("groupShowcase: card: %v", err)
-				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-				return
-			}
-			if !open {
-				writeErr(w, http.StatusNotFound, "group_not_found", "группа не найдена")
-				return
-			}
-		} else if err != nil {
-			log.Printf("groupShowcase: role: %v", err)
-			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-			return
-		}
 		msgs, err := st.GroupShowcase(r.Context(), groupID)
 		if err != nil {
 			log.Printf("groupShowcase: list: %v", err)
@@ -354,10 +312,13 @@ func channelShowcase(st ShowcaseStore) http.HandlerFunc {
 }
 
 // communityShowcase — GET /communities/{communityID}/showcase: всё описание сообщества и его
-// суперсообщение. Читает каждый, как страницу сообщества.
+// суперсообщение. Читает каждый, кто видит страницу сообщества: секретное — только свои и приглашённые.
 func communityShowcase(st ShowcaseStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		communityID := r.PathValue("communityID")
+		if _, ok := sightFor(w, r, st, "community", communityID, "not_found", "сообщество не найдено"); !ok {
+			return
+		}
 		msgs, err := st.CommunityMessages(r.Context(), communityID, store.ShowcaseLimit)
 		if errors.Is(err, store.ErrCommunityNotFound) {
 			writeErr(w, http.StatusNotFound, "not_found", "сообщество не найдено")

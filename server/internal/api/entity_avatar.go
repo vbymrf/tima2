@@ -123,7 +123,8 @@ func entityCounts(st *store.Store) http.HandlerFunc {
 			writeErr(w, http.StatusBadRequest, "bad_json", "нужны kind (group|channel|community) и ids до 500")
 			return
 		}
-		out, err := store.EntityCounts(r.Context(), st, req.Kind, req.IDs)
+		me, _ := auth.FromContext(r.Context())
+		out, err := store.EntityCounts(r.Context(), st, req.Kind, req.IDs, me.UserID)
 		if err != nil {
 			log.Printf("entityCounts: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")

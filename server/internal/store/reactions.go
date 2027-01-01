@@ -63,6 +63,27 @@ func ReactionTargetExists(ctx context.Context, s *Store, kind, entityID string, 
 	return ok, err
 }
 
+// TargetOpen — открыта ли человеку сама запись, которую он оценивает: у группы и сообщества оценивают только уровень 0,
+// у канала и Стены — запись своего круга или открытую поимённо.
+func TargetOpen(ctx context.Context, s *Store, kind, entityID string, messageID int64, userID string) (bool, error) {
+	sight, err := SightOf(ctx, s, kind, entityID, userID)
+	if err != nil || kind != "channel" {
+		return err == nil && sight.Max >= SeesShowcase, err
+	}
+	var level int16
+	err = s.pool.QueryRow(ctx, `SELECT level FROM channel_posts WHERE channel_id = $1 AND post_id = $2 AND NOT deleted`,
+		entityID, messageID).Scan(&level)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if sight.Sees(level) {
+		return true, nil
+	}
+	return PostNamed(ctx, s, sight, entityID, uint64(messageID), userID)
+}
+
 // SetReaction — своя эмоция: ставит или меняет; пустая — снимает. Права и шкалу проверяет вызывающий.
 func SetReaction(ctx context.Context, s *Store, kind, entityID string, messageID int64, userID, emotion string) error {
 	if emotion == "" {

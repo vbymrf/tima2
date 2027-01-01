@@ -59,6 +59,12 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 			}
 			list = withWallComments(list, onWall)
 		}
+		// Текст ответа — только оттуда, что человеку открыто и сейчас (ПЛАН-(ДС) §3).
+		if list, err = store.VisibleReplies(r.Context(), st, me.UserID, list); err != nil {
+			log.Printf("commentReplies: доступ: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+			return
+		}
 		// Два комментария в одну миллисекунду — новее тот, чей номер больше: без этого порядок строк случаен.
 		sort.SliceStable(list, func(i, j int) bool {
 			if list[i].CreatedAtUnixMs != list[j].CreatedAtUnixMs {

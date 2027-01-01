@@ -141,15 +141,14 @@ CREATE TABLE friend_requests (
     PRIMARY KEY (from_user, to_user)
 );
 
-CREATE TABLE subscriptions (                       -- подписки; сообщество — единица подписки
+CREATE TABLE subscriptions (                       -- подписки; у сообщества своей нет (ADR-0054)
     subscriber_id   UUID REFERENCES users,
     target_type     TEXT NOT NULL,                 -- 'user'|'group'|'channel'|'community'
     target_id       UUID NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (subscriber_id, target_type, target_id)
 );
--- Подписка на community раскрывается в контент его open/preview-элементов (fan-out);
--- прямые подписки на standalone группы/каналы работают как раньше (communities.md §3)
+-- Сообщество — папка: «внутри» = владелец, админ или участник хотя бы одной его сущности (communities.md §3)
 
 CREATE TABLE blocklist (
     owner_id        UUID REFERENCES users,

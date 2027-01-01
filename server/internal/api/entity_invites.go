@@ -33,8 +33,6 @@ type InviteStore interface {
 	Subscribe(ctx context.Context, channelID, userID string) error
 	GetCommunity(ctx context.Context, communityID string) (store.Community, error)
 	CommunityAdmins(ctx context.Context, communityID string) ([]string, error)
-	IsSubscribedToCommunity(ctx context.Context, communityID, userID string) (bool, error)
-	SubscribeCommunity(ctx context.Context, communityID, userID string, on bool) error
 	CreateInvite(ctx context.Context, kind, entityID, inviterID, inviteeID string, ttl time.Duration) (store.Invite, error)
 	MyInvites(ctx context.Context, userID string) ([]store.Invite, error)
 	AnswerInvite(ctx context.Context, inviteID, inviteeID string, accept bool) (store.Invite, error)
@@ -114,30 +112,19 @@ func inviteRights(ctx context.Context, st InviteStore, kind, entityID, actorID, 
 		sub, err := st.IsSubscribed(ctx, entityID, inviteeID)
 		return allowed, sub, err
 	case "community":
-		c, err := st.GetCommunity(ctx, entityID)
+		// Приглашение от сообщества ведёт во все его сущности, поэтому «уже внутри» — только тот, кто есть в каждой.
+		sight, err := sightOf(ctx, st, kind, entityID, actorID)
 		if err != nil {
 			return false, false, err
 		}
-		allowed := c.OwnerID == actorID
-		if !allowed {
-			admins, err := st.CommunityAdmins(ctx, entityID)
-			if err != nil {
-				return false, false, err
-			}
-			for _, a := range admins {
-				if a == actorID {
-					allowed = true
-					break
-				}
-			}
+		if sight.Max < store.SeesShowcase {
+			return false, false, store.ErrCommunityNotFound
 		}
-		if !allowed {
-			if sub, _ := st.IsSubscribedToCommunity(ctx, entityID, actorID); !sub && c.Hidden {
-				return false, false, store.ErrCommunityNotFound
-			}
+		already := false
+		if s, isStore := st.(*store.Store); isStore {
+			already, err = store.InsideWhole(ctx, s, entityID, inviteeID)
 		}
-		sub, err := st.IsSubscribedToCommunity(ctx, entityID, inviteeID)
-		return allowed, sub, err
+		return roleRank[sight.Role] >= rankAdmin, already, err
 	}
 	return false, false, store.ErrInviteNotFound
 }
@@ -222,8 +209,8 @@ func myInvites(st InviteStore) http.HandlerFunc {
 
 // answerInvite — PUT /invites/{inviteID} {accept}: принять или отказаться.
 //
-// Принял — входит: в группу участником (личная — со сменой ключа, как при приёме заявки, Г3), на канал и в
-// сообщество — подпиской.
+// Принял — входит: в группу участником (личная — со сменой ключа, как при приёме заявки, Г3), на канал — подпиской, от
+// сообщества — во все его группы и каналы.
 func answerInvite(st InviteStore, groups groupsDeps, n *Notifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -306,7 +293,21 @@ func enterByInvite(ctx context.Context, st InviteStore, groups groupsDeps, inv s
 		if _, err := st.GetCommunity(ctx, inv.EntityID); err != nil {
 			return err
 		}
-		return st.SubscribeCommunity(ctx, inv.EntityID, inv.InviteeID, true)
+		s, isStore := st.(*store.Store)
+		if !isStore {
+			return errNoAccessStore
+		}
+		// Во все сущности сразу, секретные и личные тоже (ПЛАН-(ДС) §7.1); у личных сменился состав — меняется и ключ.
+		private, err := store.EnterCommunity(ctx, s, inv.EntityID, inv.InviteeID)
+		if err != nil {
+			return err
+		}
+		for _, g := range private {
+			if devices, err := st.ActiveMemberDevices(ctx, g, ""); err == nil && groups.store != nil {
+				remindAboutRotation(groups, ctx, g, devices)
+			}
+		}
+		return nil
 	}
 	return store.ErrInviteNotFound
 }

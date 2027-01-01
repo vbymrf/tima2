@@ -99,13 +99,15 @@
 | Метод | Путь | Назначение |
 |-------|------|-----------|
 | POST | `/communities` | Создать сообщество (аудио-чат standalone создаёт его автоматически) |
-| GET | `/communities/{id}` | Страница: инфо + элементы с учётом доступа (`preview` видны всем; `open` — состав виден, контент по подписке; `restricted` — по `restricted_visible`) |
+| GET | `/communities/{id}` | Страница: инфо + сущности, которые видит спросивший: все, кроме секретных; секретные — тому, кто в них. У каждой `members` (сколько людей) и `mine` (я в ней) |
 | PATCH/DELETE | `/communities/{id}` | Настройки; удаление → элементы становятся standalone |
 | POST/DELETE | `/communities/{id}/items` | Добавить/убрать элемент `{target_type: group\|channel\|voice_room, target_id, community_access, restricted_visible}` |
 | PATCH | `/communities/{id}/items/{target_id}` | Сменить уровень доступа элемента |
 | GET/PUT/DELETE | `/communities/{id}/roles` | Роли owner/admin/moderator ([communities.md](../01-product/communities.md) §4) |
-| POST/DELETE | `/communities/{id}/subscribe` | Подписка на сообщество (= `subscriptions target_type='community'`) |
-| GET | `/communities/{id}/subscribers` | Счётчик/список подписчиков (по правам) |
+| POST/DELETE | `/communities/{id}/subscribe` | Приложения до 331: войти в открытые сущности сообщества и выйти из них. Своей подписки у сообщества нет ([ADR-0054](../adr/0054-one-access-rule-community-folder.md)) |
+| GET | `/communities/{id}/subscribers` | Владельцу и админам: люди всех сущностей, которые видит спросивший |
+| DELETE · POST | `/communities/{id}/subscribers/{user}` · `…/ban` | Исключить и забанить во всех сущностях сразу |
+| POST | `/communities/{id}/invites` | Пригласить во все сущности, в том числе личные и секретные |
 
 > Сущности разделены по неймспейсам ([module-boundaries.md](../02-architecture/module-boundaries.md)); роли всех сущностей — единые эндпоинты `/{entity}/{id}/members` поверх подсистемы `membership`.
 

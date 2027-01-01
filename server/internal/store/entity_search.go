@@ -35,7 +35,7 @@ type EntityHit struct {
 // названии, кусок названия, похожее название, описание или кусок имени; при равенстве — у кого больше подписчиков.
 // kind — пусто или один вид. Опечатки в кириллице (триграммы) работают при локали базы с кириллицей (стенд —
 // en_US.utf8); при локали C кириллица для pg_trgm не буквы, остаются куски слов, транслит и раскладка.
-func SearchEntities(ctx context.Context, s *Store, q, kind string, limit int) ([]EntityHit, error) {
+func SearchEntities(ctx context.Context, s *Store, q, kind string, limit int, viewerID string) ([]EntityHit, error) {
 	q = strings.TrimSpace(q)
 	if n := utf8.RuneCountInString(q); n < MinEntityQuery || n > 64 {
 		return nil, ErrEntityQueryBad
@@ -64,7 +64,7 @@ func SearchEntities(ctx context.Context, s *Store, q, kind string, limit int) ([
 		      FROM channels c WHERE c.deleted_at IS NULL AND NOT c.hidden
 		    UNION ALL
 		    SELECT 'community', m.community_id::text, m.title, COALESCE(m.about, ''), m.is_public,
-		           (SELECT count(*) FROM community_subscriptions cs WHERE cs.community_id = m.community_id)
+		           `+communityPeopleCount("m.community_id", "$5::uuid")+`
 		      FROM communities m WHERE m.deleted_at IS NULL AND NOT m.hidden
 		), r AS (
 		    SELECT e.kind, e.id, e.title, e.about, COALESCE(nm.name, '') AS name, e.n, e.open,
@@ -84,7 +84,7 @@ func SearchEntities(ctx context.Context, s *Store, q, kind string, limit int) ([
 		     WHERE $3 = '' OR e.kind = $3
 		)
 		SELECT kind, id, title, about, name, n, open FROM r WHERE rank < 99
-		 ORDER BY rank, n DESC, lower(title) LIMIT $4`, variants, like, kind, limit)
+		 ORDER BY rank, n DESC, lower(title) LIMIT $4`, variants, like, kind, limit, viewerID)
 	if err != nil {
 		return nil, err
 	}

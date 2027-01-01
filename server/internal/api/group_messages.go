@@ -433,43 +433,15 @@ func groupMessageJSON(m store.GroupMessage) map[string]any {
 	return out
 }
 
-// readerMaxLevel — граница выдачи для просящего: роль плюс поимённое разрешение, если оно есть
-// и не истекло. Одна на историю и на выдачу одного сообщения по номеру.
-func readerMaxLevel(deps groupsDeps, r *http.Request, role string) int16 {
-	max := maxLevelFor(role)
-	if role != "" && max < levelByGrant {
-		id, _ := auth.FromContext(r.Context())
-		if granted, err := deps.store.GrantedLevelFor(r.Context(), r.PathValue("groupID"), id.UserID); err != nil {
-			log.Printf("readerMaxLevel: grant: %v", err)
-		} else if granted > max {
-			max = granted
-		}
-	}
-	return max
-}
-
 // listGroupMessages — GET /groups/{groupID}/messages?before=&limit=&thread=&no_showcase=1.
 // no_showcase=1 — без уровня 0: описание в ленту не идёт (ПЛАН-(ЗО) ЗО2).
 func listGroupMessages(deps groupsDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		g, role, ok := groupAndRole(deps, w, r)
+		// Не-участник получает открытое своего круга и только если группа ему показана. Иначе 404: существование
+		// личной группы не должно быть видно.
+		sight, ok := sightFor(w, r, deps.store, "group", r.PathValue("groupID"), "group_not_found", "группа не найдена")
 		if !ok {
 			return
-		}
-		// Не-участник получает историю только до уровня «всем» — и только если карточка
-		// ему открыта. Иначе 404: существование личной группы не должно быть видно.
-		if role == "" {
-			id, _ := auth.FromContext(r.Context())
-			open, err := cardOpenTo(deps, r, g.Kind, g.GroupID, id.UserID)
-			if err != nil {
-				log.Printf("listGroupMessages: card audience: %v", err)
-				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-				return
-			}
-			if !open {
-				writeErr(w, http.StatusNotFound, "group_not_found", "группа не найдена")
-				return
-			}
 		}
 		var before, thread int64
 		if v := r.URL.Query().Get("before"); v != "" {
@@ -480,8 +452,7 @@ func listGroupMessages(deps groupsDeps) http.HandlerFunc {
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 
-		max := readerMaxLevel(deps, r, role)
-		msgs, err := deps.store.ListGroupMessages(r.Context(), r.PathValue("groupID"), thread, before, limit, max,
+		msgs, err := deps.store.ListGroupMessages(r.Context(), r.PathValue("groupID"), thread, before, limit, sight,
 			r.URL.Query().Get("no_showcase") == "1")
 		if err != nil {
 			log.Printf("listGroupMessages: %v", err)

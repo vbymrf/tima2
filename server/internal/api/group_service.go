@@ -275,7 +275,7 @@ func listGroupMembers(deps groupsDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if role == "" {
+		if role == "" && !listsPeople(r, deps.store, "group", r.PathValue("groupID")) {
 			writeErr(w, http.StatusNotFound, "group_not_found", "группа не найдена")
 			return
 		}

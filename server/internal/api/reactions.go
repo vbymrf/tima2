@@ -55,6 +55,24 @@ func participantOrRefuse(w http.ResponseWriter, r *http.Request, st *store.Store
 	return !refuseBanned(w, r, st, kind, id, userID)
 }
 
+// targetOrRefuse — есть ли запись, которую оценивают, и открыта ли она человеку; false — ответ записан. Закрытая
+// отвечает так же, как несуществующая.
+func targetOrRefuse(w http.ResponseWriter, r *http.Request, st *store.Store, kind, id string, messageID int64, userID string) bool {
+	found, err := store.ReactionTargetExists(r.Context(), st, kind, id, messageID)
+	if err == nil && found {
+		found, err = store.TargetOpen(r.Context(), st, kind, id, messageID, userID)
+	}
+	if err != nil {
+		log.Printf("оценка %s: %v", kind, err)
+		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+		return false
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "message_not_found", "сообщение не найдено")
+	}
+	return found
+}
+
 func entityKindOf(w http.ResponseWriter, r *http.Request) (string, bool) {
 	kind := r.PathValue("kind")
 	if kind != "channel" && kind != "group" && kind != "community" {
@@ -109,12 +127,7 @@ func setReaction(st *store.Store) http.HandlerFunc {
 		if !participantOrRefuse(w, r, st, kind, id, me.UserID) {
 			return
 		}
-		if exists, err := store.ReactionTargetExists(r.Context(), st, kind, id, messageID); err != nil {
-			log.Printf("setReaction: %v", err)
-			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-			return
-		} else if !exists {
-			writeErr(w, http.StatusNotFound, "message_not_found", "сообщение не найдено")
+		if !targetOrRefuse(w, r, st, kind, id, messageID, me.UserID) {
 			return
 		}
 		if err := store.SetReaction(r.Context(), st, kind, id, messageID, me.UserID, emotion); err != nil {
@@ -153,12 +166,7 @@ func setVote(st *store.Store) http.HandlerFunc {
 		if !participantOrRefuse(w, r, st, "channel", id, me.UserID) {
 			return
 		}
-		if exists, err := store.ReactionTargetExists(r.Context(), st, "channel", id, postID); err != nil {
-			log.Printf("setVote: %v", err)
-			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-			return
-		} else if !exists {
-			writeErr(w, http.StatusNotFound, "message_not_found", "запись не найдена")
+		if !targetOrRefuse(w, r, st, "channel", id, postID, me.UserID) {
 			return
 		}
 		if err := store.SetVote(r.Context(), st, id, postID, me.UserID, *req.Vote); err != nil {
@@ -169,30 +177,6 @@ func setVote(st *store.Store) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"vote": *req.Vote})
 	}
-}
-
-// showcaseVisible — видит ли человек «Описание» сущности: участник — всегда; не вступивший — если сущность ему открыта
-// (публичная, по карточке, по приглашению — как у самого «Описания»). false — ответ записан.
-func showcaseVisible(w http.ResponseWriter, r *http.Request, st *store.Store, kind, id, userID string) bool {
-	rank, ok := rankOf(w, r, st, kind, id, userID)
-	if !ok {
-		return false
-	}
-	if rank >= 0 || kind == "community" {
-		// Сообщество читает каждый, как его страницу.
-		return true
-	}
-	open, err := st.GroupOpenToOutsider(r.Context(), id, userID)
-	if err != nil {
-		log.Printf("showcaseVisible: %v", err)
-		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-		return false
-	}
-	if !open {
-		writeErr(w, http.StatusNotFound, "not_found", "сущность не найдена")
-		return false
-	}
-	return true
 }
 
 func level0KindOf(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -223,7 +207,8 @@ func level0Comments(st *store.Store) http.HandlerFunc {
 		}
 		id := r.PathValue("entityID")
 		me, _ := auth.FromContext(r.Context())
-		if !showcaseVisible(w, r, st, kind, id, me.UserID) {
+		// Комментарии «Описания» читает тот, кто видит само «Описание».
+		if _, ok := sightFor(w, r, st, kind, id, "not_found", "сущность не найдена"); !ok {
 			return
 		}
 		if exists, err := store.ReactionTargetExists(r.Context(), st, kind, id, messageID); err != nil {

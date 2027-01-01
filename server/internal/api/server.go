@@ -252,7 +252,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	RegisterEntityRoleLogs(mux, s.Store, s.requireActiveDevice)
 	// Девятый–одиннадцатый круг Социума (СЦ18–СЦ23): админ канала, подписчики и бан с наследованием,
 	// «Показывать участников», медленный режим комментариев, правка описания.
-	RegisterSocialRound(mux, s.Store, s.requireActiveDevice)
+	RegisterSocialRound(mux, s.Store, s.notifier(), s.requireActiveDevice)
 	// Эмоции, пальцы, комментарии к уровню 0, настройки «Описания» (ПЛАН-(СЦ) §1.18, СЦ37–СЦ40)
 	RegisterReactions(mux, s.Store, s.notifier(), s.requireActiveDevice)
 	// Звуковой чат в сообществе (СЦ7): вход по видимости, предел, выгнанные, ведущий, настройки.

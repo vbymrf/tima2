@@ -120,6 +120,7 @@ func TestКомментарииОписанияСообществаСВложе�
 	owner := registerDevice(t, ts, "+79990299111")
 	reader := registerDevice(t, ts, "+79990299112")
 	community := makeCommunity(t, ts, owner, "Прогулки")
+	linkTo(t, ts, owner, community, "channel", newChannel(t, ts, owner))
 	cbase := "/api/v1/communities/" + community
 	if code := postAuthed(t, ts, reader.token, "POST", cbase+"/subscribe", nil, nil); code != 200 {
 		t.Fatalf("подписка: %d", code)

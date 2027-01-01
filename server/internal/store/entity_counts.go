@@ -4,21 +4,27 @@ package store
 
 import "context"
 
-// EntityCounts — номер → число: у группы участники (не вышедшие), у канала и сообщества — подписчики.
-func EntityCounts(ctx context.Context, s *Store, kind string, ids []string) (map[string]int, error) {
+// EntityCounts — номер → число для смотрящего: у группы участники (не вышедшие), у канала подписчики, у сообщества — сумма
+// по его сущностям, которые смотрящий видит (ПЛАН-(ДС) §7.1). Секретной, которой он не видит, в ответе нет: число выдало бы
+// её.
+func EntityCounts(ctx context.Context, s *Store, kind string, ids []string, viewerID string) (map[string]int, error) {
 	out := map[string]int{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	q := `SELECT target_id::text, count(*) FROM memberships
-	       WHERE target_type = 'group' AND target_id::text = ANY($1) AND left_at IS NULL GROUP BY target_id`
+	number := `(SELECT count(*) FROM memberships pm
+	             WHERE pm.target_type = 'group' AND pm.target_id = e.group_id AND pm.left_at IS NULL)`
+	_, table, key, _ := reachOf(kind, "")
+	reach, _, _, _ := reachOf(kind, "e."+key)
 	switch kind {
 	case "channel":
-		q = `SELECT channel_id::text, count(*) FROM channel_subscriptions WHERE channel_id::text = ANY($1) GROUP BY channel_id`
+		number = `(SELECT count(*) FROM channel_subscriptions ps WHERE ps.channel_id = e.channel_id)`
 	case "community":
-		q = `SELECT community_id::text, count(*) FROM community_subscriptions WHERE community_id::text = ANY($1) GROUP BY community_id`
+		number = communityPeopleCount("e.community_id", "$2::uuid")
 	}
-	rows, err := s.pool.Query(ctx, q, ids)
+	rows, err := s.pool.Query(ctx, `SELECT e.`+key+`::text, `+number+` FROM `+table+` e
+		WHERE e.`+key+`::text = ANY($1) AND e.deleted_at IS NULL
+		  AND (NOT e.hidden OR `+levelFor(reach, "$2::uuid")+` >= 0)`, ids, viewerID)
 	if err != nil {
 		return nil, err
 	}

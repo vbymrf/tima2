@@ -28,10 +28,7 @@ const threadPeoplePerDay = 5
 // ThreadEntities — что ленте нужно от сущностей.
 type ThreadEntities interface {
 	OwnershipEntities
-	GroupOpenToOutsider(ctx context.Context, groupID, userID string) (bool, error)
 	ListGroupMembers(ctx context.Context, groupID string) ([]store.Member, error)
-	IsSubscribed(ctx context.Context, channelID, userID string) (bool, error)
-	IsSubscribedToCommunity(ctx context.Context, communityID, userID string) (bool, error)
 }
 
 var _ ThreadEntities = (*store.Store)(nil)
@@ -98,31 +95,8 @@ func staffOf(ctx context.Context, st ThreadEntities, kind, id string) ([]string,
 
 // seesPage — видит ли человек страницу сущности (писать первым может любой, кто видит, §1.9, 3).
 func seesPage(ctx context.Context, st ThreadEntities, kind, id, userID string) (bool, error) {
-	switch kind {
-	case "group":
-		if role, err := st.GroupRole(ctx, id, userID); err == nil && role != "" {
-			return true, nil
-		}
-		return st.GroupOpenToOutsider(ctx, id, userID)
-	case "channel":
-		c, err := st.GetChannel(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		if !c.Hidden {
-			return true, nil
-		}
-		return st.IsSubscribed(ctx, id, userID)
-	default:
-		c, err := st.GetCommunity(ctx, id)
-		if err != nil {
-			return false, err
-		}
-		if !c.Hidden {
-			return true, nil
-		}
-		return st.IsSubscribedToCommunity(ctx, id, userID)
-	}
+	sight, err := sightOf(ctx, st, kind, id, userID)
+	return err == nil && sight.Known(), err
 }
 
 // threadTop — сущность верхнего уровня; нет — 404 уже записан.

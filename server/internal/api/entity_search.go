@@ -28,7 +28,7 @@ func searchEntities(st *store.Store, limiter func() *ratelimit.Limiter) http.Han
 		if limiter != nil && !rateLimit(limiter(), w, r, "entitysearch:"+me.DeviceID, rlEntitySearch) {
 			return
 		}
-		hits, err := store.SearchEntities(r.Context(), st, r.URL.Query().Get("q"), r.URL.Query().Get("kind"), store.MaxEntityHits)
+		hits, err := store.SearchEntities(r.Context(), st, r.URL.Query().Get("q"), r.URL.Query().Get("kind"), store.MaxEntityHits, me.UserID)
 		if errors.Is(err, store.ErrEntityQueryBad) {
 			writeErr(w, http.StatusBadRequest, "bad_query", "запрос — от двух до 64 знаков")
 			return

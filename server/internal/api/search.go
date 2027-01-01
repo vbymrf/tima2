@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"google.golang.org/protobuf/proto"
 
-	"tima/server/internal/auth"
 	pb "tima/server/internal/proto"
 	"tima/server/internal/store"
 )
@@ -90,7 +88,8 @@ func searchQuery(w http.ResponseWriter, r *http.Request) (string, bool) {
 // searchGroup — GET /groups/{groupID}/search?q=: открытые сообщения группы до уровня просящего.
 func searchGroup(deps groupsDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		g, role, ok := groupAndRole(deps, w, r)
+		groupID := r.PathValue("groupID")
+		sight, ok := sightFor(w, r, deps.store, "group", groupID, "group_not_found", "группа не найдена")
 		if !ok {
 			return
 		}
@@ -98,7 +97,7 @@ func searchGroup(deps groupsDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		hits, err := deps.store.SearchOpen(r.Context(), false, g.GroupID, q, readerMaxLevel(deps, r, role), maxSearchHits)
+		hits, err := deps.store.SearchOpen(r.Context(), false, groupID, q, sight.Max, maxSearchHits)
 		if err != nil {
 			log.Printf("searchGroup: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
@@ -112,26 +111,15 @@ func searchGroup(deps groupsDeps) http.HandlerFunc {
 func searchChannel(st ChannelStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		channelID := r.PathValue("channelID")
-		ch, err := st.GetChannel(r.Context(), channelID)
-		if errors.Is(err, store.ErrChannelNotFound) {
-			writeErr(w, http.StatusNotFound, "channel_not_found", "канал не найден")
+		sight, ok := sightFor(w, r, st, "channel", channelID, "channel_not_found", "канал не найден")
+		if !ok {
 			return
-		} else if err != nil {
-			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-			return
-		}
-		id, _ := auth.FromContext(r.Context())
-		if !ch.IsPublic {
-			if sub, _ := st.IsSubscribed(r.Context(), channelID, id.UserID); !sub && ch.OwnerID != id.UserID {
-				writeErr(w, http.StatusNotFound, "channel_not_found", "канал не найден")
-				return
-			}
 		}
 		q, ok := searchQuery(w, r)
 		if !ok {
 			return
 		}
-		hits, err := st.SearchOpen(r.Context(), true, channelID, q, maxLevelInChannel(r, st, ch, id.UserID), maxSearchHits)
+		hits, err := st.SearchOpen(r.Context(), true, channelID, q, sight.Max, maxSearchHits)
 		if err != nil {
 			log.Printf("searchChannel: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")

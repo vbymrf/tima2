@@ -74,8 +74,6 @@ type FeedStore interface {
 	SubscribeToFeed(ctx context.Context, channelID, userID string) error
 	CarryToFeed(ctx context.Context, channelID, carrierID, srcKind, srcContainerID string, srcMessageID int64, level, visibleTo int16) (uint64, error)
 
-	// Источником переноса стал ещё и канал (К2): право спрашивается у него — подписка
-	// и круг, а не роль в группе.
 	GetChannel(ctx context.Context, channelID string) (store.Channel, error)
 	ListFeed(ctx context.Context, channelID string, before uint64, limit int, maxLevel int16, viewerID string, stubs bool) ([]store.FeedItem, error)
 
@@ -89,11 +87,6 @@ type FeedStore interface {
 	IsSubscribed(ctx context.Context, channelID, userID string) (bool, error)
 	Unsubscribe(ctx context.Context, channelID, userID string) error
 	FeedSubscribers(ctx context.Context, channelID string) ([]string, error)
-
-	// Право видеть оригинал проверяется до переноса: унести можно только то, что тебе
-	// показали. Роль и поимённое разрешение отвечают на этот вопрос вместе.
-	GroupRole(ctx context.Context, groupID, userID string) (string, error)
-	GrantedLevelFor(ctx context.Context, groupID, userID string) (int16, error)
 
 	// Счётчик комментариев к записям страницы — одним запросом на страницу (ADR-0024,
 	// следствие 4). Сам разговор живёт в маршрутах канала: лента и есть канал.
@@ -553,32 +546,20 @@ func carryToFeed(st FeedStore) http.HandlerFunc {
 		// **Унести можно только то, что тебе показали.** Иначе перенос стал бы способом
 		// достать запись, которую сервер тебе не отдавал. Спрашивается это у контейнера
 		// оригинала, и потому вид контейнера решает, кого спрашивать.
-		var visible int16
-		if kind == "channel" {
-			ch, err := st.GetChannel(r.Context(), container)
-			if errors.Is(err, store.ErrChannelNotFound) {
-				writeErr(w, http.StatusNotFound, "message_not_found", "записи нет")
-				return
-			} else if err != nil {
-				log.Printf("carryToFeed: канал: %v", err)
+		sight, ok := sightFor(w, r, st, kind, container, "message_not_found", "записи нет")
+		if !ok {
+			return
+		}
+		// Источник обязан быть открыт и сейчас — то же правило, по которому ссылку потом показывают (ПЛАН-(ДС) §3):
+		// из секретного, из личной группы и с чужой Стены ссылкой не сохраняют, у приложения для них — копия.
+		if s, isStore := st.(*store.Store); isStore {
+			if open, err := store.LinkSourceOpen(r.Context(), s, kind, container); err != nil {
+				log.Printf("carryToFeed: источник: %v", err)
 				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 				return
-			}
-			visible = maxLevelInChannel(r, st, ch, id.UserID)
-		} else {
-			role, err := st.GroupRole(r.Context(), container, id.UserID)
-			if err != nil && !errors.Is(err, store.ErrNotMember) {
-				log.Printf("carryToFeed: role: %v", err)
-				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+			} else if !open {
+				writeErr(w, http.StatusForbidden, "cannot_carry", "эту запись нельзя унести к себе")
 				return
-			}
-			visible = maxLevelFor(role)
-			if role != "" && visible < levelByGrant {
-				if granted, err := st.GrantedLevelFor(r.Context(), container, id.UserID); err != nil {
-					log.Printf("carryToFeed: grant: %v", err)
-				} else if granted > visible {
-					visible = granted
-				}
 			}
 		}
 
@@ -589,7 +570,7 @@ func carryToFeed(st FeedStore) http.HandlerFunc {
 			return
 		}
 
-		postID, err := st.CarryToFeed(r.Context(), channelID, id.UserID, kind, container, req.MessageID, level, visible)
+		postID, err := st.CarryToFeed(r.Context(), channelID, id.UserID, kind, container, req.MessageID, level, sight.Max)
 		switch {
 		case errors.Is(err, store.ErrGroupMessageNotFound):
 			writeErr(w, http.StatusNotFound, "message_not_found", "записи нет")

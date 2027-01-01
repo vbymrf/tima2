@@ -26,7 +26,7 @@ import (
 )
 
 // RegisterSocialRound — ручки СЦ18–СЦ23.
-func RegisterSocialRound(mux *http.ServeMux, st *store.Store, requireDevice Middleware) {
+func RegisterSocialRound(mux *http.ServeMux, st *store.Store, n *Notifier, requireDevice Middleware) {
 	mux.HandleFunc("GET /api/v1/channels/{entityID}/moderators", requireDevice(channelTeam(st)))
 	mux.HandleFunc("POST /api/v1/channels/{entityID}/moderators", requireDevice(setChannelTeamRole(st)))
 	mux.HandleFunc("DELETE /api/v1/channels/{entityID}/moderators/{userID}", requireDevice(dropChannelTeamRole(st)))
@@ -36,8 +36,8 @@ func RegisterSocialRound(mux *http.ServeMux, st *store.Store, requireDevice Midd
 	mux.HandleFunc("DELETE /api/v1/communities/{entityID}/messages/{messageID}", requireDevice(deleteCommunityMessage(st)))
 	for _, k := range []struct{ kind, plural string }{{"channel", "channels"}, {"community", "communities"}} {
 		mux.HandleFunc("GET /api/v1/"+k.plural+"/{entityID}/subscribers", requireDevice(entitySubscribers(st, k.kind)))
-		mux.HandleFunc("DELETE /api/v1/"+k.plural+"/{entityID}/subscribers/{userID}", requireDevice(excludeSubscriber(st, k.kind, false)))
-		mux.HandleFunc("POST /api/v1/"+k.plural+"/{entityID}/subscribers/{userID}/ban", requireDevice(excludeSubscriber(st, k.kind, true)))
+		mux.HandleFunc("DELETE /api/v1/"+k.plural+"/{entityID}/subscribers/{userID}", requireDevice(excludeSubscriber(st, n, k.kind, false)))
+		mux.HandleFunc("POST /api/v1/"+k.plural+"/{entityID}/subscribers/{userID}/ban", requireDevice(excludeSubscriber(st, n, k.kind, true)))
 		mux.HandleFunc("DELETE /api/v1/"+k.plural+"/{entityID}/subscribers/{userID}/ban", requireDevice(unbanSubscriber(st, k.kind)))
 	}
 	for _, k := range []struct{ kind, plural string }{{"group", "groups"}, {"channel", "channels"}, {"community", "communities"}} {
@@ -47,48 +47,13 @@ func RegisterSocialRound(mux *http.ServeMux, st *store.Store, requireDevice Midd
 }
 
 // entityRank — ранг человека в сущности по `roleRank` (владелец 3, админ 2, модератор 1, участник или подписчик 0);
-// −1 — не участвует. У сообщества модератора нет (§1.12, 3).
+// −1 — не участвует. У сообщества модератора нет (§1.12, 3), а 0 — у того, кто есть хотя бы в одной его сущности.
 func entityRank(ctx context.Context, st *store.Store, kind, id, userID string) (int, error) {
-	switch kind {
-	case "channel":
-		role, err := store.ChannelRole(ctx, st, id, userID)
-		if err != nil {
-			return -1, err
-		}
-		if role == "" {
-			return -1, nil
-		}
-		return roleRank[role], nil
-	case "community":
-		c, err := st.GetCommunity(ctx, id)
-		if err != nil {
-			return -1, err
-		}
-		if c.OwnerID == userID {
-			return rankOwner, nil
-		}
-		admins, err := st.CommunityAdmins(ctx, id)
-		if err != nil {
-			return -1, err
-		}
-		if listHas(admins, userID) {
-			return rankAdmin, nil
-		}
-		if sub, err := st.IsSubscribedToCommunity(ctx, id, userID); err != nil {
-			return -1, err
-		} else if sub {
-			return 0, nil
-		}
-		return -1, nil
-	default:
-		role, err := st.GroupRole(ctx, id, userID)
-		if errors.Is(err, store.ErrNotMember) {
-			return -1, nil
-		} else if err != nil {
-			return -1, err
-		}
-		return roleRank[role], nil
+	sight, err := store.SightOf(ctx, st, kind, id, userID)
+	if err != nil || !sight.Inside() {
+		return -1, err
 	}
+	return roleRank[sight.Role], nil
 }
 
 // teamRank — с какого ранга человек в команде, распоряжающейся подписчиками: у канала — модератор, у сообщества —
@@ -266,7 +231,7 @@ func entitySubscribers(st *store.Store, kind string) http.HandlerFunc {
 		if kind == "channel" {
 			ids, err = st.SubscriberIDs(r.Context(), id)
 		} else {
-			ids, err = store.CommunitySubscriberIDs(r.Context(), st, id)
+			ids, err = store.CommunityPeople(r.Context(), st, id, me.UserID)
 		}
 		if err != nil {
 			log.Printf("entitySubscribers: %v", err)
@@ -277,6 +242,14 @@ func entitySubscribers(st *store.Store, kind string) http.HandlerFunc {
 			ids = []string{}
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if kind == "channel" && rank < teamRank(kind) {
+			// Владелец и админ сообщества видят людей его открытых каналов, как их команда: иначе исключить и забанить во
+			// всём сообществе не из чего (ПЛАН-(ДС) §7.3). Распоряжаются в самом канале по-прежнему его люди.
+			if listsPeople(r, st, kind, id) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"subscribers": ids})
+				return
+			}
+		}
 		if rank < teamRank(kind) {
 			show, err := store.ShowMembersOf(r.Context(), st, kind, []string{id})
 			if rank < 0 || err != nil || !show[id] {
@@ -318,7 +291,7 @@ func entitySubscribers(st *store.Store, kind string) http.HandlerFunc {
 // excludeSubscriber — DELETE …/subscribers/{userID} («Исключить» — может подписаться снова) и POST …/ban
 // («Забанить» — не может, пока не снимут). Команда, цель — строго ниже рангом; владельца — никто. Исключённый из
 // команды теряет и роль. У сообщества — с наследованием на каналы и группы внутри (СЦ23).
-func excludeSubscriber(st *store.Store, kind string, ban bool) http.HandlerFunc {
+func excludeSubscriber(st *store.Store, n *Notifier, kind string, ban bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, targetID := r.PathValue("entityID"), r.PathValue("userID")
 		me, _ := auth.FromContext(r.Context())
@@ -342,6 +315,13 @@ func excludeSubscriber(st *store.Store, kind string, ban bool) http.HandlerFunc 
 			return
 		}
 		var err error
+		// Из личных групп сообщества человек тоже уходит — кому в них менять ключ, надо узнать до исключения.
+		var private []string
+		if kind == "community" {
+			if private, err = store.PrivateGroupsIn(r.Context(), st, id, targetID); err != nil {
+				log.Printf("excludeSubscriber: личные группы: %v", err)
+			}
+		}
 		switch {
 		case ban:
 			err = store.BanUser(r.Context(), st, kind, id, targetID, me.UserID)
@@ -363,6 +343,9 @@ func excludeSubscriber(st *store.Store, kind string, ban bool) http.HandlerFunc 
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
+		for _, g := range private {
+			askRotation(r.Context(), st, n, g)
+		}
 		action := "remove"
 		if ban {
 			action = "ban"
@@ -372,6 +355,23 @@ func excludeSubscriber(st *store.Store, kind string, ban bool) http.HandlerFunc 
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// askRotation — из личной группы ушёл человек: просим оставшихся сменить ключ, как при уходе удалённой личности (Р14).
+func askRotation(ctx context.Context, st *store.Store, n *Notifier, groupID string) {
+	if n == nil {
+		return
+	}
+	members, err := st.ListGroupMembers(ctx, groupID)
+	if err != nil {
+		log.Printf("askRotation: %v", err)
+		return
+	}
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		ids = append(ids, m.UserID)
+	}
+	n.Users(ctx, ids, "group.rotation_needed", map[string]any{"group_id": groupID, "reason": reasonLeave})
 }
 
 // unbanSubscriber — DELETE …/subscribers/{userID}/ban: снять бан; подписаться человек может сам.

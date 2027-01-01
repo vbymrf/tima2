@@ -4,7 +4,10 @@
 // в «Описании» группы (ответ ветки уровня 0). Свои ответы на свои — не в счёт.
 package store
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // CommentReply — ответ на мой комментарий: где он (вид, сущность, корень), сам ответ и кто ответил.
 type CommentReply struct {
@@ -25,6 +28,71 @@ type CommentReply struct {
 	Branch bool
 	// Wall — не ответ, а комментарий к записи на Стене самого человека (WallCommentsFor).
 	Wall bool
+}
+
+// VisibleReplies — из строк «Ответов» только те, что человек и сейчас может открыть: ответ несёт текст, а из канала могли
+// исключить, сущность — закрыть, запись — сузить. Правило общее (SightOf), сущность спрашивается один раз на список.
+func VisibleReplies(ctx context.Context, s *Store, userID string, list []CommentReply) ([]CommentReply, error) {
+	var channels []string
+	var posts []int64
+	for _, c := range list {
+		if c.Kind == "channel" {
+			channels, posts = append(channels, c.EntityID), append(posts, c.MessageID)
+		}
+	}
+	levels := map[int64]int16{}
+	if len(posts) > 0 {
+		rows, err := s.pool.Query(ctx, `
+			SELECT p.post_id, p.level FROM unnest($1::text[], $2::bigint[]) AS want(channel, post)
+			  JOIN channel_posts p ON p.channel_id = want.channel::uuid AND p.post_id = want.post`, channels, posts)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var post int64
+			var level int16
+			if err := rows.Scan(&post, &level); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			levels[post] = level
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	type entity struct{ kind, id string }
+	sights := map[entity]Sight{}
+	out := make([]CommentReply, 0, len(list))
+	for _, c := range list {
+		at := entity{c.Kind, c.EntityID}
+		sight, asked := sights[at]
+		if !asked {
+			var err error
+			if sight, err = SightOf(ctx, s, c.Kind, c.EntityID, userID); err != nil && !errors.Is(err, entityGone(c.Kind)) {
+				return nil, err
+			}
+			sights[at] = sight
+		}
+		// Запись удалили — у комментария под ней круга не стало; у «Описания» круг всегда 0.
+		level, known := levels[c.MessageID]
+		if c.Kind == "channel" && !known {
+			continue
+		}
+		open := sight.Sees(level)
+		if !open && c.Kind == "channel" {
+			named, err := PostNamed(ctx, s, sight, c.EntityID, uint64(c.MessageID), userID)
+			if err != nil {
+				return nil, err
+			}
+			open = named
+		}
+		if open {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // CommentRepliesTo — последние ответы на комментарии человека, новые сверху.

@@ -39,7 +39,7 @@ type GroupStore interface {
 	SearchOpen(ctx context.Context, channel bool, container, q string, maxLevel int16, limit int) ([]store.SearchHit, error)
 	EditTarget(ctx context.Context, group bool, container string, messageID int64) (store.EditTarget, error)
 	DeleteMessage(ctx context.Context, group bool, container string, messageID int64, requesterID string, allowForeign bool) ([]string, error)
-	ListGroupMessages(ctx context.Context, groupID string, threadRoot, before int64, limit int, maxLevel int16, noShowcase bool) ([]store.GroupMessage, error)
+	ListGroupMessages(ctx context.Context, groupID string, threadRoot, before int64, limit int, sight store.Sight, noShowcase bool) ([]store.GroupMessage, error)
 	AskForLevel(ctx context.Context, groupID, userID string, level int16) (string, error)
 	GrantLevel(ctx context.Context, groupID, userID string, level int16, untilEpoch, grantedBy string, grant bool) error
 	ListLevelGrants(ctx context.Context, groupID string) ([]store.LevelGrant, error)

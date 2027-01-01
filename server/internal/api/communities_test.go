@@ -141,7 +141,9 @@ func TestЭлементНеБываетВДвухСообществах(t *testi
 	}
 }
 
-func TestЛичнаяГруппаВСоставеНеПоказываетсяПостороннему(t *testing.T) {
+// Личная группа в папке видна всем, кто видит папку (ПЛАН-(ДС) §7.1, заказчик 2027-01-01: «1а»); открывает её название
+// сам владелец, внося. Сообщения закрыты, пока не приняли.
+func TestЛичнаяГруппаВПапкеВиднаИЗакрыта(t *testing.T) {
 	ts, _ := setup(t)
 	owner := registerDevice(t, ts, "+79990000204")
 	outsider := registerDevice(t, ts, "+79990000205")
@@ -165,10 +167,17 @@ func TestЛичнаяГруппаВСоставеНеПоказываетсяП�
 	if code := getAuthed(t, ts, outsider.token, "/api/v1/communities/"+community, &theirs); code != 200 {
 		t.Fatalf("чужая страница: %d", code)
 	}
-	// Личная группа не ищется никогда (ADR-0018 п. 5): показать её постороннему значило
-	// бы сообщить о её существовании.
-	if len(theirs.Items) != 0 {
-		t.Fatalf("посторонний видит личную группу: %+v", theirs.Items)
+	if len(theirs.Items) != 1 || !theirs.Items[0].Personal {
+		t.Fatalf("посторонний не видит личную группу в папке: %+v", theirs.Items)
+	}
+	var card struct {
+		CanAsk bool `json:"can_ask"`
+	}
+	if code := getAuthed(t, ts, outsider.token, "/api/v1/groups/"+personal, &card); code != 200 || !card.CanAsk {
+		t.Fatalf("карточка личной группы из папки: %d %+v", code, card)
+	}
+	if code := getAuthed(t, ts, outsider.token, "/api/v1/groups/"+personal+"/members", nil); code != 404 {
+		t.Fatalf("состав личной группы открыт постороннему: %d", code)
 	}
 }
 
@@ -206,6 +215,7 @@ func TestПодпискаНаСообществоИРоли(t *testing.T) {
 	owner := registerDevice(t, ts, "+79990000208")
 	reader := registerDevice(t, ts, "+79990000209")
 	community := makeCommunity(t, ts, owner, "Ядро")
+	linkTo(t, ts, owner, community, "channel", newChannel(t, ts, owner))
 
 	if code := postAuthed(t, ts, reader.token, "POST", "/api/v1/communities/"+community+"/subscribe", nil, nil); code != 200 {
 		t.Fatalf("подписка: %d", code)
@@ -291,9 +301,9 @@ func TestСоставСообществаВПорядкеАвтора(t *testing
 	}
 }
 
-// Подписка на сообщество подписывает на его открытые каналы (0101, заказчик 2026-12-10: «А2»): секретный — нет; отписка
-// снимает только пришедшие через сообщество; своя подписка остаётся; внесённый канал получает подписчиков, вынутый —
-// теряет.
+// «Подписаться» приложений до 331 вводит в открытые каналы сообщества (0101, заказчик 2026-12-10: «А2»): секретный — нет;
+// отписка снимает только пришедшие через сообщество; своя подписка остаётся. Внести и вынуть канал — состав не меняется
+// (ПЛАН-(ДС) §7.3).
 func TestПодпискаНаСообществоПодписываетНаОткрытыеКаналы(t *testing.T) {
 	ts, _ := setup(t)
 	owner := registerDevice(t, ts, "+79990000231")
@@ -347,14 +357,27 @@ func TestПодпискаНаСообществоПодписываетНаОт�
 	}
 	later := channel("Внесён позже")
 	link(later)
-	if !mine()[later] {
-		t.Fatal("внесённый канал не получил подписчиков сообщества")
+	if mine()[later] {
+		t.Fatal("внесённый канал получил подписчиков, которых не звал")
 	}
-	if code := postAuthed(t, ts, owner.token, "DELETE", "/api/v1/communities/"+community+"/items/channel/"+later, nil, nil); code != 204 {
+	if code := postAuthed(t, ts, owner.token, "DELETE", "/api/v1/communities/"+community+"/items/channel/"+news, nil, nil); code != 204 {
 		t.Fatalf("вынуть: %d", code)
 	}
-	if mine()[later] {
-		t.Fatal("вынутый канал оставил подписку через сообщество")
+	if !mine()[news] {
+		t.Fatal("вынутый канал потерял подписчика")
+	}
+	link(news)
+	if code := postAuthed(t, ts, reader.token, "DELETE", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 {
+		t.Fatalf("отписка от сообщества: %d", code)
+	}
+	if !mine()[news] {
+		t.Fatal("вынутый и внесённый снова канал — уже своя подписка, а отписка от сообщества её сняла")
+	}
+	if code := postAuthed(t, ts, reader.token, "DELETE", "/api/v1/channels/"+news+"/subscribe", nil, nil); code != 200 {
+		t.Fatalf("отписка от канала: %d", code)
+	}
+	if code := postAuthed(t, ts, reader.token, "POST", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 || !mine()[news] {
+		t.Fatalf("снова подписаться на сообщество: %d", code)
 	}
 	if code := postAuthed(t, ts, reader.token, "DELETE", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 {
 		t.Fatalf("отписка от сообщества: %d", code)
@@ -441,14 +464,15 @@ func TestПодпискаНаСообществоВступаетВГруппы(
 	if m := groups(); !m[public] || m[private] {
 		t.Fatalf("открытое сообщество: публичная=%v (да) личная=%v (нет)", m[public], m[private])
 	}
-	// Сообщество стало секретным — внесённая теперь личная группа получает подписчиков.
+	// Сообщество стало секретным — внесённая теперь личная группа никого не получает: вступают в каждую отдельно или по
+	// приглашению от сообщества (ПЛАН-(ДС) §7.3).
 	if code := postAuthed(t, ts, owner.token, "PUT", "/api/v1/communities/"+community+"/hidden", map[string]any{"hidden": true}, nil); code != 200 {
 		t.Fatalf("секретное сообщество: %d", code)
 	}
 	private2 := makeGroup(t, ts, owner.token, "private")
 	link("group", private2)
-	if !groups()[private2] {
-		t.Fatal("секретное сообщество: личная группа не получила подписчика")
+	if groups()[private2] {
+		t.Fatal("внесённая личная группа получила участника, которого не принимали")
 	}
 	if code := postAuthed(t, ts, reader.token, "DELETE", "/api/v1/communities/"+community+"/subscribe", nil, nil); code/100 != 2 {
 		t.Fatalf("отписка: %d", code)

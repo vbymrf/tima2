@@ -192,25 +192,6 @@ func BannedFrom(ctx context.Context, s *Store, kind, id, userID string) (bool, e
 	return banned, err
 }
 
-// CommunitySubscriberIDs — подписчики сообщества, по времени подписки.
-func CommunitySubscriberIDs(ctx context.Context, s *Store, communityID string) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT subscriber_id::text FROM community_subscriptions WHERE community_id::text = $1 ORDER BY created_at`, communityID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			return nil, err
-		}
-		out = append(out, u)
-	}
-	return out, rows.Err()
-}
-
 // ExcludeFromCommunity — исключение с наследованием (СЦ23): подписка на сообщество, подписки и роли в его
 // каналах, участие в его группах (кроме тех, где человек владелец — владение так не снимается). Права и то, что
 // цель не владелец и не админ сообщества, проверяет вызывающий.

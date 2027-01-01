@@ -64,13 +64,16 @@ func TestАватарСущности(t *testing.T) {
 	}
 }
 
-// Число участников и подписчиков (ПЛАН-(СЦ) §4б п. 9): группа — не вышедшие участники, сообщество — подписчики.
+// Число участников и подписчиков (ПЛАН-(СЦ) §4б п. 9): группа — не вышедшие участники, сообщество — сумма по сущностям
+// (ПЛАН-(ДС) §7.1): в группе двое, в канале один.
 func TestЧислоУчастниковСущности(t *testing.T) {
 	ts, _ := setup(t)
 	owner := registerDevice(t, ts, "+79990008711")
 	member := registerDevice(t, ts, "+79990008712")
 	group := makeGroup(t, ts, owner.token, "public")
 	community := makeCommunity(t, ts, owner, "Счёт")
+	linkTo(t, ts, owner, community, "group", group)
+	linkTo(t, ts, owner, community, "channel", newChannel(t, ts, owner))
 	if code := postAuthed(t, ts, owner.token, "POST", "/api/v1/groups/"+group+"/members", map[string]any{"user_id": member.userID}, nil); code != 201 {
 		t.Fatalf("участник: %d", code)
 	}
@@ -81,7 +84,7 @@ func TestЧислоУчастниковСущности(t *testing.T) {
 		t.Fatalf("группа: %d %+v", code, got)
 	}
 	got.Counts = nil
-	if code := postAuthed(t, ts, member.token, "POST", "/api/v1/entities/counts", map[string]any{"kind": "community", "ids": []string{community}}, &got); code != 200 || got.Counts[community] != 1 {
+	if code := postAuthed(t, ts, member.token, "POST", "/api/v1/entities/counts", map[string]any{"kind": "community", "ids": []string{community}}, &got); code != 200 || got.Counts[community] != 3 {
 		t.Fatalf("сообщество: %d %+v", code, got)
 	}
 	if code := postAuthed(t, ts, member.token, "POST", "/api/v1/entities/counts", map[string]any{"kind": "x", "ids": []string{group}}, nil); code != 400 {

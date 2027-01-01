@@ -53,6 +53,8 @@ type CommunityItem struct {
 	Hidden bool
 	// Mine — смотрящий участник группы или подписчик канала (Б1а, 2026-12-10).
 	Mine bool
+	// Members — сколько людей внутри: из этих чисел устройство складывает число сообщества (ПЛАН-(ДС) §7.4).
+	Members int
 }
 
 // CommunityMessage — сообщение уровня 0: описание сообщества.
@@ -103,7 +105,7 @@ func (s *Store) GetCommunity(ctx context.Context, communityID string) (Community
 	return c, err
 }
 
-// MyCommunities — сообщества, где человек владелец, админ или подписчик.
+// MyCommunities — папки человека: он владелец, админ или есть хотя бы в одной сущности внутри (ПЛАН-(ДС) §7.1).
 func (s *Store) MyCommunities(ctx context.Context, userID string) ([]CommunityView, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.community_id, c.title, c.owner_id, c.is_public, c.hidden,
@@ -112,9 +114,7 @@ func (s *Store) MyCommunities(ctx context.Context, userID string) ([]CommunityVi
 		       EXISTS (SELECT 1 FROM community_admins a
 		                WHERE a.community_id = c.community_id AND a.user_id = $1) AS admin
 		  FROM communities c
-		  JOIN community_subscriptions s
-		    ON s.community_id = c.community_id AND s.subscriber_id = $1
-		 WHERE c.deleted_at IS NULL
+		 WHERE c.deleted_at IS NULL AND c.community_id IN (`+communitiesOf("$1")+`)
 		 ORDER BY c.created_at DESC`, userID)
 	if err != nil {
 		return nil, err
@@ -122,7 +122,7 @@ func (s *Store) MyCommunities(ctx context.Context, userID string) ([]CommunityVi
 	return scanCommunityViews(rows)
 }
 
-// DiscoverCommunities — публичные сообщества, на которые человек ещё не подписан.
+// DiscoverCommunities — публичные сообщества, где человека ещё нет ни в одной сущности.
 func (s *Store) DiscoverCommunities(ctx context.Context, userID string, limit int) ([]CommunityView, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -132,8 +132,7 @@ func (s *Store) DiscoverCommunities(ctx context.Context, userID string, limit in
 		       FALSE AS subscribed, (c.owner_id = $1) AS owner, FALSE AS admin
 		  FROM communities c
 		 WHERE c.deleted_at IS NULL AND c.is_public AND NOT c.hidden
-		   AND NOT EXISTS (SELECT 1 FROM community_subscriptions s
-		                    WHERE s.community_id = c.community_id AND s.subscriber_id = $1)
+		   AND c.community_id NOT IN (`+communitiesOf("$1")+`)
 		 ORDER BY c.created_at DESC
 		 LIMIT $2`, userID, limit)
 	if err != nil {
@@ -158,9 +157,7 @@ func scanCommunityViews(rows pgx.Rows) ([]CommunityView, error) {
 
 // CommunityItems — состав: группы и каналы, связанные с сообществом.
 //
-// Личные группы отдаются с признаком, а не отсеиваются здесь: решение «показывать или
-// нет» принимает выдача, которая знает, кто спрашивает. Отсев в хранилище означал бы, что
-// владелец не видит собственного состава.
+// Секретные отдаются с признаком, а не отсеиваются здесь: «показывать или нет» решает выдача.
 //
 // Порядок — авторский (миграция 0100, заказчик 2026-12-10: «папка… в порядке, что он их положил»): по месту, при равном —
 // как прежде, по виду и названию.
@@ -169,17 +166,17 @@ func scanCommunityViews(rows pgx.Rows) ([]CommunityView, error) {
 // видят только свои, где бы оно ни лежало).
 func (s *Store) CommunityItems(ctx context.Context, communityID, viewerID string) ([]CommunityItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT kind, id, title, personal, hidden, mine FROM (
+		SELECT kind, id, title, personal, hidden, mine, members FROM (
 			SELECT 'group' AS kind, g.group_id::text AS id, g.title, (g.kind = 'private') AS personal, g.hidden,
 			       g.community_pos AS pos,
-			       EXISTS (SELECT 1 FROM memberships m
-			                WHERE m.target_type = 'group' AND m.target_id = g.group_id
-			                  AND m.user_id::text = $2 AND m.left_at IS NULL) AS mine
+			       `+insideOf(groupReach("g.group_id"), "$2::uuid")+` AS mine,
+			       (SELECT count(*) FROM memberships pm
+			         WHERE pm.target_type = 'group' AND pm.target_id = g.group_id AND pm.left_at IS NULL) AS members
 			  FROM groups g WHERE g.community_id = $1 AND g.deleted_at IS NULL
 			UNION ALL
 			SELECT 'channel', c.channel_id::text, c.title, FALSE, c.hidden, c.community_pos,
-			       EXISTS (SELECT 1 FROM channel_subscriptions cs
-			                WHERE cs.channel_id = c.channel_id AND cs.subscriber_id::text = $2)
+			       `+insideOf(channelReach("c.channel_id"), "$2::uuid")+`,
+			       (SELECT count(*) FROM channel_subscriptions ps WHERE ps.channel_id = c.channel_id)
 			  FROM channels c WHERE c.community_id = $1 AND c.deleted_at IS NULL
 		) items
 		 ORDER BY pos, kind, title`, communityID, viewerID)
@@ -193,7 +190,7 @@ func (s *Store) CommunityItems(ctx context.Context, communityID, viewerID string
 	var out []CommunityItem
 	for rows.Next() {
 		var it CommunityItem
-		if err := rows.Scan(&it.Kind, &it.ID, &it.Title, &it.Personal, &it.Hidden, &it.Mine); err != nil {
+		if err := rows.Scan(&it.Kind, &it.ID, &it.Title, &it.Personal, &it.Hidden, &it.Mine, &it.Members); err != nil {
 			return nil, err
 		}
 		out = append(out, it)
@@ -208,6 +205,9 @@ func (s *Store) CommunityItems(ctx context.Context, communityID, viewerID string
 //
 // Оба условия стоят в запросе, а не читаются перед ним: между чтением и записью владелец
 // элемента может смениться, и проверка «до» разрешила бы то, что уже запрещено.
+//
+// Состав сущности не меняется (ПЛАН-(ДС) §7.3): до 2027-01-01 внесённая получала подписчиков сообщества, а теперь их у
+// него нет — раздавать некого.
 func (s *Store) LinkItem(ctx context.Context, communityID, kind, itemID, actorID string) error {
 	table, key := "groups", "group_id"
 	if kind == "channel" {
@@ -248,25 +248,6 @@ func (s *Store) LinkItem(ctx context.Context, communityID, kind, itemID, actorID
 	if ct.RowsAffected() == 0 {
 		return ErrNotAllowed
 	}
-	// Группа, внесённая в сообщество, получает его подписчиков участниками (0102, «Б2б, Б3б»).
-	if kind == "group" {
-		if _, err := s.pool.Exec(ctx, joinCommunityGroups, communityID, "", itemID); err != nil {
-			return err
-		}
-	}
-	// Открытый канал, внесённый в сообщество, получает его подписчиков (0101, «А2»): строки — через сообщество.
-	if kind == "channel" {
-		if _, err := s.pool.Exec(ctx, `
-			INSERT INTO channel_subscriptions (channel_id, subscriber_id, via_community)
-			SELECT c.channel_id, cs.subscriber_id, $1 FROM channels c
-			  JOIN community_subscriptions cs ON cs.community_id = $1
-			 WHERE c.channel_id = $2 AND c.is_public AND NOT c.hidden
-			   AND NOT EXISTS (SELECT 1 FROM entity_bans b
-			                    WHERE b.kind = 'channel' AND b.entity_id = c.channel_id AND b.user_id = cs.subscriber_id)
-			ON CONFLICT DO NOTHING`, communityID, itemID); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -295,20 +276,15 @@ func (s *Store) UnlinkItem(ctx context.Context, communityID, kind, itemID, actor
 	if ct.RowsAffected() == 0 {
 		return ErrNotAllowed
 	}
-	// Вынутая группа теряет участников, вступивших через это сообщество (0102).
-	if kind == "group" {
-		if _, err := s.pool.Exec(ctx, leaveCommunityGroups, communityID, "", itemID); err != nil {
-			return err
-		}
-	}
-	// Вынутый канал теряет подписки, пришедшие через это сообщество (0101); свои у людей остаются.
+	// Люди остаются (ПЛАН-(ДС) §7.3); снимается только пометка «вошёл через сообщество» — иначе отписка от него в
+	// установленном приложении вывела бы и отсюда.
+	forget := `UPDATE memberships SET via_community = NULL
+		WHERE target_type = 'group' AND target_id = $2 AND via_community = $1 AND left_at IS NULL`
 	if kind == "channel" {
-		if _, err := s.pool.Exec(ctx, `
-			DELETE FROM channel_subscriptions WHERE channel_id = $2 AND via_community = $1`, communityID, itemID); err != nil {
-			return err
-		}
+		forget = `UPDATE channel_subscriptions SET via_community = NULL WHERE channel_id = $2 AND via_community = $1`
 	}
-	return nil
+	_, err = s.pool.Exec(ctx, forget, communityID, itemID)
+	return err
 }
 
 // CommunityItemRef — элемент состава для порядка: вид и номер.
@@ -371,20 +347,19 @@ const joinCommunityGroups = `
 	  JOIN communities c ON c.community_id = $1 AND c.deleted_at IS NULL
 	  JOIN community_subscriptions cs ON cs.community_id = $1
 	 WHERE g.community_id = $1 AND g.deleted_at IS NULL AND NOT g.hidden AND (g.kind = 'public' OR c.hidden)
-	   AND ($2 = '' OR cs.subscriber_id::text = $2)
-	   AND ($3 = '' OR g.group_id::text = $3)
+	   AND cs.subscriber_id::text = $2
 	ON CONFLICT (target_type, target_id, user_id) DO UPDATE SET left_at = NULL, joined_at = now()
 	 WHERE memberships.via_community = $1 AND memberships.left_at IS NOT NULL`
 
-// leaveCommunityGroups — выйти из вступленного через сообщество: отписка ($2 — кто) или вынимание группы ($3 — какая).
+// leaveCommunityGroups — выйти из вступленного через сообщество ($2 — кто).
 // Роль выше участника (назначили модератором) не снимается: это уже не «через сообщество».
 const leaveCommunityGroups = `
 	UPDATE memberships SET left_at = now()
 	 WHERE target_type = 'group' AND via_community = $1 AND left_at IS NULL AND role = 'member'
-	   AND ($2 = '' OR user_id::text = $2)
-	   AND ($3 = '' OR target_id::text = $3)`
+	   AND user_id::text = $2`
 
-// SubscribeCommunity — подписка на сообщество: одно действие на весь контейнер.
+// SubscribeCommunity — «Подписаться» установленных приложений (клиент до 331): вводит во всё открытое внутри, отписка —
+// выводит из того же. Своей подписки у сообщества нет (ПЛАН-(ДС) §7), и папка появляется и пропадает сама.
 //
 // **Группы — вступает** (0102, заказчик 2026-12-10: «Б2б, Б3б»; пересматривает ADR-0018): публичные — всегда, личные —
 // только у секретного сообщества (подписка на него — по приглашению), секретные — никогда. Ключ личной группы новый
@@ -415,7 +390,7 @@ func (s *Store) SubscribeCommunity(ctx context.Context, communityID, userID stri
 				ON CONFLICT DO NOTHING`, communityID, userID)
 		}
 		if err == nil {
-			_, err = tx.Exec(ctx, joinCommunityGroups, communityID, userID, "")
+			_, err = tx.Exec(ctx, joinCommunityGroups, communityID, userID)
 		}
 	} else {
 		_, err = tx.Exec(ctx, `
@@ -426,7 +401,7 @@ func (s *Store) SubscribeCommunity(ctx context.Context, communityID, userID stri
 				DELETE FROM channel_subscriptions WHERE subscriber_id = $2 AND via_community = $1`, communityID, userID)
 		}
 		if err == nil {
-			_, err = tx.Exec(ctx, leaveCommunityGroups, communityID, userID, "")
+			_, err = tx.Exec(ctx, leaveCommunityGroups, communityID, userID)
 		}
 	}
 	if err != nil {
@@ -436,19 +411,6 @@ func (s *Store) SubscribeCommunity(ctx context.Context, communityID, userID stri
 		return err
 	}
 	return tx.Commit(ctx)
-}
-
-// IsSubscribedToCommunity — подписан ли человек.
-func (s *Store) IsSubscribedToCommunity(ctx context.Context, communityID, userID string) (bool, error) {
-	var ok bool
-	err := s.pool.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM community_subscriptions
-		                WHERE community_id = $1 AND subscriber_id = $2)`,
-		communityID, userID).Scan(&ok)
-	if err != nil && isBadUUID(err) {
-		return false, nil
-	}
-	return ok, err
 }
 
 // SetCommunityAdmin — назначить или снять админа сообщества. Только владелец.

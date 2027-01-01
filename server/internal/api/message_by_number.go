@@ -94,7 +94,7 @@ func getGroupMessage(deps groupsDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		g, role, ok := groupAndRoleQuiet(deps, w, r)
+		g, ok := groupQuiet(deps, w, r)
 		if !ok {
 			return
 		}
@@ -102,23 +102,21 @@ func getGroupMessage(deps groupsDeps) http.HandlerFunc {
 			writeUnavailable(w, number, unavailableClosed, nil)
 			return
 		}
-		if role == "" {
-			id, _ := auth.FromContext(r.Context())
-			open, err := cardOpenTo(deps, r, g.Kind, g.GroupID, id.UserID)
-			if err != nil {
-				log.Printf("getGroupMessage: card audience: %v", err)
-				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-				return
-			}
-			if !open || g.Kind == "private" {
-				writeUnavailable(w, number, unavailableClosed, nil)
-				return
-			}
+		id, _ := auth.FromContext(r.Context())
+		sight, err := sightOf(r.Context(), deps.store, "group", g.GroupID, id.UserID)
+		if err != nil && !entityMissing(err) {
+			log.Printf("getGroupMessage: доступ: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+			return
 		}
-		max := readerMaxLevel(deps, r, role)
+		if err != nil || sight.Max < store.SeesShowcase {
+			writeUnavailable(w, number, unavailableClosed, nil)
+			return
+		}
 		// Одним запросом с верхней границей: так известен и сам уровень сообщения, если оно
 		// читателю не положено. Сравнение с правом — здесь, а не в SQL.
-		msgs, err := deps.store.ListGroupMessages(r.Context(), g.GroupID, 0, int64(number)+1, 1, levelByGrant, false)
+		msgs, err := deps.store.ListGroupMessages(r.Context(), g.GroupID, 0, int64(number)+1, 1,
+			store.Sight{Role: "owner", Max: store.SeesAll}, false)
 		if err != nil {
 			log.Printf("getGroupMessage: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
@@ -133,7 +131,12 @@ func getGroupMessage(deps groupsDeps) http.HandlerFunc {
 			return
 		}
 		m := msgs[0]
-		if m.Level > max {
+		if !sight.Sees(m.Level) && !sight.Inside() && g.Kind == "private" {
+			// Посторонний у личной группы видит по карточке открытое; о прочем ему не говорят и того, что оно есть.
+			writeUnavailable(w, number, unavailableClosed, nil)
+			return
+		}
+		if !sight.Sees(m.Level) {
 			level := m.Level
 			writeUnavailable(w, number, unavailableLevel, &level)
 			return
@@ -143,27 +146,18 @@ func getGroupMessage(deps groupsDeps) http.HandlerFunc {
 	}
 }
 
-// groupAndRoleQuiet — как groupAndRole, но отсутствие группы — не 404, а пустая группа: для
-// выдачи по номеру «нет группы» неотличимо от «закрыто», иначе перебором выведывалась бы личная
-// группа.
-func groupAndRoleQuiet(deps groupsDeps, w http.ResponseWriter, r *http.Request) (store.Group, string, bool) {
+// groupQuiet — группа по номеру; её отсутствие — не 404, а пустая группа: для выдачи по номеру «нет группы»
+// неотличимо от «закрыто», иначе перебором выведывалась бы личная группа.
+func groupQuiet(deps groupsDeps, w http.ResponseWriter, r *http.Request) (store.Group, bool) {
 	g, err := deps.store.GetGroup(r.Context(), r.PathValue("groupID"))
-	if err != nil {
-		if errors.Is(err, store.ErrGroupNotFound) {
-			return store.Group{}, "", true
-		}
+	if errors.Is(err, store.ErrGroupNotFound) {
+		return store.Group{}, true
+	} else if err != nil {
 		log.Printf("getGroupMessage: group: %v", err)
 		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-		return g, "", false
+		return g, false
 	}
-	id, _ := auth.FromContext(r.Context())
-	role, err := deps.store.GroupRole(r.Context(), g.GroupID, id.UserID)
-	if err != nil && !errors.Is(err, store.ErrNotMember) {
-		log.Printf("getGroupMessage: role: %v", err)
-		writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
-		return g, "", false
-	}
-	return g, role, true
+	return g, true
 }
 
 // getChannelPost — GET /channels/{channelID}/posts/{postID}.
@@ -174,24 +168,24 @@ func getChannelPost(st ChannelStore) http.HandlerFunc {
 			return
 		}
 		channelID := r.PathValue("channelID")
-		ch, err := st.GetChannel(r.Context(), channelID)
-		if errors.Is(err, store.ErrChannelNotFound) {
+		id, _ := auth.FromContext(r.Context())
+		sight, err := sightOf(r.Context(), st, "channel", channelID, id.UserID)
+		if entityMissing(err) {
 			writeUnavailable(w, number, unavailableClosed, nil)
 			return
 		} else if err != nil {
+			log.Printf("getChannelPost: доступ: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
 			return
 		}
-		id, _ := auth.FromContext(r.Context())
-		if !ch.IsPublic {
-			if sub, _ := st.IsSubscribed(r.Context(), channelID, id.UserID); !sub && ch.OwnerID != id.UserID {
-				writeUnavailable(w, number, unavailableClosed, nil)
-				return
-			}
+		// Закрыто всё; у Стены, пока она не «никому», запись могла быть открыта поимённо — это спросит ListPosts.
+		if sight.Max < store.SeesShowcase && (!sight.Wall || sight.Shut) {
+			writeUnavailable(w, number, unavailableClosed, nil)
+			return
 		}
 		// Сначала — по праву читателя (с поимённым разрешением, его проверяет ListPosts);
 		// не нашлось — с верхней границей, чтобы назвать уровень.
-		posts, err := st.ListPosts(r.Context(), channelID, number+1, 1, maxLevelInChannel(r, st, ch, id.UserID), id.UserID, false)
+		posts, err := st.ListPosts(r.Context(), channelID, number+1, 1, sight.Max, id.UserID, false)
 		if err == nil && len(posts) == 1 && posts[0].PostID == number {
 			counts, cerr := st.CommentCounts(r.Context(), channelID, []uint64{number})
 			if cerr != nil {
@@ -206,6 +200,10 @@ func getChannelPost(st ChannelStore) http.HandlerFunc {
 		if err != nil {
 			log.Printf("getChannelPost: %v", err)
 			writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+			return
+		}
+		if sight.Max < store.SeesShowcase {
+			writeUnavailable(w, number, unavailableClosed, nil)
 			return
 		}
 		all, err := st.ListPosts(r.Context(), channelID, number+1, 1, levelByGrant, id.UserID, false)
