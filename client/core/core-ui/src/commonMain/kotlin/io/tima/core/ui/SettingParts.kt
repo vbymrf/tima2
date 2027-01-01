@@ -278,6 +278,8 @@ fun ConfirmPlate(
             .padding(horizontal = TimaSpacing.about4, vertical = TimaSpacing.about2)
             .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(TimaShapes.smallRadius))
+            // Подложка — цвет поверхности, тон поверх неё: вопрос стоит и поверх ленты, и она сквозь него не видна.
+            .background(colors.surface)
             .background(accent.copy(alpha = if (danger) 0.08f else 0.16f)),
     ) {
         Spacer(Modifier.width(4.dp).fillMaxHeight().background(accent))

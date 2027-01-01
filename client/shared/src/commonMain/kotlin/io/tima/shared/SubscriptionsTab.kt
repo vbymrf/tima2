@@ -16,17 +16,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +60,7 @@ import kotlinx.coroutines.launch
 object SubscriptionTags {
     const val SECTIONS = "subs:sections"
     fun section(key: String) = "subs:section.$key"
+    fun header(key: String) = "subs:header.$key"
     const val ROW = "subs:row"
     const val MENU = "subs:menu"
     const val MENU_OPEN = "subs:menu.open"
@@ -124,12 +130,19 @@ internal fun SubscriptionsTab(
         }
         val listState = rememberLazyListState()
         val scope = rememberCoroutineScope()
-        val current by remember(headers) {
+        val onTop by remember(headers) {
             derivedStateOf {
                 val first = listState.firstVisibleItemIndex
                 headers.entries.filter { it.value <= first }.maxByOrNull { it.value }?.key ?: "channels"
             }
         }
+        // Нажатый подраздел выделен сразу и пока список к нему едет: иначе выделение пробегало бы по промежуточным.
+        var chosen by remember { mutableStateOf<String?>(null) }
+        val current = chosen ?: onTop
+        // Под последним подразделом — пустое место: его название встаёт к верху, даже если строк под ним мало или нет
+        // (заказчик 2027-01-01). Ровно столько, чтобы встать к верху, — дальше список не тянется.
+        val tail = remember { SectionTail() }
+        val last = sections.last()
         // Подразделы: нажатие ведёт к разделу, список остаётся целиком (Р32).
         Row(
             Modifier.fillMaxWidth().background(colors.surface).horizontalScroll(rememberScrollState())
@@ -137,25 +150,40 @@ internal fun SubscriptionsTab(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for ((key, title, _) in sections) {
+                // Выделенный виден целиком: на узком экране ряд длиннее окна, и «Люди» стояли обрезанными по краю.
+                val whole = remember(key) { BringIntoViewRequester() }
+                LaunchedEffect(key == current) { if (key == current) whole.bringIntoView() }
                 Tab(
                     label = title, current = key == current,
-                    onClick = { scope.launch { listState.animateScrollToItem(headers[key] ?: 0) } },
-                    modifier = Modifier.testTag(SubscriptionTags.section(key)),
+                    onClick = {
+                        chosen = key
+                        scope.launch {
+                            try {
+                                listState.animateScrollToItem(headers[key] ?: 0)
+                            } finally {
+                                // Доехали или повели пальцем — дальше выделяет сам список. Нажали другой — он уже выбран.
+                                if (chosen == key) chosen = null
+                            }
+                        }
+                    },
+                    modifier = Modifier.bringIntoViewRequester(whole).testTag(SubscriptionTags.section(key)),
                 )
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().onSizeChanged { tail.viewport = it.height }, state = listState) {
             for ((key, title, rows) in sections) {
+                val measured: (String) -> Modifier = { row -> if (key == last.first) Modifier.onSizeChanged { tail.heights[row] = it.height } else Modifier }
                 item(key = "h:$key") {
                     Caption(
                         title.uppercase() + " · " + rows.size, fontSize = TimaType.sz6, weight = FontWeight.ExtraBold, color = colors.text3,
-                        modifier = Modifier.padding(start = TimaSpacing.about4, top = TimaSpacing.about4, bottom = TimaSpacing.about2),
+                        modifier = measured("h:$key").testTag(SubscriptionTags.header(key))
+                            .padding(start = TimaSpacing.about4, top = TimaSpacing.about4, bottom = TimaSpacing.about2),
                     )
                 }
                 items(rows.size, key = { i -> "r:${rows[i].key}" }) { i ->
                     val r = rows[i]
                     ListLine(
-                        modifier = Modifier.combinedClickable(onClick = { onOpen(r) }, onLongClick = { menu = r }).testTag(SubscriptionTags.ROW),
+                        modifier = measured("r:${r.key}").combinedClickable(onClick = { onOpen(r) }, onLongClick = { menu = r }).testTag(SubscriptionTags.ROW),
                         left = { Avatar(letters = r.title.take(2).uppercase(), modifier = Modifier.clickable { onAvatar(r) }) },
                         middle = {
                             Column {
@@ -172,6 +200,10 @@ internal fun SubscriptionsTab(
                     )
                 }
             }
+            item(key = "tail") {
+                val room = tail.room(listOf("h:${last.first}") + last.third.map { "r:${it.key}" })
+                Spacer(Modifier.height(with(LocalDensity.current) { room.toDp() }))
+            }
         }
     }
     menu?.let { r ->
@@ -185,6 +217,17 @@ internal fun SubscriptionsTab(
             onRemoveFriend = if (r.kind == "friend") ({ menu = null; onRemoveFriend(r) }) else null,
         )
     }
+}
+
+/**
+ * Место под последним подразделом. Высоты его названия и строк — с экрана, а не числом: шрифт у человека свой. Строка, до
+ * которой ещё не дошли, не измерена — но и место под списком тогда ещё не видно.
+ */
+private class SectionTail {
+    var viewport by mutableStateOf(0)
+    val heights = mutableStateMapOf<String, Int>()
+
+    fun room(rows: List<String>): Int = (viewport - rows.sumOf { heights[it] ?: 0 }).coerceAtLeast(0)
 }
 
 @Composable
