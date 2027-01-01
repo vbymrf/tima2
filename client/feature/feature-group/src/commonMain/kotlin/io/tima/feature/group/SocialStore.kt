@@ -114,6 +114,17 @@ class SocialStore(
     }
 
     /**
+     * Что о моей просьбе говорит сервер ([waits]; `null` — не узнали, остаётся как было). [before] — как стояло, когда
+     * спросили: попросились, пока ответ шёл, — он об этой просьбе ещё не знал.
+     */
+    fun requestKnown(groupId: String, waits: Boolean?, before: Boolean) {
+        when {
+            waits == true -> _state.update { it.copy(asked = it.asked + groupId) }
+            waits == false && before -> _state.update { it.copy(asked = it.asked - groupId) }
+        }
+    }
+
+    /**
      * Попроситься в чужую группу.
      *
      * Состояние просьбы держится по идентификатору группы: человек может попроситься в

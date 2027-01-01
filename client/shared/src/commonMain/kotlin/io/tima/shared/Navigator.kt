@@ -262,6 +262,7 @@ internal fun Where.sameAs(other: Where): Boolean = when (this) {
     is Where.Comments -> other is Where.Comments && other.channelId == channelId && other.postId == postId
     // Лента того же канала — то же звено, к какой бы записи её ни открыли («Найти», 2026-11-23), как у переписки.
     is Where.ChannelFeed -> other is Where.ChannelFeed && other.channelId == channelId
+    is Where.PersonWall -> other is Where.PersonWall && other.userId == userId
     // Настройки — одно звено, что бы в них ни было открыто: пункт заменяет список и обратно, как до цепочек.
     is Where.Settings -> other is Where.Settings
     else -> this == other
@@ -275,6 +276,7 @@ internal val Where.jump: Long?
     get() = when (this) {
         is Where.Chat -> jumpTo
         is Where.ChannelFeed -> jumpTo
+        is Where.PersonWall -> jumpTo
         is Where.Showcase -> jumpTo
         else -> null
     }
@@ -402,7 +404,7 @@ internal sealed interface Where {
     data object WallFollowers : Where
 
     /** «Вся Стена» человека (ПЛАН-(ОЛ) §8) — подокно стилем ленты канала. */
-    data class PersonWall(val userId: String, val title: String) : Where
+    data class PersonWall(val userId: String, val title: String, val jumpTo: Long? = null) : Where
 
     /**
      * Страница сообщества: состав, описание, подписка (ПЛАН-(СО)-СООБЩЕСТВ С6).

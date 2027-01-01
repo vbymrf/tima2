@@ -179,6 +179,9 @@ fun WallScreen(
     onOlder: (() -> Unit)? = null,
     olderLoading: Boolean = false,
     selection: WallSelection? = null,
+    /** Перейти к записи — из указателя или с полосы закреплённой; дошли — [onJumped]. */
+    jumpTo: Long? = null,
+    onJumped: () -> Unit = {},
 ) = ProvidePlace(TextPlace.LISTS) {
     val colors = Tima.colors
     val w = Tima.words.wall
@@ -227,10 +230,21 @@ fun WallScreen(
         // число на «Друзьях» уже погасло, а показать нечего (2027-01-01). Листал старое — место не трогаем.
         val newest = entries.maxOf { it.postId }
         var last by remember { mutableLongStateOf(newest) }
+        var marked by remember { mutableLongStateOf(0L) }
         LaunchedEffect(newest) {
             val added = entries.count { it.postId > last }
-            if (added > 0 && listState.firstVisibleItemIndex <= added) listState.scrollToItem(0)
+            // Пришли к записи и стоим на ней — новое снизу с неё не уводит.
+            val held = marked != 0L && listState.firstVisibleItemIndex > 0
+            if (added > 0 && !held && listState.firstVisibleItemIndex <= added) listState.scrollToItem(0)
             last = newest
+        }
+        LaunchedEffect(jumpTo, entries) {
+            val to = jumpTo ?: return@LaunchedEffect
+            val at = entries.sortedByDescending { it.postId }.indexOfFirst { it.postId == to }
+            if (at < 0) return@LaunchedEffect
+            marked = to
+            listState.scrollToItem(at)
+            onJumped()
         }
         if (onOlder != null) {
             val more by rememberUpdatedState(onOlder)
@@ -252,7 +266,7 @@ fun WallScreen(
                         onRemove = onRemove, onMenu = onMenu, onEmotions = onEmotions, onComments = onComments,
                         onOpenOriginal = onOpenOriginal, onOpenGroup = onOpenGroup, onAsk = onAsk,
                         asked = e.eventGroupId in asked, onOwner = onOwner, onGroupPage = onGroupPage,
-                        selection = selection?.takeIf { it.canChoose(e) },
+                        selection = selection?.takeIf { it.canChoose(e) }, marked = e.postId == marked,
                     )
                 }
                 if (olderLoading) item(key = WallTags.OLDER) {
@@ -294,6 +308,7 @@ private fun WallRecord(
     onOwner: (String) -> Unit,
     onGroupPage: ((PageEntry) -> Unit)?,
     selection: WallSelection?,
+    marked: Boolean,
 ) {
     val colors = Tima.colors
     val w = Tima.words.wall
@@ -305,6 +320,8 @@ private fun WallRecord(
                 onClick = { if (selection != null) selection.toggle(entry) else if (entry.carriedBy.isNotEmpty()) onOpenOriginal(entry) },
                 onLongClick = { if (selection != null) selection.toggle(entry) else onMenu?.invoke(entry) },
             )
+            // Сюда перешли — видно, на какой записи стоим.
+            .then(if (marked) Modifier.background(colors.activity.copy(alpha = 0.16f)) else Modifier)
             .testTag(WallTags.RECORD),
     ) {
         RecordTimeLine(entry.atMs, isNew = false, mark = selection?.let { entry.postId in it.chosen }) { selection?.toggle?.invoke(entry) }
@@ -439,13 +456,23 @@ private fun SheetHead(title: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun SheetItem(title: String, about: String? = null, tag: String, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+private fun SheetItem(
+    title: String,
+    about: String? = null,
+    tag: String,
+    trailing: (@Composable () -> Unit)? = null,
+    /** Строка под пунктом — красным: `опасно` палитры. */
+    alarm: Boolean = false,
+    onClick: () -> Unit,
+) {
     ListLine(
         modifier = Modifier.clickable(onClick = onClick).testTag(tag),
         middle = {
             Column {
                 Name(title)
-                about?.let { Tertiary(it) }
+                about?.let {
+                    if (alarm) Caption(it, fontSize = TimaType.sz6, weight = FontWeight.Bold, color = Tima.colors.alarm) else Tertiary(it)
+                }
             }
         },
         right = trailing ?: { Caption("›", fontSize = TimaType.sz4, color = Tima.colors.text3) },
@@ -519,10 +546,12 @@ fun WallRecordMenu(
     /** «Закрыть обсуждение» или «Открыть» — когда обсуждение Стены включено. */
     onComments: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
-    /** «В указатели» — у сохранённого: указатель ведёт к оригиналу. */
+    /** «В указатели»: у сохранённого указатель ведёт к оригиналу, у написанного — на Стену, где запись лежит. */
     onPick: (() -> Unit)? = null,
     /** «Сохранить на Стену» — у чужой записи. */
     onSave: (() -> Unit)? = null,
+    /** Красная строка под «Сохранить на Стену» — запись уйдёт копией (§4); `null` — ссылкой, строки нет. */
+    saveWarning: String? = null,
     onChoose: (() -> Unit)? = null,
 ) = WallSheetFrame(onClose, WallTags.MENU) {
     val chat = Tima.words.chat
@@ -538,7 +567,7 @@ fun WallRecordMenu(
         onShare?.let { SheetItem(chat.menuShare, null, WallTags.MENU_SHARE, onClick = it) }
         onCopy?.let { SheetItem(chat.menuCopy, null, WallTags.MENU_COPY, onClick = it) }
         onPick?.let { SheetItem(chat.menuPick, null, WallTags.MENU_PICK, onClick = it) }
-        onSave?.let { SheetItem(w.saveToWall, null, WallTags.MENU_SAVE, onClick = it) }
+        onSave?.let { SheetItem(w.saveToWall, saveWarning, WallTags.MENU_SAVE, alarm = true, onClick = it) }
     }
     onRemove?.let { SheetItem(w.removeFromWall, null, WallTags.MENU_REMOVE, onClick = it) }
     onChoose?.let { SheetItem(Tima.words.socium.chooseMany, null, WallTags.MENU_CHOOSE, onClick = it) }

@@ -55,6 +55,16 @@ internal class WallPane {
     /** Чем кончилось действие: «Сохранено на Стену», «Текст скопирован». */
     var said by mutableStateOf<String?>(null)
 
+    /** К какой записи перейти — из указателя или с полосы закреплённой; дошли — `null`. */
+    var jump by mutableStateOf<Long?>(null)
+        private set
+
+    /** Перейти к записи: поиск закрывается — в найденном её может не быть. */
+    fun jumpTo(postId: Long?) {
+        if (query != null) searching(false)
+        jump = postId
+    }
+
     val open: Boolean get() = rate != null || confirm.isNotEmpty() || menu != null || chosen.isNotEmpty() || query != null
 
     fun searching(on: Boolean) {
@@ -129,7 +139,18 @@ internal fun AppCore.WallFeed(
     }
     BackCloses(pane.open, pane::back)
     InnerPopup(PopupCode.SEARCH, pane.query != null)
-    val acts = rememberWallActs(pane, wallDesk, sociumDesk, page)
+    // Записи среди показанных нет — подгружаем старое, пока не дойдём; не дождались — её уже убрали.
+    val gone = w.book.pointerUnavailable
+    LaunchedEffect(pane.jump, entries) {
+        val to = pane.jump ?: return@LaunchedEffect
+        if (entries.any { it.postId == to }) return@LaunchedEffect
+        if (entries.isNotEmpty() && entries.minOf { it.postId } > to) onOlder()
+        delay(JUMP_WAIT_MS)
+        Journal.note(LogCode.NAV, "запись ленты не нашлась", "лента" to place.name)
+        pane.jumpTo(null)
+        pane.said = gone
+    }
+    val acts = rememberWallActs(pane, wallDesk, sociumDesk, page, channelOf)
     Column(Modifier.fillMaxSize()) {
         pane.query?.let { q ->
             WallSearchField(
@@ -168,6 +189,9 @@ internal fun AppCore.WallFeed(
                 onOwner = { uid -> where = Where.Person(uid) },
                 onOlder = onOlder.takeIf { pane.found == null },
                 olderLoading = older && pane.found == null,
+                onPinned = pane::jumpTo,
+                jumpTo = pane.jump,
+                onJumped = { pane.jumpTo(null) },
                 selection = shown.filter { it.postId in pane.chosen }.takeIf { it.isNotEmpty() }?.let { picked ->
                     WallSelection(
                         chosen = pane.chosen,
@@ -217,13 +241,19 @@ private class WallActs(
     val remove: (List<PageEntry>) -> Unit,
     val copy: (List<PageEntry>) -> Unit,
     val share: (PageEntry) -> Unit,
-    /** «В указатели» — оригиналы сохранённых: у своей записи другого места, куда вести, нет. */
+    /** «В указатели»: у сохранённой — оригинал, у написанной — сама запись на Стене её автора ([pointerPlace]). */
     val pick: (List<PageEntry>) -> Unit,
     val save: (List<PageEntry>) -> Unit,
 )
 
 @Composable
-private fun AppCore.rememberWallActs(pane: WallPane, wallDesk: WallDesk, sociumDesk: SociumDesk, page: PageStore?): WallActs {
+private fun AppCore.rememberWallActs(
+    pane: WallPane,
+    wallDesk: WallDesk,
+    sociumDesk: SociumDesk,
+    page: PageStore?,
+    channelOf: (PageEntry) -> String,
+): WallActs {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val shareOut = remember { io.tima.core.contacts.platformInvite() }
     val chat = Tima.words.chat
@@ -250,15 +280,9 @@ private fun AppCore.rememberWallActs(pane: WallPane, wallDesk: WallDesk, sociumD
         share = { e -> if (!shareOut.share(e.text.orEmpty())) copy(listOf(e)) },
         pick = { list ->
             scope.launch {
-                val results = list.filter { it.refKind.isNotEmpty() }.map { e ->
-                    val (level, place) = if (e.refKind == "channel") {
-                        "channel:${e.refContainerId}" to "channel:${e.refContainerId}"
-                    } else {
-                        val community = sociumDesk.socialState.mine.firstOrNull { it.groupId == e.refContainerId }?.communityId
-                        MessagePicks.levelOf(e.refContainerId, group = true, community = community) to e.refContainerId
-                    }
-                    runCatching { environment.picks.add(level, place, e.refMessageId) }.getOrNull()
-                }
+                val results = list.mapNotNull { e ->
+                    pointerPlace(e, channelOf(e)) { group -> sociumDesk.socialState.mine.firstOrNull { it.groupId == group }?.communityId }
+                }.map { p -> runCatching { environment.picks.add(p.level, p.place, p.number) }.getOrNull() }
                 val added = results.count { it == PickResult.Added }
                 pane.said = when {
                     added > 1 -> chat.pickedMany(added)
@@ -268,8 +292,24 @@ private fun AppCore.rememberWallActs(pane: WallPane, wallDesk: WallDesk, sociumD
                 }
             }
         },
-        save = { list -> scope.launch { wallDesk.wallKit.saveOriginals(list)?.let { pane.said = it } } },
+        save = { list -> scope.launch { wallDesk.wallKit.saveEntries(list)?.let { pane.said = it } } },
     )
+}
+
+/** Куда ведёт указатель на запись ленты: подборка, место в ней и номер. */
+internal data class PointerPlace(val level: String, val place: String, val number: Long)
+
+/**
+ * Указатель на запись ленты: у сохранённой — на оригинал в группе или канале, у написанной — на неё саму, на Стене
+ * автора ([channelId] — канал Стены). У события указателя нет: это карточка, а не запись.
+ */
+internal fun pointerPlace(e: PageEntry, channelId: String, communityOf: (String) -> String?): PointerPlace? = when {
+    e.isEvent -> null
+    e.refKind == "channel" -> (CHANNEL_LEVEL + e.refContainerId).let { PointerPlace(it, it, e.refMessageId) }
+    e.refKind.isNotEmpty() ->
+        PointerPlace(MessagePicks.levelOf(e.refContainerId, group = true, community = communityOf(e.refContainerId)), e.refContainerId, e.refMessageId)
+    channelId.isBlank() || e.authorId.isBlank() -> null
+    else -> PointerPlace(WALL_LEVEL + e.authorId, CHANNEL_LEVEL + channelId, e.postId)
 }
 
 /** Меню записи: что в нём есть — по ленте и по виду записи (§3.4, §7). */
@@ -284,7 +324,7 @@ private fun WallEntryMenu(
     commentsOn: Boolean,
 ) {
     val own = page != null && e.isOwn
-    val saved = e.refKind.isNotEmpty()
+    val copied = e.isOwn && remember(e) { wallCopyOf(e) } != null
     val hasText = !e.text.isNullOrBlank()
     // Что редактор не выразит, то он не покажет: правка такой записи стёрла бы лишнее молча — пункта нет.
     val doc: ComposedDoc? = remember(e) {
@@ -302,8 +342,9 @@ private fun WallEntryMenu(
         onComments = if (own && commentsOn) then { page?.commentsOnPost(e.postId, closed = !e.commentsClosed) } else null,
         onShare = if (hasText) then { acts.share(e) } else null,
         onCopy = if (hasText) then { acts.copy(listOf(e)) } else null,
-        onPick = if (saved) then { acts.pick(listOf(e)) } else null,
-        onSave = if (saved && place != WallPlace.Mine) then { acts.save(listOf(e)) } else null,
+        onPick = if (e.isEvent) null else then { acts.pick(listOf(e)) },
+        onSave = if (place != WallPlace.Mine && (copied || e.refKind.isNotEmpty())) then { acts.save(listOf(e)) } else null,
+        saveWarning = if (copied) Tima.words.wall.saveCopyAbout else null,
         onRemove = if (page != null) then { acts.remove(listOf(e)) } else null,
         onChoose = if (e.isEvent) null else then { pane.chosen = setOf(e.postId) },
     )
@@ -312,17 +353,20 @@ private fun WallEntryMenu(
 /** Полоса под лентой, пока идёт выбор: те же действия, что в меню, — над всеми выбранными. */
 @Composable
 private fun WallChosenBar(picked: List<PageEntry>, pane: WallPane, place: WallPlace, acts: WallActs) {
-    val saved = picked.filter { it.refKind.isNotEmpty() }
+    val records = picked.filter { !it.isEvent }
     fun then(act: () -> Unit): () -> Unit = { act(); pane.chosen = emptySet() }
     SelectionBar(
         count = picked.size,
-        onPick = if (saved.isNotEmpty()) then { acts.pick(saved) } else null,
+        onPick = if (records.isNotEmpty()) then { acts.pick(records) } else null,
         onCopy = if (picked.any { !it.text.isNullOrBlank() }) then { acts.copy(picked) } else null,
         onForward = null,
-        onToWall = if (saved.isNotEmpty() && place != WallPlace.Mine) then { acts.save(saved) } else null,
+        onToWall = if (records.isNotEmpty() && place != WallPlace.Mine) then { acts.save(records) } else null,
         // Выбор снимается, когда убрали: «Отмена» в вопросе оставляет его как был.
         onDelete = if (place == WallPlace.Mine) ({ acts.remove(picked) }) else null,
         deleteLabel = Tima.words.wall.removeFromWall,
         onClose = { pane.chosen = emptySet() },
     )
 }
+
+/** Сколько ждать записи, к которой переходим: дольше — её на Стене уже нет. */
+private const val JUMP_WAIT_MS = 10_000L

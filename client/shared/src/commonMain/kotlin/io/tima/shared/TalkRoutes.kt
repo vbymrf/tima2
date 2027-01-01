@@ -16,11 +16,8 @@ import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
 import io.tima.core.ui.Tima
 import io.tima.core.ui.words
-import io.tima.domain.chat.PersonLook
-import io.tima.domain.chat.line
 import io.tima.feature.chat.CommentsScreen
 import io.tima.feature.chat.CommentsStore
-import io.tima.feature.chat.PERSON_FIRST_LINE
 import io.tima.feature.shell.notice
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -34,7 +31,8 @@ import kotlinx.coroutines.launch
 
 /** Подокно `Where.Thread` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.ThreadRoute(current: Where.Thread) {
+internal fun AppCore.ThreadRoute(current: Where.Thread, bookDesk: BookDesk) {
+    val nameless = Tima.words.chat.nameless
     // «Написать» и «Обращения» (§1.9, СЦ15) — вид переписки и та же панель, что в ней (СЦ26, §1.13, 5).
     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Group
     val asEntity = current.userId.isNotEmpty()
@@ -51,6 +49,7 @@ internal fun AppCore.ThreadRoute(current: Where.Thread) {
             if (asEntity) network.threads.readAs(kind, current.id, current.userId, last) else network.threads.read(got!!.kind, got.entityId, last)
         }
     }
+    LaunchedEffect(current.userId) { if (asEntity) people.want(listOf(current.userId)) }
     val w = Tima.words.socium
     val offlineWord = Tima.words.trouble.offline
     val stepWord: (io.tima.domain.chat.ThreadStep?) -> String? = { st ->
@@ -87,7 +86,7 @@ internal fun AppCore.ThreadRoute(current: Where.Thread) {
             entityLine(chatId, m.messageId, d?.text?.takeIf { it.isNotBlank() } ?: m.preview, d?.rich, m.fromEntity == asEntity, m.atMs, m.authorId)
         }
     }
-    val personName = peopleCards[current.userId]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: current.userId.take(8)
+    val personName = bookDesk.feedNameOf(current.userId)?.takeIf { it.isNotBlank() } ?: nameless
     Box(Modifier.fillMaxSize()) {
         EntityChat(
             title = if (asEntity) personName else current.title,
@@ -125,7 +124,8 @@ internal fun AppCore.ThreadRoute(current: Where.Thread) {
 
 /** Подокно `Where.Appeals` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.AppealsRoute(current: Where.Appeals) {
+internal fun AppCore.AppealsRoute(current: Where.Appeals, bookDesk: BookDesk) {
+    val nameless = Tima.words.chat.nameless
     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Group
     var appeals by remember(current) { mutableStateOf<io.tima.domain.chat.Appeals?>(null) }
     var tick by remember(current) { mutableStateOf(0) }
@@ -136,7 +136,7 @@ internal fun AppCore.AppealsRoute(current: Where.Appeals) {
     io.tima.feature.group.AppealsScreen(
         title = current.title,
         appeals = appeals,
-        nameOf = { id -> peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8) },
+        nameOf = { id -> bookDesk.feedNameOf(id)?.takeIf { it.isNotBlank() } ?: nameless },
         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
         onAccept = { on -> scope.launch { network.threads.setAccepts(kind, current.id, on); tick++ } },
         onOpen = { row -> where = Where.Thread(current.kind, current.id, current.title, row.userId) },
@@ -147,6 +147,7 @@ internal fun AppCore.AppealsRoute(current: Where.Appeals) {
 /** Подокно `Where.EntityReplies` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
 internal fun AppCore.EntityRepliesRoute(current: Where.EntityReplies, bookDesk: BookDesk, sociumDesk: SociumDesk) {
+    val nameless = Tima.words.chat.nameless
     val wordsNow = Tima.words
     // Ответы на мои комментарии в одной сущности (2026-12-09): тот же запрос, что у «Ответов», — свои строки.
     var list by remember(current) { mutableStateOf<List<io.tima.domain.chat.CommentReplyRow>?>(null) }
@@ -155,6 +156,7 @@ internal fun AppCore.EntityRepliesRoute(current: Where.EntityReplies, bookDesk: 
             ?.filter { it.kind == current.kind && it.entityId == current.id }
             ?.sortedByDescending { it.atMs }
             ?: emptyList()
+        people.want(list.orEmpty().map { it.authorId }.filter { it.isNotBlank() }.distinct())
         // Текст закрытой группы сервер не отдаёт — строки дополняются по мере открытия, верхние первыми.
         for (r in list.orEmpty().filter { it.inChat && it.text.isBlank() }.take(ANSWER_TEXTS)) {
             val text = assembled.groupAnswers.textOf(r)?.let { insideText(it, wordsNow) } ?: continue
@@ -164,7 +166,7 @@ internal fun AppCore.EntityRepliesRoute(current: Where.EntityReplies, bookDesk: 
     io.tima.feature.group.EntityRepliesScreen(
         title = current.title,
         replies = list,
-        name = { uid -> bookDesk.bookState.all.firstOrNull { it.userId == uid }?.name ?: uid.take(8) },
+        name = { uid -> bookDesk.feedNameOf(uid)?.takeIf { it.isNotBlank() } ?: nameless },
         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
         // Как по указателю: к комментарию — вложение раскрывается, комментарий подсвечивается.
         onOpen = open@{ r ->
@@ -192,6 +194,7 @@ internal fun AppCore.EntityRepliesRoute(current: Where.EntityReplies, bookDesk: 
 /** Подокно `Where.Comments` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
 internal fun AppCore.CommentsRoute(current: Where.Comments, bookDesk: BookDesk, sociumDesk: SociumDesk) {
+    val nameless = Tima.words.chat.nameless
     // Окно комментариев (ПЛАН-(КВ)): у канала — комментарии записи; у группы и сообщества — комментарии к
     // сообщению «Описания». Комментарий «Описания» группы — ответ ветки уровня 0, подписанный устройством:
     // уходит сообщением группы, а не ручкой комментариев (решение 9).
@@ -247,6 +250,8 @@ internal fun AppCore.CommentsRoute(current: Where.Comments, bookDesk: BookDesk, 
         )
     }
     val commentsState by comments.state.collectAsState()
+    val commentAuthors = (commentsState.entries + commentsState.replies.values.flatten()).map { it.authorId }.filter { it.isNotBlank() }.distinct()
+    LaunchedEffect(commentAuthors) { if (commentAuthors.isNotEmpty()) people.want(commentAuthors) }
     LaunchedEffect(current) { comments.refresh() }
     LaunchedEffect(current, top) { if (top?.closed == true) comments.knownClosed() }
     var topReactions by remember(current) { mutableStateOf(top?.reactions ?: io.tima.domain.chat.Reactions()) }
@@ -332,10 +337,9 @@ internal fun AppCore.CommentsRoute(current: Where.Comments, bookDesk: BookDesk, 
         // Имя берётся из книги: экран её не читает сам, иначе у каждого
         // экрана завёлся бы свой способ звать человека.
         nameOf = { userId ->
-            bookDesk.bookState.all.firstOrNull { it.userId == userId }?.name
-                // Имени нет — показываем короткий номер, а не пустоту:
-                // строка без подписи читается как поломка списка.
-                ?: userId.take(8)
+            // Имени нет — «Без имени», а не пустота: строка без подписи читается как поломка списка. До 2027-01-01
+            // здесь стоял обрывок номера — и у тех, кто себя назвал, но в книге не записан.
+            bookDesk.feedNameOf(userId)?.takeIf { it.isNotBlank() } ?: nameless
         },
         onBack = { where = Where.Nothing },
         onDraft = comments::draft,

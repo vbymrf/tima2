@@ -689,7 +689,7 @@ internal fun AppCore.ActivityWindowRoute(
                 },
                 replies = replies,
                 seenMs = seenMs,
-                replyTitle = { r -> if (r.entityId in myWalls) yourWall else names[r.entityId] ?: r.entityId.take(8) },
+                replyTitle = { r -> if (r.entityId in myWalls) yourWall else names[r.entityId].orEmpty() },
                 replyAuthor = { r -> bookDesk.bookState.all.firstOrNull { it.userId == r.authorId }?.name.orEmpty() },
                 // Аватар — страница сущности, как в «Социуме» (заказчик 2026-12-09).
                 onPage = { k, id, t -> if (id in myWalls) navDesk.goToWindow(Window.Page, Via.Switcher) else where = Where.Showcase(k, id, t) },

@@ -122,6 +122,20 @@ class SocialStoreTest {
         assertTrue("g-2" in store.state.value.asked)
     }
 
+    /** После перезапуска просьба живёт на сервере, а страница показывала «Вступить». */
+    @Test
+    fun просьба_после_перезапуска_узнаётся_у_сервера() = runTest {
+        val store = SocialStore(FakeGroups(), this)
+        store.requestKnown("g-2", waits = true, before = false)
+        assertEquals(setOf("g-2"), store.state.value.asked)
+        store.requestKnown("g-2", waits = null, before = true)
+        assertEquals(setOf("g-2"), store.state.value.asked, "без сети о просьбе не забываем")
+        store.requestKnown("g-2", waits = false, before = false)
+        assertEquals(setOf("g-2"), store.state.value.asked, "попросился, пока ответ шёл, — ответ устарел")
+        store.requestKnown("g-2", waits = false, before = true)
+        assertEquals(emptySet(), store.state.value.asked, "ответили — попроситься можно снова")
+    }
+
     @Test
     fun отказ_по_просьбе_называется_словами() = runTest {
         val store = SocialStore(FakeGroups(askAnswer = { AskStep.Refused("group_not_found") }), this)

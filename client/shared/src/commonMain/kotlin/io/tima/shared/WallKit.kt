@@ -12,6 +12,8 @@ import io.tima.core.diag.LogCode
 import io.tima.core.words.CurrentWords
 import io.tima.core.words.Words
 import io.tima.domain.chat.ChatLine
+import io.tima.domain.chat.OpenBody
+import io.tima.domain.chat.PageEntry
 import io.tima.domain.chat.PageStep
 import io.tima.feature.chat.FriendsFeedStore
 import io.tima.feature.chat.PageStore
@@ -33,7 +35,7 @@ internal class WallKit(
         carry(lines.map { Triple(kind, container, it.serverId) })
 
     /** Сохранённое другом — к себе: кладётся оригинал, а не его ссылка (§7). */
-    suspend fun saveOriginals(entries: List<io.tima.domain.chat.PageEntry>): String? =
+    private suspend fun saveOriginals(entries: List<PageEntry>): String? =
         carry(entries.filter { it.refKind.isNotEmpty() }.map { Triple(it.refKind, it.refContainerId, it.refMessageId) })
 
     private suspend fun carry(what: List<Triple<String, String, Long>>): String? {
@@ -62,20 +64,51 @@ internal class WallKit(
 
     /** «Сохранить на Стену» копией (личная группа, своё личное): своя запись Стены без ссылки на источник. */
     suspend fun saveCopies(lines: List<ChatLine>): String? {
+        return publishCopies(lines.mapNotNull { l -> l.text?.takeIf { it.isNotBlank() }?.let { OpenBody(it, listOf(it), "") } })
+    }
+
+    /**
+     * Записи «Друзей» и чужой Стены — к себе (§7): сохранённое человеком — ссылкой на оригинал, написанное им самим —
+     * копией (заказчик 2027-01-01, «1б»). Ссылкой своё нельзя: «Показывать» автора у ссылки не сверяется.
+     */
+    suspend fun saveEntries(entries: List<PageEntry>): String? {
+        val said = listOfNotNull(
+            entries.filter { it.refKind.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { saveOriginals(it) },
+            // В том порядке, как написаны: на Стене порядок — по добавлению.
+            entries.sortedBy { it.atMs }.mapNotNull(::wallCopyOf).takeIf { it.isNotEmpty() }?.let { publishCopies(it) },
+        )
+        return said.firstOrNull { it == words().wall.savedToWall } ?: said.firstOrNull()
+    }
+
+    private suspend fun publishCopies(bodies: List<OpenBody>): String? {
         val w = words()
         val channel = (network.pages.page(io.tima.domain.chat.ReadPage.PAGE_MINE) as? PageStep.Page)?.channelId?.takeIf { it.isNotBlank() }
         var saved = 0
+        var refused: String? = null
         if (channel != null) {
-            for (l in lines) {
-                val text = l.text?.takeIf { it.isNotBlank() } ?: continue
-                val r = network.pagePosts.publish(channel, io.tima.domain.chat.OpenBody(text, listOf(text), ""), 1)
-                if (r is io.tima.domain.chat.PublishStep.Published) saved++
+            for (body in bodies) {
+                when (val r = network.pagePosts.publish(channel, body, 1)) {
+                    is io.tima.domain.chat.PublishStep.Published -> saved++
+                    is io.tima.domain.chat.PublishStep.Refused -> refused = r.reason
+                    else -> Unit
+                }
             }
         }
-        Journal.note(LogCode.NAV, "сохранить на Стену копией", "сохранено" to saved)
+        Journal.note(LogCode.NAV, "сохранить на Стену копией", "сохранено" to saved, "из" to bodies.size, "отказ" to refused)
         if (saved > 0) page.refresh()
-        return if (saved > 0) w.wall.savedToWall else w.trouble.offline
+        return if (saved > 0) w.wall.savedToWall else refused?.let { w.trouble.refused(it) } ?: w.trouble.offline
     }
+}
+
+/**
+ * Тело копии записи, которую человек написал сам: узлы и разметка — как у него, с оформлением и вложениями; `null` —
+ * это не своя запись (ссылка, событие) или в ней пусто.
+ */
+internal fun wallCopyOf(e: PageEntry): OpenBody? {
+    if (!e.isOwn) return null
+    val text = e.text.orEmpty()
+    io.tima.core.network.openBodyOfEntry(e.raw)?.let { (nodes, markup) -> return OpenBody(text, nodes, markup) }
+    return text.takeIf { it.isNotBlank() }?.let { OpenBody(it, listOf(it), "") }
 }
 
 /**

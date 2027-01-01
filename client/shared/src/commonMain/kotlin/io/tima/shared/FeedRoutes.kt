@@ -577,6 +577,13 @@ internal fun AppCore.ShowcaseRoute(
             val shareOfflineText = Tima.words.socium.shareOffline
             // «Рассказать на Стене» (ПЛАН-(ОЛ) ОЛ15) — под кнопкой «Вступить»; у секретной группы событий нет.
             val asked = kind == "group" && id in sociumDesk.socialState.asked
+            // Просьба живёт на сервере: после перезапуска приложение о ней не помнило и снова предлагало «Вступить».
+            LaunchedEffect(kind, id, inside) {
+                if (kind == "group" && !inside) {
+                    val before = id in sociumDesk.socialState.asked
+                    sociumDesk.social.requestKnown(id, network.groups.myRequestWaits(id), before)
+                }
+            }
             val tellable = kind == "group" && !inside && !sociumDesk.typeOf(kind, id).secret
             var tell by remember(kind, id) { mutableStateOf(true) }
             // Переписка с сущностью (СЦ16): заблокирована мной — пузырь говорит об этом.

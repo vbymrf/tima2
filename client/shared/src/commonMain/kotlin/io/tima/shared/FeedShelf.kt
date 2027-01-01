@@ -44,6 +44,21 @@ internal class FeedShelf(private val cache: SqlSocialCache) {
         found
     }
 
+    /** Запись Стены [owner] по номеру — строкой для «Указателей»; `null` — на устройстве её нет. */
+    suspend fun found(owner: String, chatId: String, number: Long): io.tima.domain.chat.FoundMessage.Found? {
+        for (key in listOf(wall(owner), FRIENDS)) {
+            val raw = cache.postsBefore(PREFIX + key, number + 1, 1).firstOrNull { it.first == number }?.third ?: continue
+            val e = withContext(Dispatchers.Default) { storedPageEntries(listOf(raw)) }.firstOrNull() ?: continue
+            return io.tima.domain.chat.FoundMessage.Found(
+                io.tima.domain.chat.ChatLine(
+                    dedupKey = "remote:$chatId:$number", chatId = chatId, display = io.tima.domain.chat.MessageDisplay.RECEIVED,
+                    text = e.text, rich = e.rich, outgoing = false, atMs = e.atMs, localId = 0, serverId = number, senderId = e.authorId,
+                ),
+            )
+        }
+        return null
+    }
+
     /** Чужая Стена и «Друзья»: пришедшее — к прежнему. */
     suspend fun keep(key: String, entries: List<PageEntry>) = cache.keepFeed(PREFIX + key, rows(entries))
 

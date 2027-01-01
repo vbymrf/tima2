@@ -25,6 +25,8 @@ class WallOlderTest {
     private var entries by mutableStateOf((100L..140L).map(::entry))
     private var loading by mutableStateOf(false)
     private var selection by mutableStateOf<WallSelection?>(null)
+    private var jump by mutableStateOf<Long?>(null)
+    private var jumped = 0
     private var asked = 0
     /** Запрос идёт — второй не нужен: так ведёт себя хранилище. */
     private var busy = false
@@ -40,6 +42,7 @@ class WallOlderTest {
                         WallScreen(
                             entries, loaded = true, onOpenOriginal = { onOpen(it.postId) },
                             onOlder = { if (!busy) { busy = true; asked++ } }, olderLoading = loading, selection = selection,
+                            jumpTo = jump, onJumped = { jump = null; jumped++ },
                         )
                     }
                 }
@@ -97,6 +100,32 @@ class WallOlderTest {
         withFeed { scene ->
             scene.settle()
             assertEquals(1, asked, "на экране вся лента, прокрутить её нельзя — старое иначе не увидеть")
+        }
+    }
+
+    /** Переход из указателя и с полосы закреплённой: запись у нижнего края, и новое снизу с неё не уводит. */
+    @Test
+    fun переход_ставит_на_запись_и_держит_на_ней() {
+        val opened = mutableListOf<Long>()
+        fun ImageComposeScene.press() {
+            sendPointerEvent(PointerEventType.Press, Offset(150f, 660f))
+            sendPointerEvent(PointerEventType.Release, Offset(150f, 660f))
+            settle()
+        }
+        withFeed(onOpen = { opened += it }) { scene ->
+            jump = 50
+            scene.settle()
+            assertEquals(0, jumped, "записи среди показанных нет — переход ждёт подгрузки")
+            entries = (40L..99L).map(::entry) + entries
+            scene.settle()
+            assertEquals(1, jumped)
+            scene.press()
+            assertEquals(listOf(50L), opened, "у нижнего края не та запись")
+
+            entries = entries + (141L..200L).map(::entry)
+            scene.settle()
+            scene.press()
+            assertEquals(listOf(50L, 50L), opened, "новое снизу увело с записи")
         }
     }
 

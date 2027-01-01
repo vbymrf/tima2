@@ -29,9 +29,7 @@ import io.tima.core.ui.Tertiary
 import io.tima.core.ui.Tima
 import io.tima.core.ui.TimaSpacing
 import io.tima.core.ui.words
-import io.tima.domain.chat.PersonLook
 import io.tima.domain.chat.line
-import io.tima.feature.chat.PERSON_FIRST_LINE
 import io.tima.feature.group.CommunityStore
 import io.tima.feature.shell.item
 import io.tima.feature.shell.notice
@@ -47,7 +45,8 @@ import kotlinx.coroutines.launch
 
 /** Подокно `Where.Ownership` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.OwnershipRoute(current: Where.Ownership, sociumDesk: SociumDesk) {
+internal fun AppCore.OwnershipRoute(current: Where.Ownership, sociumDesk: SociumDesk, bookDesk: BookDesk) {
+    val nameless = Tima.words.chat.nameless
     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Group
     val store = remember(current) {
         io.tima.feature.group.OwnershipStore(
@@ -78,7 +77,7 @@ internal fun AppCore.OwnershipRoute(current: Where.Ownership, sociumDesk: Socium
     io.tima.feature.group.OwnershipScreen(
         state = ownState,
         title = current.title,
-        nameOf = { id -> peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8) },
+        nameOf = { id -> bookDesk.feedNameOf(id)?.takeIf { it.isNotBlank() } ?: nameless },
         onChoose = store::choose,
         onPhrase = store::phrase,
         onGive = { Journal.note(LogCode.NAV, "владение", "итог" to "offer"); store.give() },
@@ -109,7 +108,8 @@ internal fun AppCore.OwnershipRoute(current: Where.Ownership, sociumDesk: Socium
 
 /** Подокно `Where.Roles` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.RolesRoute(current: Where.Roles, sociumDesk: SociumDesk) {
+internal fun AppCore.RolesRoute(current: Where.Roles, sociumDesk: SociumDesk, bookDesk: BookDesk) {
+    val nameless = Tima.words.chat.nameless
     // Журнал ролей (СЦ6); у канала и сообщества — ещё модераторы или админы списком.
     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Group
     val group = kind == io.tima.domain.chat.EntityKind.Group
@@ -136,7 +136,7 @@ internal fun AppCore.RolesRoute(current: Where.Roles, sociumDesk: SociumDesk) {
         entries = entries,
         nameOf = { id ->
             if (id == session.userId) youWord
-            else peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8)
+            else bookDesk.feedNameOf(id)?.takeIf { it.isNotBlank() } ?: nameless
         },
         time = { ms -> if (ms > 0) sociumTime(ms) else "" },
         onMembers = if (group) ({ where = Where.Members(current.id, current.title) }) else null,

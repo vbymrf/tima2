@@ -22,6 +22,7 @@ import io.tima.feature.chat.PERSON_FIRST_LINE
 import io.tima.feature.chat.SectionsScreen
 import io.tima.feature.chat.asLine
 import io.tima.feature.chat.orderedSections
+import io.tima.feature.shell.Window
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -165,7 +166,10 @@ internal fun PointersDesk.SectionsOverlay(commonName: String, place: String): Bo
 }
 
 /** Указатель на запись канала: и уровень, и место — «channel:номер» (`FeedRoutes`). */
-private const val CHANNEL_LEVEL = "channel:"
+internal const val CHANNEL_LEVEL = "channel:"
+
+/** Указатель на запись Стены: уровень — «wall:человек», место — канал его Стены (ПЛАН-(ОЛ) §3.4). */
+internal const val WALL_LEVEL = "wall:"
 
 /** То, что окна показывают про указатели: сущности, строка сообщения, поиск сообщений и переход по указателю. */
 internal class PointerLooks(
@@ -187,10 +191,19 @@ internal fun PointersDesk.rememberPointerLooks(
     chatsDesk: ChatsDesk,
     navDesk: NavDesk,
     sociumDesk: SociumDesk,
+    wallDesk: WallDesk,
 ): PointerLooks {
     // Сущности указателей (ПЛАН-(УК) УК3): сообщество, группа, личная переписка — имя и что это.
     val pointerWords = Tima.words.book
     val channelWord = Tima.words.socium.channel
+    val wallWord = Tima.words.tabs.wall
+    val yourWall = Tima.words.wall.yourWall
+    val nameless = Tima.words.chat.nameless
+    val wallOwners = pointerList.map { it.level }.filter { it.startsWith(WALL_LEVEL) }.map { it.removePrefix(WALL_LEVEL) }.distinct()
+    LaunchedEffect(wallOwners) { if (wallOwners.isNotEmpty()) people.want(wallOwners) }
+    val wallTitle: (String) -> String = { id ->
+        if (id == session.userId) yourWall else bookDesk.feedNameOf(id)?.takeIf { it.isNotBlank() } ?: nameless
+    }
     val pointerEntities: List<io.tima.feature.chat.PointerEntity> = pointerList.groupBy { it.level }.map { (level, list) ->
         val id = level.substringAfter(':')
         when {
@@ -208,11 +221,12 @@ internal fun PointersDesk.rememberPointerLooks(
                 null,
                 list,
             )
+            level.startsWith(WALL_LEVEL) -> io.tima.feature.chat.PointerEntity(level, wallTitle(id), wallWord, null, list)
             level.startsWith("group:") -> {
                 val g = sociumDesk.socialState.mine.firstOrNull { it.groupId == id }
                 io.tima.feature.chat.PointerEntity(
                     level,
-                    g?.title ?: chatsDesk.listState.chats.firstOrNull { it.chatId == id }?.title ?: id.take(8),
+                    g?.title ?: chatsDesk.listState.chats.firstOrNull { it.chatId == id }?.title ?: nameless,
                     if (g?.kind == io.tima.domain.chat.GroupKind.Public) pointerWords.pointerKindGroupOpen else pointerWords.pointerKindGroupClosed,
                     null,
                     list,
@@ -222,7 +236,7 @@ internal fun PointersDesk.rememberPointerLooks(
                 val chat = chatsDesk.listState.chats.firstOrNull { it.chatId == id }
                 io.tima.feature.chat.PointerEntity(
                     level,
-                    chat?.let { bookDesk.personOfChat(it)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE) ?: it.title } ?: id.take(8),
+                    chat?.let { bookDesk.personOfChat(it)?.line(bookDesk.bookStateForChats.view.look(), PERSON_FIRST_LINE) ?: it.title } ?: nameless,
                     pointerWords.pointerKindChat,
                     chat?.let(bookDesk.faceOfChat),
                     list,
@@ -253,8 +267,11 @@ internal fun PointersDesk.rememberPointerLooks(
                     p.chatId.startsWith(CHANNEL_LEVEL) -> "channel"
                     else -> "group"
                 }
-                val found = runCatching { assembled.receiver.pointerFinder.find(kind, p.chatId.removePrefix(CHANNEL_LEVEL), p.serverId) }
-                    .getOrDefault(io.tima.domain.chat.FoundMessage.Offline)
+                // Запись Стены лежит в лентах устройства: подписчику и без связи сервер её по номеру не отдаст.
+                val owner = p.level.takeIf { it.startsWith(WALL_LEVEL) }?.removePrefix(WALL_LEVEL)
+                val found = owner?.let { runCatching { wallDesk.feedShelf.found(it, p.chatId, p.serverId) }.getOrNull() }
+                    ?: runCatching { assembled.receiver.pointerFinder.find(kind, p.chatId.removePrefix(CHANNEL_LEVEL), p.serverId) }
+                        .getOrDefault(io.tima.domain.chat.FoundMessage.Offline)
                 pointerFound[key] = found
             }
         }
@@ -272,7 +289,13 @@ internal fun PointersDesk.rememberPointerLooks(
         Journal.note(LogCode.JUMP, "из указателей", "буфер" to p.level.substringBefore(':'))
         pointerViewSheet = false
         val channel = p.chatId.takeIf { it.startsWith(CHANNEL_LEVEL) }?.removePrefix(CHANNEL_LEVEL)
-        navigator.open(
+        val owner = p.level.takeIf { it.startsWith(WALL_LEVEL) }?.removePrefix(WALL_LEVEL)
+        if (owner == session.userId) {
+            navDesk.windowTabs.state(Window.Page, io.tima.feature.shell.WindowTab.Wall).value = io.tima.feature.shell.WindowTab.Wall
+            wallDesk.minePane.jumpTo(p.serverId)
+            navDesk.goToWindow(Window.Page, Via.Pointer)
+        } else navigator.open(
+            if (owner != null) Where.PersonWall(owner, wallTitle(owner), jumpTo = p.serverId) else
             if (channel == null) Where.Chat(p.chatId, null, jumpTo = p.serverId)
             else Where.ChannelFeed(channel, sociumDesk.socialState.channels.firstOrNull { it.channelId == channel }?.title.orEmpty(), jumpTo = p.serverId),
             Via.Pointer,

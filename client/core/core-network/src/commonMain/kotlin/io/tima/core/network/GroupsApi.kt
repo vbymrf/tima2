@@ -163,6 +163,22 @@ class GroupsApi(
     }
 
     /**
+     * Моя просьба вступить — тем же путём: `true` — ждёт ответа, `false` — её нет или на неё ответили, `null` — не
+     * узнали (сети нет, отказ).
+     */
+    suspend fun myRequestWaits(groupId: String): Boolean? {
+        val response = try {
+            client.get(route.api("/api/v1/groups/$groupId/join-requests")) {
+                header("Authorization", "Bearer ${token()}")
+            }
+        } catch (e: Throwable) {
+            return null
+        }
+        if (response.status != HttpStatusCode.OK) return null
+        return response.jsonBody()?.str("my_state")?.let { it == "pending" }
+    }
+
+    /**
      * Ответить на просьбу вступить — `PATCH /groups/{id}/join-requests/{кто}`. Принятого сервер добавляет сам, тем же
      * путём, что «Позвать». `null` — ответ принят; иначе код отказа сервера, `no_connection` — сети нет.
      */

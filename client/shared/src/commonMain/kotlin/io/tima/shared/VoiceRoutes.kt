@@ -14,9 +14,6 @@ import io.tima.core.diag.Journal
 import io.tima.core.diag.LogCode
 import io.tima.core.ui.Tima
 import io.tima.core.ui.words
-import io.tima.domain.chat.PersonLook
-import io.tima.domain.chat.line
-import io.tima.feature.chat.PERSON_FIRST_LINE
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 
@@ -28,7 +25,7 @@ import kotlinx.coroutines.flow.map
 
 /** Подокно `Where.Voice` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.VoiceRoute(current: Where.Voice, sociumDesk: SociumDesk, voiceDesk: VoiceDesk) {
+internal fun AppCore.VoiceRoute(current: Where.Voice, sociumDesk: SociumDesk, voiceDesk: VoiceDesk, bookDesk: BookDesk) {
     val vs = voiceDesk.voice
     if (vs == null) {
         LaunchedEffect(current) { where = Where.Nothing }
@@ -49,9 +46,10 @@ internal fun AppCore.VoiceRoute(current: Where.Voice, sociumDesk: SociumDesk, vo
             it == io.tima.domain.chat.GroupRole.Owner || it == io.tima.domain.chat.GroupRole.Admin
         }
         val youWord = Tima.words.socium.you
+        val nameless = Tima.words.chat.nameless
         val nameOf: (String) -> String = { id ->
             if (id == session.userId) youWord
-            else peopleCards[id]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: id.take(8)
+            else bookDesk.feedNameOf(id)?.takeIf { it.isNotBlank() } ?: nameless
         }
         LaunchedEffect(chat?.present) { chat?.present?.let { people.want(it) } }
         Column(androidx.compose.ui.Modifier.fillMaxSize()) {

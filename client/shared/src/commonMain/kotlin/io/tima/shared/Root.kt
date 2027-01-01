@@ -911,7 +911,7 @@ private fun App(
     if (catalogDesk.ViewOverlay(place)) return
 
     // Сущности указателей и переход по указателю — `PointersDesk.kt`.
-    val pointerLooks = pointersDesk.rememberPointerLooks(bookDesk, catalogDesk, chatsDesk, navDesk, sociumDesk)
+    val pointerLooks = pointersDesk.rememberPointerLooks(bookDesk, catalogDesk, chatsDesk, navDesk, sociumDesk, wallDesk)
 
     if (pointersDesk.ViewOverlay(pointerLooks, place)) return
 

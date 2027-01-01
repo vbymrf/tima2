@@ -17,11 +17,8 @@ import io.tima.core.ui.Tima
 import io.tima.core.ui.words
 import io.tima.domain.chat.ChatPerson
 import io.tima.domain.chat.CommunityKinds
-import io.tima.domain.chat.PersonLook
-import io.tima.domain.chat.line
 import io.tima.feature.chat.ChatMenuSheet
 import io.tima.feature.chat.InviteScreen
-import io.tima.feature.chat.PERSON_FIRST_LINE
 import io.tima.feature.group.AccessScreen
 import io.tima.feature.group.AccessStore
 import io.tima.feature.group.CommunityScreen
@@ -167,7 +164,7 @@ internal fun AppCore.CommunityRoute(
 
 /** Подокно `Where.Subscribers` — перенесено из `App` дословно (ПЛАН-(РК) РК7). */
 @Composable
-internal fun AppCore.SubscribersRoute(current: Where.Subscribers, sociumDesk: SociumDesk) {
+internal fun AppCore.SubscribersRoute(current: Where.Subscribers, sociumDesk: SociumDesk, bookDesk: BookDesk) {
     // Подписчики канала и сообщества (ПЛАН-(ВС) 16, СЦ19, СЦ21, СЦ23): команде — роли, «Исключить»,
     // «Забанить», забаненные; участнику — только имена, если включено «Показывать участников».
     val kind = io.tima.domain.chat.EntityKind.fromWire(current.kind) ?: io.tima.domain.chat.EntityKind.Channel
@@ -183,8 +180,9 @@ internal fun AppCore.SubscribersRoute(current: Where.Subscribers, sociumDesk: So
     val socialWords = Tima.words.social
     val list = got
     val youWord = Tima.words.socium.you
+    val nameless = Tima.words.chat.nameless
     val nameOf: (String) -> String = { uid ->
-        if (uid == me) youWord else peopleCards[uid]?.line(PersonLook.DEFAULT, PERSON_FIRST_LINE)?.takeIf { it.isNotBlank() } ?: uid.take(8)
+        if (uid == me) youWord else bookDesk.feedNameOf(uid)?.takeIf { it.isNotBlank() } ?: nameless
     }
     // Ранг для правила «ниже меня»: владелец 3, админ 2, модератор 1, подписчик 0 (то же на сервере).
     fun rankIn(s: io.tima.core.network.ChannelSubscribers, uid: String): Int = when {

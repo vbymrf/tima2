@@ -491,19 +491,19 @@ internal fun AppCore.Frame(
             }
 
             is Where.Ownership -> {
-                { OwnershipRoute(current, sociumDesk) }
+                { OwnershipRoute(current, sociumDesk, bookDesk) }
             }
 
             is Where.Voice -> {
-                { VoiceRoute(current, sociumDesk, voiceDesk) }
+                { VoiceRoute(current, sociumDesk, voiceDesk, bookDesk) }
             }
 
             is Where.Thread -> {
-                { ThreadRoute(current) }
+                { ThreadRoute(current, bookDesk) }
             }
 
             is Where.Appeals -> {
-                { AppealsRoute(current) }
+                { AppealsRoute(current, bookDesk) }
             }
 
             is Where.ChannelFeed -> {
@@ -511,7 +511,7 @@ internal fun AppCore.Frame(
             }
 
             is Where.Roles -> {
-                { RolesRoute(current, sociumDesk) }
+                { RolesRoute(current, sociumDesk, bookDesk) }
             }
 
             is Where.Invite -> {
@@ -657,7 +657,7 @@ internal fun AppCore.Frame(
             }
 
             is Where.Subscribers -> {
-                { SubscribersRoute(current, sociumDesk) }
+                { SubscribersRoute(current, sociumDesk, bookDesk) }
             }
 
             // «Содержимое» (СЦ20) и «Управление → Сообщения» (СЦ18) — следующими этапами; входов в них пока нет.

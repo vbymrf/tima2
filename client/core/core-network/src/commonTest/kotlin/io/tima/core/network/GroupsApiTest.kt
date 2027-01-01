@@ -155,6 +155,16 @@ class GroupsApiTest {
     }
 
     @Test
+    fun своя_просьба_ждёт_или_нет() = runTest {
+        assertEquals(true, api(json("""{"my_state":"pending"}""")).myRequestWaits("g-1"))
+        assertTrue(engine.requestHistory.single().url.encodedPath.endsWith("/api/v1/groups/g-1/join-requests"))
+        assertEquals(false, api(json("""{"my_state":""}""")).myRequestWaits("g-1"), "просьбы не было")
+        assertEquals(false, api(json("""{"my_state":"declined"}""")).myRequestWaits("g-1"))
+        assertEquals(null, api(json("""{"requests":[]}""")).myRequestWaits("g-1"), "админу отдаётся очередь, а не его просьба")
+        assertEquals(null, api(json("""{"code":"internal"}""", HttpStatusCode.InternalServerError)).myRequestWaits("g-1"))
+    }
+
+    @Test
     fun ответ_на_заявку_уходит_и_отказ_называется_кодом() = runTest {
         val api = api(json("""{"user_id":"u-2","state":"accepted"}"""))
         assertEquals(null, api.answerJoinRequest("g-1", "u-2", accept = true))

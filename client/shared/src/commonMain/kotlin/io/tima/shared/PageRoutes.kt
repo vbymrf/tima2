@@ -192,6 +192,7 @@ internal fun AppCore.PersonWallRoute(current: Where.PersonWall, bookDesk: BookDe
     val st by wall.state.collectAsState()
     LaunchedEffect(current.userId) { wall.refresh() }
     val pane = remember(current.userId) { WallPane() }
+    LaunchedEffect(current.userId, current.jumpTo) { current.jumpTo?.let(pane::jumpTo) }
     Column(Modifier.fillMaxSize()) {
         io.tima.core.ui.SubwindowHeader(title = current.title, caption = Tima.words.tabs.wall, onBack = { where = Where.Nothing })
         Box(Modifier.weight(1f)) {
