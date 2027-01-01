@@ -59,7 +59,13 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 			}
 			list = withWallComments(list, onWall)
 		}
-		sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAtUnixMs > list[j].CreatedAtUnixMs })
+		// Два комментария в одну миллисекунду — новее тот, чей номер больше: без этого порядок строк случаен.
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].CreatedAtUnixMs != list[j].CreatedAtUnixMs {
+				return list[i].CreatedAtUnixMs > list[j].CreatedAtUnixMs
+			}
+			return list[i].CommentID > list[j].CommentID
+		})
 		if limit > 0 && len(list) > limit {
 			list = list[:limit]
 		}
