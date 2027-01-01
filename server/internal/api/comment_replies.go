@@ -19,6 +19,9 @@ import (
 //
 // С `branches=1` — ещё и новое в ветках комментариев канала, где человек писал (ПЛАН-(КВ), решение 34): у строки `branch`.
 // Без параметра их нет: прежний клиент назвал бы их ответами на ваш комментарий.
+//
+// С `wall=1` — ещё и комментарии к записям на своей Стене (ПЛАН-(ОЛ) Р23): у строки `wall`. Новое в ветке под своей
+// записью тогда приходит один раз — строкой Стены.
 func commentReplies(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		me, _ := auth.FromContext(r.Context())
@@ -47,6 +50,15 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 			}
 			list = append(list, news...)
 		}
+		if r.URL.Query().Get("wall") == "1" {
+			onWall, err := store.WallCommentsFor(r.Context(), st, me.UserID, limit)
+			if err != nil {
+				log.Printf("commentReplies: Стена: %v", err)
+				writeErr(w, http.StatusInternalServerError, "internal", "ошибка хранилища")
+				return
+			}
+			list = withWallComments(list, onWall)
+		}
 		sort.SliceStable(list, func(i, j int) bool { return list[i].CreatedAtUnixMs > list[j].CreatedAtUnixMs })
 		if limit > 0 && len(list) > limit {
 			list = list[:limit]
@@ -64,9 +76,33 @@ func commentReplies(st *store.Store) http.HandlerFunc {
 			if c.Branch {
 				row["branch"] = true
 			}
+			if c.Wall {
+				row["wall"] = true
+			}
 			out = append(out, row)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"replies": out})
 	}
+}
+
+// withWallComments — к строкам добавить комментарии Стены; новое в ветке под той же записью — тот же комментарий, и
+// остаётся он строкой Стены.
+func withWallComments(list, onWall []store.CommentReply) []store.CommentReply {
+	type at struct {
+		entity  string
+		comment int64
+	}
+	mine := make(map[at]bool, len(onWall))
+	for _, c := range onWall {
+		mine[at{c.EntityID, c.CommentID}] = true
+	}
+	out := make([]store.CommentReply, 0, len(list)+len(onWall))
+	for _, c := range list {
+		if c.Branch && mine[at{c.EntityID, c.CommentID}] {
+			continue
+		}
+		out = append(out, c)
+	}
+	return append(out, onWall...)
 }

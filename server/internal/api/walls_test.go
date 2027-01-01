@@ -555,3 +555,96 @@ func TestРассказатьПослеДействия(t *testing.T) {
 		t.Fatalf("после «рассказать» (дважды) события: %+v — ждали одно", e)
 	}
 }
+
+// Комментарии к записям своей Стены — строками «Общение → Ответы» (ПЛАН-(ОЛ) Р23): с wall=1, без своих, без двойников.
+func TestКомментарииКЗаписямСвоейСтены(t *testing.T) {
+	ts, _ := setup(t)
+	анна := registerDevice(t, ts, "+79990000481")
+	пётр := registerDevice(t, ts, "+79990000482")
+	вера := registerDevice(t, ts, "+79990000483")
+	положиНаСтраницу(t, ts, анна, "dddddddd-0000-0000-0000-000000000041", "dddddddd-0000-0000-0000-000000000042")
+	открытьЛенту(t, ts, анна.token, пётр.userID)
+	открытьЛенту(t, ts, анна.token, вера.userID)
+	if code := authedJSON(t, ts, "PATCH", "/api/v1/users/me/wall", анна.token, map[string]any{"comments_enabled": true}, nil); code != http.StatusOK {
+		t.Fatalf("включить обсуждение: %d", code)
+	}
+	var лента struct {
+		ChannelID string     `json:"channel_id"`
+		Items     []wallItem `json:"items"`
+	}
+	authedJSON(t, ts, "GET", "/api/v1/users/me/feed", анна.token, nil, &лента)
+	if лента.ChannelID == "" || len(лента.Items) == 0 {
+		t.Fatalf("своя Стена: %+v", лента)
+	}
+	запись := лента.Items[0].PostID
+	сказать := func(d *device, text string, replyTo uint64) uint64 {
+		t.Helper()
+		body := commentBody(text)
+		if replyTo != 0 {
+			body = map[string]any{"text": text, "reply_to": replyTo}
+		}
+		var made struct {
+			PostID uint64 `json:"post_id"`
+		}
+		if code := authedJSON(t, ts, "POST", "/api/v1/channels/"+лента.ChannelID+"/posts/"+itoa(запись)+"/comments", d.token, body, &made); code != http.StatusCreated {
+			t.Fatalf("комментарий «%s»: %d", text, code)
+		}
+		return made.PostID
+	}
+	type строка struct {
+		Kind      string `json:"kind"`
+		EntityID  string `json:"entity_id"`
+		MessageID uint64 `json:"message_id"`
+		CommentID uint64 `json:"comment_id"`
+		AuthorID  string `json:"author_id"`
+		Text      string `json:"text"`
+		Wall      bool   `json:"wall"`
+		Branch    bool   `json:"branch"`
+	}
+	ответы := func(d *device, query string) map[uint64]строка {
+		t.Helper()
+		var out struct {
+			Replies []строка `json:"replies"`
+		}
+		if code := authedJSON(t, ts, "GET", "/api/v1/comments/replies?limit=200"+query, d.token, nil, &out); code != http.StatusOK {
+			t.Fatalf("ответы: %d", code)
+		}
+		rows := map[uint64]строка{}
+		for _, r := range out.Replies {
+			if _, twice := rows[r.CommentID]; twice {
+				t.Fatalf("один комментарий двумя строками: %+v", out.Replies)
+			}
+			rows[r.CommentID] = r
+		}
+		return rows
+	}
+
+	первый := сказать(пётр, "красиво", 0)
+	мой := сказать(анна, "спасибо", первый)
+	// Вера отвечает Петру (новое в ветке, где писала Анна), потом — самой Анне.
+	ветка := сказать(вера, "где это?", первый)
+	мне := сказать(вера, "а когда?", мой)
+
+	все := ответы(анна, "&groups=1&branches=1&wall=1")
+	if r := все[первый]; !r.Wall || r.Kind != "channel" || r.EntityID != лента.ChannelID || r.MessageID != запись ||
+		r.AuthorID != пётр.userID || r.Text != "красиво" {
+		t.Fatalf("комментарий к моей записи: %+v", все)
+	}
+	if r, есть := все[ветка]; !есть || !r.Wall || r.Branch {
+		t.Fatalf("новое в ветке под моей записью — одной строкой Стены: %+v", все)
+	}
+	if r, есть := все[мне]; !есть || r.Wall {
+		t.Fatalf("ответ мне остаётся ответом: %+v", все)
+	}
+	if _, есть := все[мой]; есть || len(все) != 3 {
+		t.Fatalf("своё в ответы не входит: %+v", все)
+	}
+	// Без параметра — как было: прежний клиент назвал бы комментарий ответом на ваш комментарий.
+	if _, есть := ответы(анна, "&groups=1&branches=1")[первый]; есть {
+		t.Fatalf("без wall=1 строк Стены быть не должно")
+	}
+	// Чужая Стена в мои ответы не попадает.
+	if r, есть := ответы(пётр, "&wall=1")[мой]; !есть || r.Wall {
+		t.Fatalf("Петру ответили — это ответ, а не его Стена: %+v", r)
+	}
+}
