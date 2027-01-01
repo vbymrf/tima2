@@ -990,7 +990,8 @@ class Receiver(
 
     /** Сверка групп с сервером — и сроки временных групп звонка наружу (решение 11). */
     internal suspend fun syncGroups() {
-        val step = groupsSync.refresh()
+        // Зовут и с экрана (сроки временных групп при запуске) — в базу пишем не на главном потоке (беда 2026-12-31).
+        val step = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { groupsSync.refresh() }
         if (step is SyncGroupsStep.Synced) {
             onCallGroups(step.callGroups)
             onCallOwners(step.callOwners)

@@ -255,9 +255,15 @@ internal fun TrustDesk.IdentityJobs() {
     val inSettings = where is Where.Settings
     LaunchedEffect(assembled.session.userId, inSettings) {
         if (inSettings) return@LaunchedEffect
-        val own = (assembled.identity ?: deviceIdentityFrom(deviceSecret)).signingPublic
         val answer = runCatching { network.keys.devicesOf(assembled.session.userId) }.getOrNull()
-        if (answer is io.tima.core.network.DeviceKeysResult.Devices) uncertified = OwnDeviceTrust.needsCertify(answer, own)
+        if (answer is io.tima.core.network.DeviceKeysResult.Devices) {
+            // Подписи считаются не на главном потоке (беда 2026-12-31): на Redmi две проверки — около секунды, и
+            // всё это время экран стоял. Пока ответа нет — по-прежнему «не знаю».
+            uncertified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val own = (assembled.identity ?: deviceIdentityFrom(deviceSecret)).signingPublic
+                OwnDeviceTrust.needsCertify(answer, own)
+            }
+        }
     }
     LaunchedEffect(assembled.session.userId) {
         val me = assembled.session.userId

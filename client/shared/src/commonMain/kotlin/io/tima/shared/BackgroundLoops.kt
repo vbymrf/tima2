@@ -76,7 +76,8 @@ fun BackgroundLoops(
         // Сеть при запуске может ещё не подняться — повторить, а не ждать следующего запуска.
         var pause = 5_000L
         repeat(4) { attempt ->
-            val step = sync.refresh()
+            // Запись в базу — не на главном потоке (беда 2026-12-31): на Redmi она ждала занятую базу, и экран стоял.
+            val step = kotlinx.coroutines.withContext(Dispatchers.Default) { sync.refresh() }
             Journal.note(LogCode.GROUPS_SYNC, "группы сверены с сервером", "итог" to step.toString())
             if (step !is SyncGroupsStep.Offline) return@LaunchedEffect
             if (attempt < 3) delay(pause)

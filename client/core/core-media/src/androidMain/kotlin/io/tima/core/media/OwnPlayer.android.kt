@@ -20,7 +20,6 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -31,26 +30,39 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
-/** Свой движок на Android — Media3 ExoPlayer (ПЛАН-(ВМ) ВМ5): файлы, HLS, скорость с тоном. */
+/**
+ * Свой движок на Android — Media3 ExoPlayer (ПЛАН-(ВМ) ВМ5): файлы, HLS, скорость с тоном.
+ *
+ * **Сам ExoPlayer заводится при первом обращении** — открыли ссылку или показали окно (беда 2026-12-31). Движок
+ * звука один на приложение и создаётся вместе с корнем: его полсекунды на Redmi стояли в первом кадре у всех, хотя
+ * звук по ссылке включают редко. До первого обращения здесь только скорость и «без звука» — применятся потом.
+ */
 internal class ExoOwnPlayer(val context: Context) : OwnPlayer {
-    // Заголовок браузера — тот же, что у запроса страницы VK: её ссылка на поток помнит браузер (ВМ8).
-    val exo: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(
-            androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
-                androidx.media3.datasource.DefaultDataSource.Factory(
-                    context,
-                    androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent(MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true),
-                ),
-            ),
-        )
-        .build()
+    private var made: ExoPlayer? = null
+    private var released = false
+    private var muted = false
+
+    val exo: ExoPlayer get() = made ?: make().also { made = it }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _state = MutableStateFlow(OwnPlayerState())
     override val state: StateFlow<OwnPlayerState> = _state.asStateFlow()
-    private var ticker: Job? = null
 
-    init {
-        exo.addListener(object : Player.Listener {
+    private fun make(): ExoPlayer {
+        // Заголовок браузера — тот же, что у запроса страницы VK: её ссылка на поток помнит браузер (ВМ8).
+        val player = ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    androidx.media3.datasource.DefaultDataSource.Factory(
+                        context,
+                        androidx.media3.datasource.DefaultHttpDataSource.Factory().setUserAgent(MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true),
+                    ),
+                ),
+            )
+            .build()
+        if (_state.value.speed != 1f) player.playbackParameters = PlaybackParameters(_state.value.speed)
+        if (muted) player.volume = 0f
+        player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) = refresh()
             override fun onIsPlayingChanged(isPlaying: Boolean) = refresh()
             override fun onRenderedFirstFrame() {
@@ -68,15 +80,17 @@ internal class ExoOwnPlayer(val context: Context) : OwnPlayer {
                 _state.value = _state.value.copy(error = error.errorCodeName, playing = false)
             }
         })
-        ticker = scope.launch {
+        scope.launch {
             while (isActive) {
                 refresh()
                 delay(250)
             }
         }
+        return player
     }
 
     private fun refresh() {
+        val exo = made ?: return
         val s = _state.value
         val duration = exo.duration.takeIf { it > 0 } ?: 0
         val live = exo.isCurrentMediaItemLive
@@ -94,6 +108,7 @@ internal class ExoOwnPlayer(val context: Context) : OwnPlayer {
     }
 
     override fun open(url: String, startMs: Long, play: Boolean, hls: Boolean) {
+        if (released) return
         _state.value = OwnPlayerState(speed = _state.value.speed)
         val item = MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build()
         exo.setMediaItem(item, startMs.coerceAtLeast(0))
@@ -102,25 +117,33 @@ internal class ExoOwnPlayer(val context: Context) : OwnPlayer {
     }
 
     override fun play() {
+        val exo = made ?: return
         if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0)
         exo.play()
     }
 
-    override fun pause() = exo.pause()
-    override fun seek(ms: Long) = exo.seekTo(ms.coerceAtLeast(0))
+    override fun pause() {
+        made?.pause()
+    }
+
+    override fun seek(ms: Long) {
+        made?.seekTo(ms.coerceAtLeast(0))
+    }
 
     override fun setSpeed(speed: Float) {
-        exo.playbackParameters = PlaybackParameters(speed)
+        made?.playbackParameters = PlaybackParameters(speed)
         _state.value = _state.value.copy(speed = speed)
     }
 
     override fun setMuted(muted: Boolean) {
-        exo.volume = if (muted) 0f else 1f
+        this.muted = muted
+        made?.volume = if (muted) 0f else 1f
     }
 
     override fun release() {
+        released = true
         scope.cancel()
-        exo.release()
+        made?.release()
     }
 }
 
