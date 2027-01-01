@@ -203,6 +203,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Состав приложения — раньше окна и служб (беда 2026-12-31): сборка идёт секунды, и каждая доля секунды до неё
+        // прибавляется к ожиданию списка. Не вышло — соберёт служба или само окно, они же и скажут, что не так.
+        Thread({ runCatching { assembledNow(applicationContext) } }, "tima-assembly").start()
         super.onCreate(savedInstanceState)
         // Окно пишет о себе первым делом: два открытых сразу — это два держателя звонка,
         // и в отчёте это должно быть видно одной строкой, а не догадкой по удвоенным

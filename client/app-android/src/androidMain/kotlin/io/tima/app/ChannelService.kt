@@ -113,21 +113,7 @@ class ChannelService : Service() {
     @Synchronized
     private fun hold(): Boolean {
         if (ChannelHost.holding()) return true
-        val entry = Entry.create(Platform.Android)
-        val device = entry.created() ?: return false
-        val assembled = ChannelHost.assembled(device.session.deviceId) {
-            buildAssembled(
-                entry = entry,
-                device = device,
-                build = io.tima.shared.Build(
-                    name = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    code = BuildConfig.VERSION_CODE,
-                    stream = BuildConfig.TIMA_STREAM,
-                ),
-                deviceDatabase = { name -> androidDatabase(applicationContext, name) },
-                firstAccount = entry.accountList().firstOrNull()?.userId,
-            )
-        }
+        val assembled = assembledNow(applicationContext) ?: return false
         ChannelHost.hold(assembled)
         Journal.note(LogCode.NET_CHANNEL, "служба взяла канал")
         return true
@@ -200,5 +186,28 @@ class ChannelService : Service() {
                 Journal.trouble(LogCode.NET_CHANNEL, "службу не удалось поднять", "почему" to it.message.orEmpty())
             }
         }
+    }
+}
+
+/**
+ * Состав текущего аккаунта — готовый или собранный здесь; `null` — аккаунта на устройстве нет.
+ *
+ * Зовут двое, и собирает тот, кто успел раньше: служба канала и окно первой своей строкой ([MainActivity]).
+ */
+internal fun assembledNow(context: Context): io.tima.shared.Assembled? {
+    val entry = Entry.create(Platform.Android)
+    val device = entry.created() ?: return null
+    return ChannelHost.assembled(device.session.deviceId) {
+        buildAssembled(
+            entry = entry,
+            device = device,
+            build = io.tima.shared.Build(
+                name = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                code = BuildConfig.VERSION_CODE,
+                stream = BuildConfig.TIMA_STREAM,
+            ),
+            deviceDatabase = { name -> androidDatabase(context, name) },
+            firstAccount = entry.accountList().firstOrNull()?.userId,
+        )
     }
 }
