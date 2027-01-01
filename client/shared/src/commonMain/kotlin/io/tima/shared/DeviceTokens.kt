@@ -145,7 +145,10 @@ class DeviceTokens(
      */
     private suspend fun attempt(retryStale: Boolean): Boolean {
         val issuedAt = ServerClock.now(now()) / 1000
-        val signature = sign(deviceTokenSigningBytes(session.userId, session.deviceId, issuedAt))
+        // Ключ выводится при первом обращении, на слабом телефоне это секунды, а продлить вход просит и главный поток.
+        val signature = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            sign(deviceTokenSigningBytes(session.userId, session.deviceId, issuedAt))
+        }
         if (signature == null) {
             Journal.trouble(LogCode.AUTH_NO_KEY, "нечем подписать обновление: ключа устройства нет")
             return false

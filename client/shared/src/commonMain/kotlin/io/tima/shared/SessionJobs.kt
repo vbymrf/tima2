@@ -31,8 +31,11 @@ internal class TrustDesk(val core: AppCore, val deviceSecret: ByteArray) : CoreN
     val attestKey = "trust.attested.v2"
     suspend fun attestNow(at: DeviceAttester, why: String) {
         val token = network.directory.identityChallenge() ?: return
-        val identity = deviceIdentityFrom(deviceSecret)
-        val signed = io.tima.core.encryption.DeviceTrustCheck.deviceCertBytes(identity.encryptionPublic, identity.signingPublic)
+        // Ключ выводится при первом обращении — не на главном потоке, и не второй раз, если сборка его уже держит.
+        val signed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val identity = assembled.identity ?: deviceIdentityFrom(deviceSecret)
+            io.tima.core.encryption.DeviceTrustCheck.deviceCertBytes(identity.encryptionPublic, identity.signingPublic)
+        }
         val proof = runCatching { at.attest(token, signed) }
             .onFailure { Journal.trouble(LogCode.DEVICE_TRUST, "аттестация не сделалась", "причина" to (it.message ?: "?"), "зачем" to why) }
             .getOrNull() ?: return

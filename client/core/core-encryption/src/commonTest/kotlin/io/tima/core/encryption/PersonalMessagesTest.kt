@@ -163,6 +163,28 @@ class PersonalMessagesTest {
         assertEquals("Съешь ещё этих мягких французских булок 🥖", got.content.plainText())
     }
 
+    /** Ключ выводится позже, чем приходит секрет: к тому времени вызвавший мог свой массив затереть. */
+    @Test
+    fun затёртый_после_чтения_секрет_ключа_не_меняет() {
+        val raw = recipient.exportRaw()
+        val restored = DeviceIdentity.fromRaw(raw)
+        val epochSecret = sender.exportRaw()
+        val ring = restored.withEpochKeys(listOf(epochSecret))
+        raw.fill(0)
+        epochSecret.fill(0)
+
+        assertContentEquals(recipient.signingPublic, restored.signingPublic)
+        assertContentEquals(recipient.encryptionPublic, ring.encryptionPublic)
+        assertContentEquals(sender.encryptionPublic, ring.epochKeys.single().getPublicKey().encryptionKey)
+    }
+
+    /** Негодный секрет — отказ сразу, а не при первом обращении к ключу где-то в фоне. */
+    @Test
+    fun секрет_не_того_размера_отвергается_сразу() {
+        assertTrue(runCatching { DeviceIdentity.fromRaw(ByteArray(31)) }.isFailure)
+        assertTrue(runCatching { recipient.withEpochKeys(listOf(ByteArray(0))) }.isFailure)
+    }
+
     @Test
     fun пустой_список_адресатов_отвергается_на_входе() {
         // Конверт без обёрток технически собирается, но не открывается никем — то

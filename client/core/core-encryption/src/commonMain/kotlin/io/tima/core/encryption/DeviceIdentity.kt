@@ -16,22 +16,30 @@ import io.kodium.KodiumPrivateKey
  * задача `core-secrets` (Keystore / Keychain / DPAPI) — модуля, которого пока нет.
  * Пока его нет, [exportRaw] и [fromRaw] — единственный мост, и вызывать их обязан
  * тот, кто отвечает за хранилище, а не этот модуль.
+ *
+ * **Ключ выводится при первом обращении, а не при создании** (беда 2026-12-31, вариант «д»; заказчик 2027-01-01).
+ * Вывод — секунды на слабом телефоне, а сборке приложения ключ не нужен: она только передаёт его дальше, и список
+ * переписок ждал его зря. Сами ключи прежние: [fromRaw] зовёт тот же `KodiumPrivateKey.fromRaw`, лишь позже.
+ * Первое обращение — не с главного потока: окно встанет на те же секунды.
  */
-class DeviceIdentity internal constructor(
-    internal val key: KodiumPrivateKey,
+class DeviceIdentity private constructor(
+    private val root: Lazy<KodiumPrivateKey>,
+    private val epochs: List<Lazy<KodiumPrivateKey>> = emptyList(),
+) {
+
+    internal val key: KodiumPrivateKey get() = root.value
+
     /**
      * Ключи шифрования на эпоху (ПЛАН-(ПС) ПС3), от нового к старому. Подпись и ключ покоя — всегда
      * от [key]; расшифровка пробует сначала эти, потом [key].
      */
-    internal val epochKeys: List<KodiumPrivateKey> = emptyList(),
-) {
+    internal val epochKeys: List<KodiumPrivateKey> get() = epochs.map { it.value }
 
     /** Чем пробовать развернуть обёртку: ключи эпох от нового к старому, затем основной. */
     internal val decryptKeys: List<KodiumPrivateKey> get() = epochKeys + key
 
-    /** Та же личность с ключами эпох (секреты — от нового к старому). Секреты дальше не живут. */
-    fun withEpochKeys(secrets: List<ByteArray>): DeviceIdentity =
-        DeviceIdentity(key, secrets.map { KodiumPrivateKey.fromRaw(it) })
+    /** Та же личность с ключами эпох (секреты — от нового к старому). Копия секрета живёт до вывода ключа. */
+    fun withEpochKeys(secrets: List<ByteArray>): DeviceIdentity = DeviceIdentity(root, secrets.map { derived(it) })
 
     /** Открытый ключ подписи (Ed25519, 32 байта) — его проверяет получатель. */
     val signingPublic: ByteArray get() = key.getPublicKey().signingKey
@@ -50,7 +58,7 @@ class DeviceIdentity internal constructor(
 
     companion object {
         /** Новое устройство. */
-        fun generate(): DeviceIdentity = DeviceIdentity(Kodium.generateKeyPair())
+        fun generate(): DeviceIdentity = DeviceIdentity(lazyOf(Kodium.generateKeyPair()))
 
         /**
          * Восстановление из сырых байт, полученных от хранилища.
@@ -60,8 +68,19 @@ class DeviceIdentity internal constructor(
          * устройств, то есть миграцию аккаунтов, а не правку кода
          * (`.cursor/rules/crypto-invariants.mdc`).
          */
-        fun fromRaw(bytes: ByteArray): DeviceIdentity =
-            DeviceIdentity(KodiumPrivateKey.fromRaw(bytes))
+        fun fromRaw(bytes: ByteArray): DeviceIdentity = DeviceIdentity(derived(bytes))
+
+        /**
+         * Размер проверяется сразу: негодный секрет — отказ здесь, а не через минуту в чужом потоке. Копия — потому
+         * что вызвавший вправе затереть свой массив, не дожидаясь первого обращения к ключу.
+         */
+        private fun derived(bytes: ByteArray): Lazy<KodiumPrivateKey> {
+            require(bytes.size == DEVICE_SECRET_BYTES) {
+                "секрет ключа обязан быть $DEVICE_SECRET_BYTES байт, а не ${bytes.size}"
+            }
+            val own = bytes.copyOf()
+            return lazy { KodiumPrivateKey.fromRaw(own) }
+        }
     }
 }
 

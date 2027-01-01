@@ -50,8 +50,7 @@ class DeviceTrustActionsOverNetwork(
         }
         if (mine != null && !mine.contentEquals(pub)) return TrustStep.WrongPhrase
 
-        val enc = identity.encryptionPublic
-        val sig = identity.signingPublic
+        val (enc, sig) = publics()
         if (!phone) {
             val cert = IdentityTrustSigner.certifyDevice(words, enc, sig) ?: return TrustStep.WrongPhrase
             return keys.certifyDevice(selfId(), DeviceTrustCheck.BY_IDENTITY, cert).step()
@@ -72,7 +71,8 @@ class DeviceTrustActionsOverNetwork(
 
     override suspend fun certifyCode(): String? {
         val id = selfId().ifEmpty { return null }
-        return io.tima.core.network.CertifyQr.payload(id, identity.encryptionPublic, identity.signingPublic)
+        val (enc, sig) = publics()
+        return io.tima.core.network.CertifyQr.payload(id, enc, sig)
     }
 
     override suspend fun certifyByCode(code: String): TrustStep {
@@ -304,8 +304,16 @@ class DeviceTrustActionsOverNetwork(
      */
     private suspend fun selfId(): String {
         val answer = keys.devicesOf(userId) as? DeviceKeysResult.Devices ?: return ""
-        return answer.devices.firstOrNull { it.signingPub.contentEquals(identity.signingPublic) }?.deviceId.orEmpty()
+        val (_, sig) = publics()
+        return answer.devices.firstOrNull { it.signingPub.contentEquals(sig) }?.deviceId.orEmpty()
     }
+
+    /**
+     * Открытые ключи устройства — шифрования и подписи — не с главного потока: ключ выводится при первом обращении
+     * ([DeviceIdentity]), и на слабом телефоне это секунды.
+     */
+    private suspend fun publics(): Pair<ByteArray, ByteArray> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { identity.encryptionPublic to identity.signingPublic }
 
     private fun TrustCallResult.step(): TrustStep = when (this) {
         TrustCallResult.Done -> TrustStep.Done
