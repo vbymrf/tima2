@@ -280,13 +280,17 @@ const feedAvailable = `(p.ref_container_id IS NULL
 // feedLive — запись не удалена, не комментарий, не продолжение; событие — только пока жива группа,
 // она не секретная и владелец Стены в ней состоит (ОЛ11, решение 7а: «исчезает само»). Проверяется
 // при выдаче, а не чисткой: тогда событие пропадает везде одновременно.
+//
+// Событие не старше нынешнего вступления (2027-01-01): вышел и вступил снова, сказав «не рассказывать», — прежняя
+// запись возвращалась на Стену вместе с членством. Время обоих — часы базы (PostWallEvent).
 const feedLive = `NOT p.deleted
 		   AND p.parent_post_id IS NULL
 		   AND NOT p.only_continuation
 		   AND (p.event_kind IS NULL OR (eg.group_id IS NOT NULL AND eg.deleted_at IS NULL AND NOT eg.hidden
 		        AND EXISTS (SELECT 1 FROM memberships em
 		                     WHERE em.target_type = 'group' AND em.target_id = p.event_group_id
-		                       AND em.user_id = p.author_id AND em.left_at IS NULL)))`
+		                       AND em.user_id = p.author_id AND em.left_at IS NULL
+		                       AND p.created_at_unix_ms >= floor(extract(epoch FROM em.joined_at) * 1000))))`
 
 // feedSelect — столбцы и соединения записи ленты; один на Стену и на ленту друзей, чтобы правило
 // доступа по ссылке и карточка события не разошлись между ними. viewer — параметр смотрящего;

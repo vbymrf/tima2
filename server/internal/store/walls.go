@@ -327,11 +327,12 @@ func PostWallEvent(ctx context.Context, s *Store, userID, groupID, kind string) 
 	if groupKind == "private" {
 		level = 2
 	}
-	now := time.Now().UnixMilli()
+	// Время — часами базы, как у вступления: по нему feedLive отличает нынешнее вступление от прежнего.
+	const dbNow = `floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint`
 	ct, err := s.pool.Exec(ctx, `
-		UPDATE channel_posts SET deleted = FALSE, created_at_unix_ms = $4, level = $5
+		UPDATE channel_posts SET deleted = FALSE, created_at_unix_ms = `+dbNow+`, level = $4
 		 WHERE channel_id = $1 AND event_kind = $3 AND event_group_id = $2`,
-		channelID, groupID, kind, now, level)
+		channelID, groupID, kind, level)
 	if err != nil {
 		return err
 	}
@@ -340,8 +341,8 @@ func PostWallEvent(ctx context.Context, s *Store, userID, groupID, kind string) 
 	}
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO channel_posts (channel_id, author_id, text, nodes, level, created_at_unix_ms, event_kind, event_group_id)
-		VALUES ($1, $2, '', '{}', $3, $4, $5, $6)`,
-		channelID, userID, level, now, kind, groupID)
+		VALUES ($1, $2, '', '{}', $3, `+dbNow+`, $4, $5)`,
+		channelID, userID, level, kind, groupID)
 	return err
 }
 

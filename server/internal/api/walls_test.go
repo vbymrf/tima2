@@ -464,6 +464,35 @@ func TestСобытияСтены(t *testing.T) {
 		t.Fatalf("вышел — событие осталось: %+v", e)
 	}
 
+	// Вышел и вступил снова, сказав «не рассказывать», — прежнее событие не возвращается; сказал
+	// «рассказать» — снова одно. Назначили роль — событие на месте.
+	for _, шаг := range []struct {
+		рассказать bool
+		событий    int
+	}{{false, 0}, {true, 1}} {
+		if code := authedJSON(t, ts, "POST", "/api/v1/groups/"+публичная+"/join-requests", пётр.token,
+			map[string]any{"announce": шаг.рассказать}, nil); code != http.StatusCreated {
+			t.Fatalf("просьба снова: %d", code)
+		}
+		if code := authedJSON(t, ts, "PATCH", "/api/v1/groups/"+публичная+"/join-requests/"+пётр.userID, анна.token,
+			map[string]any{"accept": true}, nil); code != http.StatusOK {
+			t.Fatalf("принять снова: %d", code)
+		}
+		if e := событияСтены(стенаСвоя(t, ts, пётр.token)); len(e) != шаг.событий {
+			t.Fatalf("вступил снова, рассказать=%v: событий %d, надо %d", шаг.рассказать, len(e), шаг.событий)
+		}
+		if code := authedJSON(t, ts, "POST", "/api/v1/groups/"+публичная+"/members", анна.token,
+			map[string]any{"user_id": пётр.userID, "role": "moderator"}, nil); code != http.StatusCreated {
+			t.Fatalf("роль: %d", code)
+		}
+		if e := событияСтены(стенаСвоя(t, ts, пётр.token)); len(e) != шаг.событий {
+			t.Fatalf("после назначения роли событий %d, надо %d", len(e), шаг.событий)
+		}
+		if code := authedJSON(t, ts, "DELETE", "/api/v1/groups/"+публичная+"/members/"+пётр.userID, пётр.token, nil, nil); code >= 300 {
+			t.Fatalf("выход снова: %d", code)
+		}
+	}
+
 	// Приглашение, принятое с «рассказать» — событие; добавил другой — события нет.
 	var inv struct {
 		InviteID string `json:"invite_id"`

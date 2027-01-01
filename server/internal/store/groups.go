@@ -165,7 +165,9 @@ func (s *Store) AddGroupMember(ctx context.Context, groupID, userID, role string
 		INSERT INTO memberships (target_type, target_id, user_id, role)
 		VALUES ('group', $1, $2, $3)
 		ON CONFLICT (target_type, target_id, user_id)
-		DO UPDATE SET role = EXCLUDED.role, joined_at = now(), left_at = NULL, banned_until = NULL, via_community = NULL`,
+		DO UPDATE SET role = EXCLUDED.role, left_at = NULL, banned_until = NULL, via_community = NULL,
+		              -- Уже состоит (назначили роль) — вступил он тогда, когда вступил.
+		              joined_at = CASE WHEN memberships.left_at IS NULL THEN memberships.joined_at ELSE now() END`,
 		groupID, userID, role)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && (pgErr.Code == "23503" || pgErr.Code == "22P02") { // нет такого user_id
