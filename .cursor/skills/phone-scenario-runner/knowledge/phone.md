@@ -633,8 +633,11 @@ Honor KSA-LX9 (сборка 87).
   строкам не видно, кто держит кадр.
 - check: сборка отладочная — трассу отдаёт только она.
 - cause: —
-- fix: `am start -S -W -n io.tima.app.v2/io.tima.app.MainActivity --start-profiler /data/local/tmp/tima.trace --sampling 1000`;
-  когда приложение поднялось — `am profile stop io.tima.app.v2`. Файл дописывается несколько секунд: сразу после остановки
+- fix: подключиться к только что поднятому процессу — одной командой `adb shell "…"`: `am force-stop io.tima.app.v2; am start -n
+  io.tima.app.v2/io.tima.app.MainActivity; while [ -z "$(pidof io.tima.app.v2)" ]; do :; done; am profile start --sampling 1000
+  io.tima.app.v2 /data/local/tmp/tima.trace; sleep 14; am profile stop io.tima.app.v2`. Способ `am start -S -W …
+  --start-profiler <файл> --sampling 1000` на Redmi чаще оставляет пустой файл: 2026-12-31 — один раз из двух, 2027-01-01 —
+  шесть раз из шести, сколько ни ждать. Файл дописывается несколько секунд: сразу после остановки
   он пуст — ждать, пока размер перестанет расти, потом `pull` и `rm`. Разбор —
   `python -X utf8 maestro/phone/arttrace.py tima.trace main 40 <метод> …`: время «вместе с вызванными», «само по себе»
   и кто зовёт названные методы. Выборка замедляет запуск в полтора-два раза и может довести до системного окна

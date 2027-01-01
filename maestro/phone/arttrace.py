@@ -4,11 +4,10 @@
 
 Снять трассу холодного запуска (приложение отладочное; навык телефонов, PH-76):
 
-    adb -s <телефон> shell am start -S -W -n io.tima.app.v2/io.tima.app.MainActivity \\
-        --start-profiler /data/local/tmp/tima.trace --sampling 1000
-    # подождать, пока приложение поднимется, затем:
-    adb -s <телефон> shell am profile stop io.tima.app.v2
-    # файл дописывается несколько секунд — дождаться, пока размер перестанет расти
+    adb -s <телефон> shell "am force-stop io.tima.app.v2; am start -n io.tima.app.v2/io.tima.app.MainActivity; \\
+        while [ -z \\"\\$(pidof io.tima.app.v2)\\" ]; do :; done; \\
+        am profile start --sampling 1000 io.tima.app.v2 /data/local/tmp/tima.trace; sleep 14; am profile stop io.tima.app.v2"
+    # файл дописывается несколько секунд — дождаться, пока он перестанет быть пустым и расти
     adb -s <телефон> pull /data/local/tmp/tima.trace .
     adb -s <телефон> shell rm -f /data/local/tmp/tima.trace
 
