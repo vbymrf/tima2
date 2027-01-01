@@ -23,7 +23,7 @@ ping/pong каждые 30 с; reconnect с экспоненциальным back
 | `typing` | chat_id, user_id, kind: typing\|watching | TTL 5 с, не персистится |
 | `presence` | user_id, online\|offline\|invisible-скрыт | По подписке на видимые чаты |
 | `key.rotated` | group_id, gk_version, wrapped_gk | Ротация GK |
-| `group.rotation_needed` | group_id, reason | Просьба админу сменить GK (`reason=device_revoked` — отозвано устройство участника). Сервер GK не видит и ротировать не может, поэтому просит того, у кого ключ есть. Уходит всем админским устройствам: первое успевает, остальные получают `version_conflict` — это штатная гонка |
+| `group.rotation_needed` | group_id, reason | Просьба сменить GK. `device_revoked` — отозвано устройство участника, просьба админам; `member_join` и `member_leave` — в личную группу вошли по приглашению или заявке, из неё вышли или исключили: просьба всем участникам, в любой день месяца; `epoch` — сменилась эпоха. Сервер GK не видит и ротировать не может, поэтому просит того, у кого ключ есть. Первое устройство успевает, остальные получают `version_conflict` — это штатная гонка |
 | `key.changed` | user_id, device_id | Смена identity собеседника → UI-предупреждение |
 | `chat.updated` | chat/group метаданные, роли | |
 | `call.poke` | `cts` | **Личные звонки** (с 2026-09-26, ADR-0025 Поправка-2): «в ленте звонков есть до №cts». Забрать `GET /api/v1/calls/updates?after=N`, подтвердить `call.ack {cts}`. Вершина `cts` едет и в приветствии `ok` |
@@ -101,7 +101,7 @@ Push-payload не содержит plaintext защищённых сообщен
 | `receipt.read` | `receipts.go` | **имя другое** (`receipt.update`) |
 | `typing` | `receipts.go`, `event_id=0` — живой кадр без персистенции и без `ack` | да |
 | `key.rotated` | `groups.go` | да |
-| `group.rotation_needed` | `devices.go` | да |
+| `group.rotation_needed` | `devices.go`, `social_round.go`, `group_messages.go`, `reregistration.go`, `identity_cancel.go` | да |
 | `call.incoming` | `calls.go`, `group_calls.go` | да |
 | `call.state` | `calls.go` | да |
 | `voice.hand` | `calls.go` | **нет** |

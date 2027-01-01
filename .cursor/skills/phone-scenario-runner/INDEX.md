@@ -81,3 +81,4 @@
 | PH-76 | preventive | запуск долгий, журнал молчит — кто держит главный поток | knowledge/phone.md | нет — трасса `am profile start --sampling 1000` сразу за `am start`, разбор `maestro/phone/arttrace.py`; окно «не отвечает» — `aerr_wait` |
 | PH-77 | preventive | `am start -W` не возвращается — экран заперт | knowledge/phone.md | нет — разбудить и снять блокировку до замера, `timeout` на команду |
 | PH-78 | preventive | журнал «список открыт», а строк на экране нет | knowledge/phone.md | нет — мерить глазами: `maestro/phone/eyes.sh` |
+| PH-79 | preventive | строки нет в дереве экрана, а на телефоне она есть | knowledge/phone.md | нет — список прокручен: сначала к началу, потом искать |
